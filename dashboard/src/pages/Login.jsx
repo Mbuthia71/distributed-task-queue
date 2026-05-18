@@ -38,14 +38,8 @@ export default function Login() {
       <div className="w-full max-w-md">
         {/* Logo / Brand */}
         <div className="text-center mb-8">
-          <div className="inline-flex items-center justify-center w-12 h-12 rounded-xl bg-indigo-600 mb-4">
-            <svg className="w-7 h-7 text-white" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2}
-                d="M13 10V3L4 14h7v7l9-11h-7z" />
-            </svg>
-          </div>
-          <h1 className="text-2xl font-bold text-gray-900">Rift Cloud</h1>
-          <p className="text-sm text-gray-500 mt-1">Distributed Task Queue Platform</p>
+          <img src="/sav.png" alt="Savannah Cloud" className="h-16 mx-auto object-contain mb-2" />
+          <p className="text-sm text-gray-400 tracking-widest uppercase">A Siohioma Group Company</p>
         </div>
 
         <div className="bg-white rounded-2xl shadow-sm border border-gray-200 p-8">

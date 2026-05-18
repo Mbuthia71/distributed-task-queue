@@ -20,9 +20,10 @@ export default function Nav() {
   return (
     <nav className="bg-gray-900 border-b border-gray-800">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 flex items-center h-14 gap-8">
-        <span className="font-bold text-orange-400 tracking-tight text-sm">
-          ⚡ Rift Cloud
-        </span>
+        <div className="flex items-center gap-2 shrink-0">
+          <img src="/fav.png" alt="Savannah Cloud" className="w-7 h-7 object-contain" />
+          <span className="font-bold text-white tracking-tight text-sm">Savannah Cloud</span>
+        </div>
         <div className="flex gap-6 flex-1">
           {links.map(({ to, label }) => (
             <NavLink
