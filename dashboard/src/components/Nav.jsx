@@ -2,10 +2,13 @@ import { NavLink, useNavigate } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
 
 const links = [
-  { to: '/dashboard', label: 'Job Feed' },
-  { to: '/deployments', label: 'Deployments' },
-  { to: '/health', label: 'Health' },
-  { to: '/api-keys', label: 'API Keys' },
+  { to: '/dashboard',    label: 'Job Feed' },
+  { to: '/templates',    label: 'Templates' },
+  { to: '/usage',        label: 'Usage' },
+  { to: '/team',         label: 'Team' },
+  { to: '/integrations', label: 'Integrations' },
+  { to: '/api-keys',     label: 'API Keys' },
+  { to: '/health',       label: 'Health' },
 ]
 
 export default function Nav() {

@@ -42,6 +42,21 @@ export const api = {
   createAPIKey: (name) => req('POST', '/api-keys', { name }),
   deleteAPIKey: (id) => req('DELETE', `/api-keys/${id}`),
 
+  // Usage
+  usage: () => req('GET', '/usage'),
+
+  // Team
+  listMembers: () => req('GET', '/org/members'),
+  removeMember: (id) => req('DELETE', `/org/members/${id}`),
+  inviteMember: (email, role = 'member') => req('POST', '/org/invite', { email, role }),
+
+  // Invites (public)
+  getInvite: (token) => req('GET', `/invite?token=${token}`),
+  acceptInvite: (token, password) => req('POST', '/invite/accept', { token, password }),
+
+  // Job logs
+  getJobLogs: (id) => req('GET', `/jobs/${id}/logs`),
+
   // Health
   health: () => req('GET', '/health'),
   metrics: () =>

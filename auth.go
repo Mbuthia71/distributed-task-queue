@@ -127,3 +127,37 @@ func GenerateID() string {
 	_, _ = rand.Read(b)
 	return hex.EncodeToString(b)
 }
+
+// Invite is a pending org member invitation.
+type Invite struct {
+	ID         string     `json:"id"`
+	OrgID      string     `json:"org_id"`
+	Email      string     `json:"email"`
+	Role       string     `json:"role"`
+	Token      string     `json:"-"`
+	InvitedBy  string     `json:"invited_by"`
+	CreatedAt  time.Time  `json:"created_at"`
+	ExpiresAt  time.Time  `json:"expires_at"`
+	AcceptedAt *time.Time `json:"accepted_at,omitempty"`
+}
+
+// JobLog is a single log line emitted during job execution.
+type JobLog struct {
+	ID        string    `json:"id"`
+	JobID     string    `json:"job_id"`
+	Timestamp time.Time `json:"timestamp"`
+	Level     string    `json:"level"`
+	Message   string    `json:"message"`
+}
+
+// UsageStats summarises an org's job activity.
+type UsageStats struct {
+	Total       int     `json:"total"`
+	Pending     int     `json:"pending"`
+	Processing  int     `json:"processing"`
+	Done        int     `json:"done"`
+	Failed      int     `json:"failed"`
+	SuccessRate float64 `json:"success_rate"`
+	JobsToday   int     `json:"jobs_today"`
+	JobsWeek    int     `json:"jobs_week"`
+}

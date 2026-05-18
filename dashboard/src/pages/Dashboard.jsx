@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react'
+import { useNavigate } from 'react-router-dom'
 import { useWebSocket } from '../hooks/useWebSocket'
 import StatusBadge from '../components/StatusBadge'
 import { api } from '../lib/api'
@@ -19,6 +20,7 @@ export default function Dashboard() {
   const [jobs, setJobs] = useState({})
   const [loading, setLoading] = useState(true)
   const { events, connected } = useWebSocket()
+  const navigate = useNavigate()
 
   useEffect(() => {
     api.listJobs()
@@ -77,8 +79,12 @@ export default function Dashboard() {
                 </tr>
               ) : (
                 sorted.map((job) => (
-                  <tr key={job.ID ?? job.id} className="hover:bg-gray-50 transition-colors">
-                    <td className="px-4 py-3 font-mono text-xs text-gray-600 max-w-xs truncate">{job.ID ?? job.id}</td>
+                  <tr
+                    key={job.ID ?? job.id}
+                    onClick={() => navigate(`/jobs/${job.ID ?? job.id}`)}
+                    className="hover:bg-gray-50 transition-colors cursor-pointer"
+                  >
+                    <td className="px-4 py-3 font-mono text-xs text-indigo-600 hover:underline max-w-xs truncate">{job.ID ?? job.id}</td>
                     <td className="px-4 py-3 text-sm text-gray-700">{job.Type ?? job.type}</td>
                     <td className="px-4 py-3"><StatusBadge status={job.Status ?? job.status} /></td>
                     <td className="px-4 py-3 text-sm text-gray-500 tabular-nums">

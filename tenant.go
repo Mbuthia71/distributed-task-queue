@@ -7,20 +7,32 @@ import (
 	"strings"
 )
 
-// TenantStore manages orgs, users, and API keys.
+// TenantStore manages orgs, users, API keys, invites, and metrics.
 type TenantStore interface {
 	CreateOrg(org Org) error
 	GetOrgBySlug(slug string) (Org, error)
+	GetOrgByID(id string) (Org, error)
 
 	CreateUser(user User) error
 	GetUserByEmail(email string) (User, error)
 	GetUserByID(id string) (User, error)
+	ListOrgMembers(orgID string) ([]User, error)
+	RemoveOrgMember(userID, orgID string) error
 
 	CreateAPIKey(key APIKey) error
 	GetAPIKeyByHash(hash string) (APIKey, error)
 	ListAPIKeys(orgID string) ([]APIKey, error)
 	DeleteAPIKey(id, orgID string) error
 	TouchAPIKey(id string) error
+
+	CreateInvite(inv Invite) error
+	GetInviteByToken(token string) (Invite, error)
+	AcceptInvite(token, userID string) error
+
+	AppendJobLog(l JobLog) error
+	GetJobLogs(jobID string) ([]JobLog, error)
+
+	GetUsageStats(orgID string) (UsageStats, error)
 }
 
 // ctxKey is an unexported type for context keys in this package.

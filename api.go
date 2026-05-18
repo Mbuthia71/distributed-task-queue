@@ -62,7 +62,20 @@ func (s *Server) routes() {
 	// Jobs (protected by JWT or API key)
 	s.mux.HandleFunc("POST /jobs", s.limiter.Middleware(AnyAuthMiddleware(s.tenants, s.handlePushJob)))
 	s.mux.HandleFunc("GET /jobs/{id}", AnyAuthMiddleware(s.tenants, s.handleGetJob))
+	s.mux.HandleFunc("GET /jobs/{id}/logs", AnyAuthMiddleware(s.tenants, s.handleGetJobLogs))
 	s.mux.HandleFunc("GET /jobs", AnyAuthMiddleware(s.tenants, s.handleListJobs))
+
+	// Usage
+	s.mux.HandleFunc("GET /usage", AnyAuthMiddleware(s.tenants, s.handleUsage))
+
+	// Team
+	s.mux.HandleFunc("GET /org/members", JWTMiddleware(s.handleListMembers))
+	s.mux.HandleFunc("DELETE /org/members/{id}", JWTMiddleware(s.handleRemoveMember))
+	s.mux.HandleFunc("POST /org/invite", JWTMiddleware(s.handleInvite))
+
+	// Invite accept (public)
+	s.mux.HandleFunc("GET /invite", s.handleGetInvite)
+	s.mux.HandleFunc("POST /invite/accept", s.handleAcceptInvite)
 }
 
 // RegisterHub mounts the WebSocket endpoint on GET /ws.
@@ -300,6 +313,179 @@ func (s *Server) handleListJobs(w http.ResponseWriter, r *http.Request) {
 		jobs = []Job{}
 	}
 	writeJSON(w, http.StatusOK, jobs)
+}
+
+// GET /usage
+func (s *Server) handleUsage(w http.ResponseWriter, r *http.Request) {
+	orgID, _ := OrgIDFromCtx(r.Context())
+	pg, ok := s.store.(*PostgresStore)
+	if !ok {
+		writeErr(w, http.StatusNotImplemented, "not supported")
+		return
+	}
+	stats, err := pg.GetUsageStats(orgID)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, stats)
+}
+
+// GET /jobs/{id}/logs
+func (s *Server) handleGetJobLogs(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	logs, err := s.tenants.GetJobLogs(id)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	if logs == nil {
+		logs = []JobLog{}
+	}
+	writeJSON(w, http.StatusOK, logs)
+}
+
+// GET /org/members
+func (s *Server) handleListMembers(w http.ResponseWriter, r *http.Request) {
+	claims, _ := ClaimsFromCtx(r.Context())
+	members, err := s.tenants.ListOrgMembers(claims.OrgID)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	if members == nil {
+		members = []User{}
+	}
+	writeJSON(w, http.StatusOK, members)
+}
+
+// DELETE /org/members/{id}
+func (s *Server) handleRemoveMember(w http.ResponseWriter, r *http.Request) {
+	claims, _ := ClaimsFromCtx(r.Context())
+	if claims.Role != "owner" {
+		writeErr(w, http.StatusForbidden, "only owners can remove members")
+		return
+	}
+	userID := r.PathValue("id")
+	if userID == claims.UserID {
+		writeErr(w, http.StatusBadRequest, "cannot remove yourself")
+		return
+	}
+	if err := s.tenants.RemoveOrgMember(userID, claims.OrgID); err != nil {
+		writeErr(w, http.StatusNotFound, "member not found")
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// POST /org/invite
+// Body: { "email": "...", "role": "member" }
+func (s *Server) handleInvite(w http.ResponseWriter, r *http.Request) {
+	claims, _ := ClaimsFromCtx(r.Context())
+	if claims.Role != "owner" {
+		writeErr(w, http.StatusForbidden, "only owners can invite members")
+		return
+	}
+	var body struct {
+		Email string `json:"email"`
+		Role  string `json:"role"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil || body.Email == "" {
+		writeErr(w, http.StatusBadRequest, "email is required")
+		return
+	}
+	if body.Role == "" {
+		body.Role = "member"
+	}
+	tokenBytes := make([]byte, 24)
+	_, _ = strings.NewReader("").Read(tokenBytes)
+	raw, _, err := GenerateAPIKey()
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, "token error")
+		return
+	}
+	invToken := raw[4:] // strip rtq_ prefix
+	inv := Invite{
+		ID:        GenerateID(),
+		OrgID:     claims.OrgID,
+		Email:     body.Email,
+		Role:      body.Role,
+		Token:     invToken,
+		InvitedBy: claims.UserID,
+		CreatedAt: time.Now(),
+		ExpiresAt: time.Now().Add(72 * time.Hour),
+	}
+	if err := s.tenants.CreateInvite(inv); err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	appURL := os.Getenv("APP_URL")
+	if appURL == "" {
+		appURL = "http://localhost:5173"
+	}
+	writeJSON(w, http.StatusCreated, map[string]any{
+		"invite_url": appURL + "/join?token=" + invToken,
+		"email":      body.Email,
+		"expires_at": inv.ExpiresAt,
+	})
+}
+
+// GET /invite?token=...
+func (s *Server) handleGetInvite(w http.ResponseWriter, r *http.Request) {
+	token := r.URL.Query().Get("token")
+	if token == "" {
+		writeErr(w, http.StatusBadRequest, "token required")
+		return
+	}
+	inv, err := s.tenants.GetInviteByToken(token)
+	if err != nil {
+		writeErr(w, http.StatusNotFound, "invalid or expired invite")
+		return
+	}
+	if inv.AcceptedAt != nil {
+		writeErr(w, http.StatusGone, "invite already accepted")
+		return
+	}
+	if time.Now().After(inv.ExpiresAt) {
+		writeErr(w, http.StatusGone, "invite expired")
+		return
+	}
+	org, _ := s.tenants.GetOrgByID(inv.OrgID)
+	writeJSON(w, http.StatusOK, map[string]any{"invite": inv, "org": org})
+}
+
+// POST /invite/accept
+// Body: { "token": "...", "password": "..." }
+func (s *Server) handleAcceptInvite(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Token    string `json:"token"`
+		Password string `json:"password"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil || body.Token == "" || body.Password == "" {
+		writeErr(w, http.StatusBadRequest, "token and password required")
+		return
+	}
+	inv, err := s.tenants.GetInviteByToken(body.Token)
+	if err != nil || inv.AcceptedAt != nil || time.Now().After(inv.ExpiresAt) {
+		writeErr(w, http.StatusGone, "invalid or expired invite")
+		return
+	}
+	hash, err := HashPassword(body.Password)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, "hash error")
+		return
+	}
+	user := User{
+		ID: GenerateID(), OrgID: inv.OrgID, Email: inv.Email,
+		PasswordHash: hash, Role: inv.Role, CreatedAt: time.Now(),
+	}
+	if err := s.tenants.CreateUser(user); err != nil {
+		writeErr(w, http.StatusConflict, "email already in use")
+		return
+	}
+	_ = s.tenants.AcceptInvite(body.Token, user.ID)
+	token, _ := IssueToken(user)
+	writeJSON(w, http.StatusCreated, map[string]any{"token": token, "user": user})
 }
 
 func writeJSON(w http.ResponseWriter, code int, v any) {

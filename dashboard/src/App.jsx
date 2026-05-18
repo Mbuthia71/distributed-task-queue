@@ -6,6 +6,12 @@ import Deployments from './pages/Deployments'
 import Health from './pages/Health'
 import Login from './pages/Login'
 import APIKeys from './pages/APIKeys'
+import Usage from './pages/Usage'
+import Templates from './pages/Templates'
+import JobDetail from './pages/JobDetail'
+import Team from './pages/Team'
+import Integrations from './pages/Integrations'
+import Join from './pages/Join'
 
 function AppShell({ children }) {
   return (
@@ -35,6 +41,22 @@ export default function App() {
       <Route path="/api-keys" element={
         <ProtectedRoute><AppShell><APIKeys /></AppShell></ProtectedRoute>
       } />
+      <Route path="/usage" element={
+        <ProtectedRoute><AppShell><Usage /></AppShell></ProtectedRoute>
+      } />
+      <Route path="/templates" element={
+        <ProtectedRoute><AppShell><Templates /></AppShell></ProtectedRoute>
+      } />
+      <Route path="/jobs/:id" element={
+        <ProtectedRoute><AppShell><JobDetail /></AppShell></ProtectedRoute>
+      } />
+      <Route path="/team" element={
+        <ProtectedRoute><AppShell><Team /></AppShell></ProtectedRoute>
+      } />
+      <Route path="/integrations" element={
+        <ProtectedRoute><AppShell><Integrations /></AppShell></ProtectedRoute>
+      } />
+      <Route path="/join" element={<Join />} />
     </Routes>
   )
 }

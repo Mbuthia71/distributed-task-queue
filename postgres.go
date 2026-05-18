@@ -49,6 +49,28 @@ CREATE TABLE IF NOT EXISTS jobs (
 );
 
 ALTER TABLE jobs ADD COLUMN IF NOT EXISTS org_id TEXT;
+
+CREATE TABLE IF NOT EXISTS invites (
+    id          TEXT PRIMARY KEY,
+    org_id      TEXT NOT NULL REFERENCES orgs(id),
+    email       TEXT NOT NULL,
+    role        TEXT NOT NULL DEFAULT 'member',
+    token       TEXT NOT NULL UNIQUE,
+    invited_by  TEXT NOT NULL,
+    created_at  TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    expires_at  TIMESTAMPTZ NOT NULL,
+    accepted_at TIMESTAMPTZ
+);
+
+CREATE TABLE IF NOT EXISTS job_logs (
+    id         TEXT PRIMARY KEY,
+    job_id     TEXT NOT NULL,
+    timestamp  TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    level      TEXT NOT NULL DEFAULT 'info',
+    message    TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS job_logs_job_id_idx ON job_logs(job_id);
 `
 
 // PostgresStore implements JobStore using PostgreSQL as the durable backing store.
@@ -279,4 +301,134 @@ func (s *PostgresStore) DeleteAPIKey(id, orgID string) error {
 func (s *PostgresStore) TouchAPIKey(id string) error {
 	_, err := s.db.Exec(`UPDATE api_keys SET last_used_at=NOW() WHERE id=$1`, id)
 	return err
+}
+
+// --- Org helpers ----------------------------------------------------------
+
+func (s *PostgresStore) GetOrgByID(id string) (Org, error) {
+	var o Org
+	err := s.db.QueryRow(`SELECT id, name, slug, created_at FROM orgs WHERE id=$1`, id).
+		Scan(&o.ID, &o.Name, &o.Slug, &o.CreatedAt)
+	if err == sql.ErrNoRows {
+		return o, ErrJobNotFound
+	}
+	return o, err
+}
+
+// --- Team management ------------------------------------------------------
+
+func (s *PostgresStore) ListOrgMembers(orgID string) ([]User, error) {
+	rows, err := s.db.Query(
+		`SELECT id, org_id, email, password_hash, role, created_at FROM users WHERE org_id=$1 ORDER BY created_at ASC`, orgID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var users []User
+	for rows.Next() {
+		var u User
+		if err := rows.Scan(&u.ID, &u.OrgID, &u.Email, &u.PasswordHash, &u.Role, &u.CreatedAt); err != nil {
+			return nil, err
+		}
+		users = append(users, u)
+	}
+	return users, rows.Err()
+}
+
+func (s *PostgresStore) RemoveOrgMember(userID, orgID string) error {
+	_, err := s.db.Exec(`DELETE FROM users WHERE id=$1 AND org_id=$2`, userID, orgID)
+	return err
+}
+
+// --- Invites --------------------------------------------------------------
+
+func (s *PostgresStore) CreateInvite(inv Invite) error {
+	_, err := s.db.Exec(
+		`INSERT INTO invites (id, org_id, email, role, token, invited_by, created_at, expires_at)
+		 VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
+		inv.ID, inv.OrgID, inv.Email, inv.Role, inv.Token, inv.InvitedBy, inv.CreatedAt, inv.ExpiresAt,
+	)
+	return err
+}
+
+func (s *PostgresStore) GetInviteByToken(token string) (Invite, error) {
+	var inv Invite
+	var accepted sql.NullTime
+	err := s.db.QueryRow(
+		`SELECT id, org_id, email, role, token, invited_by, created_at, expires_at, accepted_at
+		 FROM invites WHERE token=$1`, token,
+	).Scan(&inv.ID, &inv.OrgID, &inv.Email, &inv.Role, &inv.Token, &inv.InvitedBy,
+		&inv.CreatedAt, &inv.ExpiresAt, &accepted)
+	if err == sql.ErrNoRows {
+		return inv, ErrJobNotFound
+	}
+	if accepted.Valid {
+		inv.AcceptedAt = &accepted.Time
+	}
+	return inv, err
+}
+
+func (s *PostgresStore) AcceptInvite(token, userID string) error {
+	now := time.Now()
+	_, err := s.db.Exec(`UPDATE invites SET accepted_at=$1 WHERE token=$2`, now, token)
+	return err
+}
+
+// --- Job logs -------------------------------------------------------------
+
+func (s *PostgresStore) AppendJobLog(l JobLog) error {
+	_, err := s.db.Exec(
+		`INSERT INTO job_logs (id, job_id, timestamp, level, message) VALUES ($1,$2,$3,$4,$5)`,
+		l.ID, l.JobID, l.Timestamp, l.Level, l.Message,
+	)
+	return err
+}
+
+func (s *PostgresStore) GetJobLogs(jobID string) ([]JobLog, error) {
+	rows, err := s.db.Query(
+		`SELECT id, job_id, timestamp, level, message FROM job_logs WHERE job_id=$1 ORDER BY timestamp ASC`, jobID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var logs []JobLog
+	for rows.Next() {
+		var l JobLog
+		if err := rows.Scan(&l.ID, &l.JobID, &l.Timestamp, &l.Level, &l.Message); err != nil {
+			return nil, err
+		}
+		logs = append(logs, l)
+	}
+	return logs, rows.Err()
+}
+
+// --- Usage stats ----------------------------------------------------------
+
+func (s *PostgresStore) GetUsageStats(orgID string) (UsageStats, error) {
+	var st UsageStats
+	var pending, processing, done, failed, today, week sql.NullInt64
+	err := s.db.QueryRow(`
+		SELECT
+			COUNT(*),
+			SUM(CASE WHEN status='pending'    THEN 1 ELSE 0 END),
+			SUM(CASE WHEN status='processing' THEN 1 ELSE 0 END),
+			SUM(CASE WHEN status='done'       THEN 1 ELSE 0 END),
+			SUM(CASE WHEN status='failed'     THEN 1 ELSE 0 END),
+			SUM(CASE WHEN created_at >= NOW()-INTERVAL '24 hours' THEN 1 ELSE 0 END),
+			SUM(CASE WHEN created_at >= NOW()-INTERVAL '7 days'   THEN 1 ELSE 0 END)
+		FROM jobs WHERE org_id=$1`, orgID,
+	).Scan(&st.Total, &pending, &processing, &done, &failed, &today, &week)
+	if err != nil {
+		return st, err
+	}
+	st.Pending = int(pending.Int64)
+	st.Processing = int(processing.Int64)
+	st.Done = int(done.Int64)
+	st.Failed = int(failed.Int64)
+	st.JobsToday = int(today.Int64)
+	st.JobsWeek = int(week.Int64)
+	if st.Total > 0 {
+		st.SuccessRate = float64(st.Done) / float64(st.Total) * 100
+	}
+	return st, nil
 }

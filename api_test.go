@@ -20,16 +20,25 @@ type mockStore struct {
 // mockTenantStore is a no-op TenantStore for tests.
 type mockTenantStore struct{}
 
-func (m *mockTenantStore) CreateOrg(org Org) error                           { return nil }
-func (m *mockTenantStore) GetOrgBySlug(slug string) (Org, error)             { return Org{}, nil }
-func (m *mockTenantStore) CreateUser(u User) error                           { return nil }
-func (m *mockTenantStore) GetUserByEmail(email string) (User, error)         { return User{}, ErrJobNotFound }
-func (m *mockTenantStore) GetUserByID(id string) (User, error)               { return User{ID: id, OrgID: "test-org"}, nil }
-func (m *mockTenantStore) CreateAPIKey(key APIKey) error                     { return nil }
-func (m *mockTenantStore) GetAPIKeyByHash(hash string) (APIKey, error)       { return APIKey{}, ErrJobNotFound }
-func (m *mockTenantStore) ListAPIKeys(orgID string) ([]APIKey, error)        { return nil, nil }
-func (m *mockTenantStore) DeleteAPIKey(id, orgID string) error               { return nil }
-func (m *mockTenantStore) TouchAPIKey(id string) error                       { return nil }
+func (m *mockTenantStore) CreateOrg(org Org) error                              { return nil }
+func (m *mockTenantStore) GetOrgBySlug(slug string) (Org, error)                { return Org{}, nil }
+func (m *mockTenantStore) GetOrgByID(id string) (Org, error)                    { return Org{ID: id}, nil }
+func (m *mockTenantStore) CreateUser(u User) error                              { return nil }
+func (m *mockTenantStore) GetUserByEmail(email string) (User, error)            { return User{}, ErrJobNotFound }
+func (m *mockTenantStore) GetUserByID(id string) (User, error)                  { return User{ID: id, OrgID: "test-org"}, nil }
+func (m *mockTenantStore) ListOrgMembers(orgID string) ([]User, error)          { return nil, nil }
+func (m *mockTenantStore) RemoveOrgMember(userID, orgID string) error           { return nil }
+func (m *mockTenantStore) CreateAPIKey(key APIKey) error                        { return nil }
+func (m *mockTenantStore) GetAPIKeyByHash(hash string) (APIKey, error)          { return APIKey{}, ErrJobNotFound }
+func (m *mockTenantStore) ListAPIKeys(orgID string) ([]APIKey, error)           { return nil, nil }
+func (m *mockTenantStore) DeleteAPIKey(id, orgID string) error                  { return nil }
+func (m *mockTenantStore) TouchAPIKey(id string) error                          { return nil }
+func (m *mockTenantStore) CreateInvite(inv Invite) error                        { return nil }
+func (m *mockTenantStore) GetInviteByToken(token string) (Invite, error)        { return Invite{}, ErrJobNotFound }
+func (m *mockTenantStore) AcceptInvite(token, userID string) error              { return nil }
+func (m *mockTenantStore) AppendJobLog(l JobLog) error                          { return nil }
+func (m *mockTenantStore) GetJobLogs(jobID string) ([]JobLog, error)            { return nil, nil }
+func (m *mockTenantStore) GetUsageStats(orgID string) (UsageStats, error)       { return UsageStats{}, nil }
 
 // testToken returns a signed JWT for test-user / test-org.
 func testToken(t *testing.T) string {
