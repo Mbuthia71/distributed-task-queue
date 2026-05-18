@@ -1,6 +1,9 @@
 package taskqueue
 
-import "time"
+import (
+	"encoding/json"
+	"time"
+)
 
 type Status string
 
@@ -14,7 +17,7 @@ const (
 type Job struct {
 	ID         string
 	Type       string
-	Payload    []byte
+	Payload    json.RawMessage
 	Status     Status
 	Priority   int
 	Retries    int
