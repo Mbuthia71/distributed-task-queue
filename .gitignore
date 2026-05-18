@@ -1,0 +1,17 @@
+# Binaries
+/server
+*.exe
+
+# Go build cache
+/dist/
+
+# Environment
+.env
+*.env
+
+# Dashboard node modules and build
+dashboard/node_modules/
+dashboard/dist/
+
+# Docker data
+docker-data/
