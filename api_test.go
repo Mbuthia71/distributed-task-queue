@@ -17,6 +17,30 @@ type mockStore struct {
 	jobs map[string]Job
 }
 
+// mockTenantStore is a no-op TenantStore for tests.
+type mockTenantStore struct{}
+
+func (m *mockTenantStore) CreateOrg(org Org) error                           { return nil }
+func (m *mockTenantStore) GetOrgBySlug(slug string) (Org, error)             { return Org{}, nil }
+func (m *mockTenantStore) CreateUser(u User) error                           { return nil }
+func (m *mockTenantStore) GetUserByEmail(email string) (User, error)         { return User{}, ErrJobNotFound }
+func (m *mockTenantStore) GetUserByID(id string) (User, error)               { return User{ID: id, OrgID: "test-org"}, nil }
+func (m *mockTenantStore) CreateAPIKey(key APIKey) error                     { return nil }
+func (m *mockTenantStore) GetAPIKeyByHash(hash string) (APIKey, error)       { return APIKey{}, ErrJobNotFound }
+func (m *mockTenantStore) ListAPIKeys(orgID string) ([]APIKey, error)        { return nil, nil }
+func (m *mockTenantStore) DeleteAPIKey(id, orgID string) error               { return nil }
+func (m *mockTenantStore) TouchAPIKey(id string) error                       { return nil }
+
+// testToken returns a signed JWT for test-user / test-org.
+func testToken(t *testing.T) string {
+	t.Helper()
+	tok, err := IssueToken(User{ID: "test-user", OrgID: "test-org", Role: "owner"})
+	if err != nil {
+		t.Fatalf("IssueToken: %v", err)
+	}
+	return tok
+}
+
 func newMockStore() *mockStore { return &mockStore{jobs: make(map[string]Job)} }
 
 func (m *mockStore) Save(job Job) error {
@@ -75,11 +99,11 @@ func (m *mockStore) List(filter *Status) ([]Job, error) {
 	return out, nil
 }
 
-// newTestServer builds a Server backed by a MemoryQueue and a mockStore.
+// newTestServer builds a Server backed by a MemoryQueue, a mockStore, and a mockTenantStore.
 func newTestServer(t *testing.T) (*Server, *mockStore) {
 	t.Helper()
 	store := newMockStore()
-	srv := NewServer(NewMemoryQueue(), store)
+	srv := NewServer(NewMemoryQueue(), store, &mockTenantStore{})
 	return srv, store
 }
 
@@ -104,9 +128,10 @@ func TestHealthEndpoint(t *testing.T) {
 func TestPushJobEndpoint(t *testing.T) {
 	srv, store := newTestServer(t)
 
-	payload := `{"id":"job-api-1","type":"send_email","payload":"eyJ0byI6InVzZXJAZXhhbXBsZS5jb20ifQ==","max_retries":3}`
+	payload := `{"ID":"job-api-1","Type":"send_email","Payload":{"to":"user@example.com"},"MaxRetries":3}`
 	req := httptest.NewRequest(http.MethodPost, "/jobs", bytes.NewBufferString(payload))
 	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Authorization", "Bearer "+testToken(t))
 	rec := httptest.NewRecorder()
 	srv.ServeHTTP(rec, req)
 
@@ -126,18 +151,20 @@ func TestPushJobEndpoint(t *testing.T) {
 
 func TestPushJobMissingFields(t *testing.T) {
 	srv, _ := newTestServer(t)
+	tok := testToken(t)
 
 	cases := []struct {
 		name string
 		body string
 	}{
-		{"missing id", `{"type":"send_email"}`},
-		{"missing type", `{"id":"x"}`},
+		{"missing id", `{"Type":"send_email"}`},
+		{"missing type", `{"ID":"x"}`},
 		{"invalid json", `not-json`},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			req := httptest.NewRequest(http.MethodPost, "/jobs", bytes.NewBufferString(tc.body))
+			req.Header.Set("Authorization", "Bearer "+tok)
 			rec := httptest.NewRecorder()
 			srv.ServeHTTP(rec, req)
 			if rec.Code != http.StatusBadRequest {
@@ -152,6 +179,7 @@ func TestGetJobEndpoint(t *testing.T) {
 	_ = store.Save(Job{ID: "job-get-1", Type: "generate_pdf", Status: StatusDone})
 
 	req := httptest.NewRequest(http.MethodGet, "/jobs/job-get-1", nil)
+	req.Header.Set("Authorization", "Bearer "+testToken(t))
 	rec := httptest.NewRecorder()
 	srv.ServeHTTP(rec, req)
 
@@ -170,6 +198,7 @@ func TestGetJobEndpoint(t *testing.T) {
 func TestGetJobNotFound(t *testing.T) {
 	srv, _ := newTestServer(t)
 	req := httptest.NewRequest(http.MethodGet, "/jobs/nonexistent", nil)
+	req.Header.Set("Authorization", "Bearer "+testToken(t))
 	rec := httptest.NewRecorder()
 	srv.ServeHTTP(rec, req)
 	if rec.Code != http.StatusNotFound {
@@ -179,12 +208,14 @@ func TestGetJobNotFound(t *testing.T) {
 
 func TestListJobsEndpoint(t *testing.T) {
 	srv, store := newTestServer(t)
+	tok := testToken(t)
 	_ = store.Save(Job{ID: "j1", Type: "send_email", Status: StatusPending})
 	_ = store.Save(Job{ID: "j2", Type: "send_email", Status: StatusDone})
 	_ = store.Save(Job{ID: "j3", Type: "generate_pdf", Status: StatusFailed})
 
 	t.Run("list all", func(t *testing.T) {
 		req := httptest.NewRequest(http.MethodGet, "/jobs", nil)
+		req.Header.Set("Authorization", "Bearer "+tok)
 		rec := httptest.NewRecorder()
 		srv.ServeHTTP(rec, req)
 		if rec.Code != http.StatusOK {
@@ -199,6 +230,7 @@ func TestListJobsEndpoint(t *testing.T) {
 
 	t.Run("filter by status=done", func(t *testing.T) {
 		req := httptest.NewRequest(http.MethodGet, "/jobs?status=done", nil)
+		req.Header.Set("Authorization", "Bearer "+tok)
 		rec := httptest.NewRecorder()
 		srv.ServeHTTP(rec, req)
 		var jobs []Job
@@ -213,6 +245,7 @@ func TestListJobsEndpoint(t *testing.T) {
 
 	t.Run("filter by status=failed", func(t *testing.T) {
 		req := httptest.NewRequest(http.MethodGet, "/jobs?status=failed", nil)
+		req.Header.Set("Authorization", "Bearer "+tok)
 		rec := httptest.NewRecorder()
 		srv.ServeHTTP(rec, req)
 		var jobs []Job

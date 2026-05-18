@@ -1,8 +1,7 @@
 import { useState, useEffect } from 'react'
 import { useWebSocket } from '../hooks/useWebSocket'
 import StatusBadge from '../components/StatusBadge'
-
-const API = 'http://localhost:8080'
+import { api } from '../lib/api'
 
 const EVENT_COLORS = {
   'job.queued':    'text-blue-400',
@@ -21,33 +20,29 @@ export default function Dashboard() {
   const [loading, setLoading] = useState(true)
   const { events, connected } = useWebSocket()
 
-  // Initial load from REST API
   useEffect(() => {
-    fetch(`${API}/jobs`)
-      .then((r) => r.json())
+    api.listJobs()
       .then((list) => {
         const map = {}
-        ;(list || []).forEach((j) => (map[j.id] = j))
+        ;(list || []).forEach((j) => (map[j.ID] = j))
         setJobs(map)
       })
       .catch(console.error)
       .finally(() => setLoading(false))
   }, [])
 
-  // Merge incoming WS events into the jobs map
   useEffect(() => {
     if (!events.length) return
     const { job } = events[0]
-    if (job) setJobs((prev) => ({ ...prev, [job.id]: job }))
+    if (job) setJobs((prev) => ({ ...prev, [job.ID ?? job.id]: job }))
   }, [events])
 
   const sorted = Object.values(jobs).sort(
-    (a, b) => new Date(b.updated_at) - new Date(a.updated_at)
+    (a, b) => new Date(b.UpdatedAt ?? b.updated_at) - new Date(a.UpdatedAt ?? a.updated_at)
   )
 
   return (
     <div>
-      {/* Header */}
       <div className="flex items-center justify-between mb-6">
         <div>
           <h1 className="text-2xl font-bold text-gray-900">Job Feed</h1>
@@ -59,7 +54,6 @@ export default function Dashboard() {
         </div>
       </div>
 
-      {/* Job table */}
       <div className="bg-white rounded-xl border border-gray-200 overflow-hidden mb-8">
         <div className="overflow-x-auto">
           <table className="min-w-full divide-y divide-gray-100">
@@ -74,11 +68,7 @@ export default function Dashboard() {
             </thead>
             <tbody className="divide-y divide-gray-50">
               {loading ? (
-                <tr>
-                  <td colSpan={5} className="px-4 py-8 text-center text-gray-400 text-sm">
-                    Loading…
-                  </td>
-                </tr>
+                <tr><td colSpan={5} className="px-4 py-8 text-center text-gray-400 text-sm">Loading…</td></tr>
               ) : sorted.length === 0 ? (
                 <tr>
                   <td colSpan={5} className="px-4 py-8 text-center text-gray-400 text-sm">
@@ -87,16 +77,14 @@ export default function Dashboard() {
                 </tr>
               ) : (
                 sorted.map((job) => (
-                  <tr key={job.id} className="hover:bg-gray-50 transition-colors">
-                    <td className="px-4 py-3 font-mono text-xs text-gray-600 max-w-xs truncate">{job.id}</td>
-                    <td className="px-4 py-3 text-sm text-gray-700">{job.type}</td>
-                    <td className="px-4 py-3">
-                      <StatusBadge status={job.status} />
-                    </td>
+                  <tr key={job.ID ?? job.id} className="hover:bg-gray-50 transition-colors">
+                    <td className="px-4 py-3 font-mono text-xs text-gray-600 max-w-xs truncate">{job.ID ?? job.id}</td>
+                    <td className="px-4 py-3 text-sm text-gray-700">{job.Type ?? job.type}</td>
+                    <td className="px-4 py-3"><StatusBadge status={job.Status ?? job.status} /></td>
                     <td className="px-4 py-3 text-sm text-gray-500 tabular-nums">
-                      {job.retries}/{job.max_retries}
+                      {job.Retries ?? job.retries}/{job.MaxRetries ?? job.max_retries}
                     </td>
-                    <td className="px-4 py-3 text-sm text-gray-400">{fmt(job.updated_at)}</td>
+                    <td className="px-4 py-3 text-sm text-gray-400">{fmt(job.UpdatedAt ?? job.updated_at)}</td>
                   </tr>
                 ))
               )}
@@ -105,24 +93,17 @@ export default function Dashboard() {
         </div>
       </div>
 
-      {/* Real-time event log */}
       <div>
-        <h2 className="text-sm font-semibold text-gray-700 uppercase tracking-wide mb-3">
-          Event Log
-        </h2>
+        <h2 className="text-sm font-semibold text-gray-700 uppercase tracking-wide mb-3">Event Log</h2>
         <div className="bg-gray-950 rounded-xl p-4 font-mono text-xs space-y-1.5 max-h-72 overflow-y-auto">
           {events.length === 0 ? (
             <p className="text-gray-600">Waiting for events…</p>
           ) : (
             events.map((e, i) => (
               <div key={i} className="flex items-baseline gap-2">
-                <span className="text-gray-600 shrink-0">
-                  {new Date(e._ts).toLocaleTimeString()}
-                </span>
-                <span className={`font-semibold shrink-0 ${EVENT_COLORS[e.type] ?? 'text-gray-400'}`}>
-                  {e.type}
-                </span>
-                <span className="text-gray-500 truncate">{e.job?.id}</span>
+                <span className="text-gray-600 shrink-0">{new Date(e._ts).toLocaleTimeString()}</span>
+                <span className={`font-semibold shrink-0 ${EVENT_COLORS[e.type] ?? 'text-gray-400'}`}>{e.type}</span>
+                <span className="text-gray-500 truncate">{e.job?.ID ?? e.job?.id}</span>
               </div>
             ))
           )}

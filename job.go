@@ -15,13 +15,14 @@ const (
 )
 
 type Job struct {
-	ID         string
-	Type       string
-	Payload    json.RawMessage
-	Status     Status
-	Priority   int
-	Retries    int
-	MaxRetries int
-	CreatedAt  time.Time
-	UpdatedAt  time.Time
+	ID         string          `json:"ID"`
+	OrgID      string          `json:"org_id,omitempty"`
+	Type       string          `json:"Type"`
+	Payload    json.RawMessage `json:"Payload,omitempty"`
+	Status     Status          `json:"Status"`
+	Priority   int             `json:"Priority"`
+	Retries    int             `json:"Retries"`
+	MaxRetries int             `json:"MaxRetries"`
+	CreatedAt  time.Time       `json:"CreatedAt"`
+	UpdatedAt  time.Time       `json:"UpdatedAt"`
 }

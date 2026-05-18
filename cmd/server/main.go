@@ -61,7 +61,7 @@ func main() {
 	pq := taskqueue.NewPersistentQueue(rq, pg).WithEmitter(hub)
 
 	// --- HTTP server --------------------------------------------------------
-	srv := taskqueue.NewServer(pq, pg)
+	srv := taskqueue.NewServer(pq, pg, pg)
 	srv.RegisterHub(hub)
 	if secret := os.Getenv("GITHUB_WEBHOOK_SECRET"); secret != "" {
 		srv.RegisterGitHubWebhook()

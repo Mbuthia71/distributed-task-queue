@@ -10,6 +10,7 @@ services:
       REDIS_URL: "redis://redis:6379"
       DATABASE_URL: "postgres://postgres:postgres@postgres:5432/taskqueue?sslmode=disable"
       WORKER_COUNT: "4"
+      JWT_SECRET: "${JWT_SECRET:-super-secret-change-in-production}"
       GITHUB_WEBHOOK_SECRET: "${GITHUB_WEBHOOK_SECRET:-}"
       GITHUB_TOKEN: "${GITHUB_TOKEN:-}"
     depends_on:

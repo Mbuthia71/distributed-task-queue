@@ -5,26 +5,26 @@ import (
 	"log/slog"
 	"net/http"
 	"os"
+	"strings"
 	"time"
 
 	"github.com/prometheus/client_golang/prometheus/promhttp"
 )
 
 // Server exposes the task queue over HTTP.
-// queue is write-only (push jobs); store is read-only (status queries).
-// The API layer is responsible for writing the initial job record to the store;
-// PersistentQueue handles subsequent status updates as workers process jobs.
 type Server struct {
 	queue   Queue
 	store   JobStore
+	tenants TenantStore
 	mux     *http.ServeMux
 	limiter *rateLimiter
 }
 
-func NewServer(queue Queue, store JobStore) *Server {
+func NewServer(queue Queue, store JobStore, tenants TenantStore) *Server {
 	s := &Server{
 		queue:   queue,
 		store:   store,
+		tenants: tenants,
 		mux:     http.NewServeMux(),
 		limiter: newRateLimiter(100, time.Minute),
 	}
@@ -34,8 +34,8 @@ func NewServer(queue Queue, store JobStore) *Server {
 
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Access-Control-Allow-Origin", "*")
-	w.Header().Set("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
-	w.Header().Set("Access-Control-Allow-Headers", "Content-Type")
+	w.Header().Set("Access-Control-Allow-Methods", "GET, POST, DELETE, OPTIONS")
+	w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization, X-API-Key")
 	if r.Method == http.MethodOptions {
 		w.WriteHeader(http.StatusNoContent)
 		return
@@ -45,10 +45,24 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) routes() {
 	s.mux.HandleFunc("GET /health", s.handleHealth)
-	s.mux.HandleFunc("POST /jobs", s.limiter.Middleware(s.handlePushJob))
-	s.mux.HandleFunc("GET /jobs/{id}", s.handleGetJob)
-	s.mux.HandleFunc("GET /jobs", s.handleListJobs)
 	s.mux.Handle("GET /metrics", promhttp.Handler())
+
+	// Auth (public)
+	s.mux.HandleFunc("POST /auth/register", s.handleRegister)
+	s.mux.HandleFunc("POST /auth/login", s.handleLogin)
+
+	// Auth (protected by JWT)
+	s.mux.HandleFunc("GET /auth/me", JWTMiddleware(s.handleMe))
+
+	// API keys (protected by JWT)
+	s.mux.HandleFunc("GET /api-keys", JWTMiddleware(s.handleListAPIKeys))
+	s.mux.HandleFunc("POST /api-keys", JWTMiddleware(s.handleCreateAPIKey))
+	s.mux.HandleFunc("DELETE /api-keys/{id}", JWTMiddleware(s.handleDeleteAPIKey))
+
+	// Jobs (protected by JWT or API key)
+	s.mux.HandleFunc("POST /jobs", s.limiter.Middleware(AnyAuthMiddleware(s.tenants, s.handlePushJob)))
+	s.mux.HandleFunc("GET /jobs/{id}", AnyAuthMiddleware(s.tenants, s.handleGetJob))
+	s.mux.HandleFunc("GET /jobs", AnyAuthMiddleware(s.tenants, s.handleListJobs))
 }
 
 // RegisterHub mounts the WebSocket endpoint on GET /ws.
@@ -70,9 +84,147 @@ func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
 }
 
+// POST /auth/register
+// Body: { "org_name":"Acme", "email":"admin@acme.com", "password":"secret" }
+func (s *Server) handleRegister(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		OrgName  string `json:"org_name"`
+		Email    string `json:"email"`
+		Password string `json:"password"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		writeErr(w, http.StatusBadRequest, "invalid JSON")
+		return
+	}
+	if body.OrgName == "" || body.Email == "" || body.Password == "" {
+		writeErr(w, http.StatusBadRequest, "org_name, email and password are required")
+		return
+	}
+
+	slug := strings.ToLower(strings.ReplaceAll(body.OrgName, " ", "-"))
+	org := Org{ID: GenerateID(), Name: body.OrgName, Slug: slug, CreatedAt: time.Now()}
+	if err := s.tenants.CreateOrg(org); err != nil {
+		writeErr(w, http.StatusConflict, "org already exists")
+		return
+	}
+
+	hash, err := HashPassword(body.Password)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, "hash error")
+		return
+	}
+	user := User{ID: GenerateID(), OrgID: org.ID, Email: body.Email, PasswordHash: hash, Role: "owner", CreatedAt: time.Now()}
+	if err := s.tenants.CreateUser(user); err != nil {
+		writeErr(w, http.StatusConflict, "email already in use")
+		return
+	}
+
+	token, err := IssueToken(user)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, "token error")
+		return
+	}
+	writeJSON(w, http.StatusCreated, map[string]any{"token": token, "user": user, "org": org})
+}
+
+// POST /auth/login
+// Body: { "email":"...", "password":"..." }
+func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Email    string `json:"email"`
+		Password string `json:"password"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		writeErr(w, http.StatusBadRequest, "invalid JSON")
+		return
+	}
+	user, err := s.tenants.GetUserByEmail(body.Email)
+	if err != nil {
+		writeErr(w, http.StatusUnauthorized, "invalid credentials")
+		return
+	}
+	if err := CheckPassword(user.PasswordHash, body.Password); err != nil {
+		writeErr(w, http.StatusUnauthorized, "invalid credentials")
+		return
+	}
+	token, err := IssueToken(user)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, "token error")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"token": token, "user": user})
+}
+
+// GET /auth/me
+func (s *Server) handleMe(w http.ResponseWriter, r *http.Request) {
+	claims, _ := ClaimsFromCtx(r.Context())
+	user, err := s.tenants.GetUserByID(claims.UserID)
+	if err != nil {
+		writeErr(w, http.StatusNotFound, "user not found")
+		return
+	}
+	writeJSON(w, http.StatusOK, user)
+}
+
+// GET /api-keys
+func (s *Server) handleListAPIKeys(w http.ResponseWriter, r *http.Request) {
+	claims, _ := ClaimsFromCtx(r.Context())
+	keys, err := s.tenants.ListAPIKeys(claims.OrgID)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	if keys == nil {
+		keys = []APIKey{}
+	}
+	writeJSON(w, http.StatusOK, keys)
+}
+
+// POST /api-keys
+// Body: { "name":"CI pipeline key" }
+func (s *Server) handleCreateAPIKey(w http.ResponseWriter, r *http.Request) {
+	claims, _ := ClaimsFromCtx(r.Context())
+	var body struct {
+		Name string `json:"name"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil || body.Name == "" {
+		writeErr(w, http.StatusBadRequest, "name is required")
+		return
+	}
+	raw, hash, err := GenerateAPIKey()
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, "key generation failed")
+		return
+	}
+	key := APIKey{
+		ID:        GenerateID(),
+		OrgID:     claims.OrgID,
+		Name:      body.Name,
+		Prefix:    raw[:12],
+		KeyHash:   hash,
+		CreatedAt: time.Now(),
+	}
+	if err := s.tenants.CreateAPIKey(key); err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusCreated, map[string]any{"key": key, "raw_key": raw})
+}
+
+// DELETE /api-keys/{id}
+func (s *Server) handleDeleteAPIKey(w http.ResponseWriter, r *http.Request) {
+	claims, _ := ClaimsFromCtx(r.Context())
+	id := r.PathValue("id")
+	if err := s.tenants.DeleteAPIKey(id, claims.OrgID); err != nil {
+		writeErr(w, http.StatusNotFound, "key not found")
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
 // POST /jobs
-// Body: { "id":"...", "type":"...", "payload":..., "priority":0, "max_retries":3 }
 func (s *Server) handlePushJob(w http.ResponseWriter, r *http.Request) {
+	orgID, _ := OrgIDFromCtx(r.Context())
 	var job Job
 	if err := json.NewDecoder(r.Body).Decode(&job); err != nil {
 		writeErr(w, http.StatusBadRequest, "invalid JSON: "+err.Error())
@@ -89,8 +241,8 @@ func (s *Server) handlePushJob(w http.ResponseWriter, r *http.Request) {
 	if job.MaxRetries == 0 {
 		job.MaxRetries = 3
 	}
+	job.OrgID = orgID
 
-	// Deduplication: if the job ID already exists, return it as-is.
 	if existing, err := s.store.GetByID(job.ID); err == nil {
 		slog.Info("duplicate job ignored", "job_id", job.ID)
 		writeJSON(w, http.StatusOK, existing)
@@ -102,7 +254,6 @@ func (s *Server) handlePushJob(w http.ResponseWriter, r *http.Request) {
 	job.CreatedAt = now
 	job.UpdatedAt = now
 
-	// Persist first so the record exists before workers can see it.
 	if err := s.store.Save(job); err != nil {
 		writeErr(w, http.StatusInternalServerError, "store: "+err.Error())
 		return
@@ -111,7 +262,6 @@ func (s *Server) handlePushJob(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, "queue: "+err.Error())
 		return
 	}
-
 	writeJSON(w, http.StatusAccepted, job)
 }
 
@@ -128,12 +278,20 @@ func (s *Server) handleGetJob(w http.ResponseWriter, r *http.Request) {
 
 // GET /jobs?status=pending|processing|done|failed
 func (s *Server) handleListJobs(w http.ResponseWriter, r *http.Request) {
+	orgID, _ := OrgIDFromCtx(r.Context())
 	var filter *Status
 	if raw := r.URL.Query().Get("status"); raw != "" {
 		st := Status(raw)
 		filter = &st
 	}
-	jobs, err := s.store.List(filter)
+	pg, ok := s.store.(*PostgresStore)
+	var jobs []Job
+	var err error
+	if ok && orgID != "" {
+		jobs, err = pg.ListByOrg(orgID, filter)
+	} else {
+		jobs, err = s.store.List(filter)
+	}
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
