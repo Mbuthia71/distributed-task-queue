@@ -32,33 +32,27 @@ func (r *Registry) Lookup(jobType string) (HandlerFunc, bool) {
 	return h, ok
 }
 
-// --- Example handlers (stubs) -------------------------------------------
-// Real logic (SMTP, PDF rendering, etc.) will be wired in a later phase.
+// --- Built-in handler stubs -------------------------------------------
+// SendEmailHandler lives in handlers.go (real Resend implementation).
+// WebhookHandler lives in handlers.go (real HTTP POST implementation).
 
-// SendEmailHandler handles "send_email" jobs.
-func SendEmailHandler(payload []byte) error {
-	slog.Info("send_email", "payload", string(payload))
-	return nil
-}
-
-// GeneratePDFHandler handles "generate_pdf" jobs.
+// GeneratePDFHandler handles "generate_pdf" jobs (stub — real impl coming).
 func GeneratePDFHandler(payload []byte) error {
 	slog.Info("generate_pdf", "payload", string(payload))
 	return nil
 }
 
 // GitDeployHandler handles "git_deploy" jobs pushed by the GitHub webhook.
-// Real deploy logic (clone, build, rollout) will be added in a later phase.
 func GitDeployHandler(payload []byte) error {
 	slog.Info("git_deploy stub", "payload", string(payload))
 	return nil
 }
 
-// DefaultRegistry is a convenience registry pre-loaded with the built-in
-// example handlers. Workers can use it directly or build on top of it.
+// DefaultRegistry is a convenience registry pre-loaded with the built-in handlers.
 func DefaultRegistry() *Registry {
 	r := NewRegistry()
 	r.Register("send_email", SendEmailHandler)
+	r.Register("webhook", WebhookHandler)
 	r.Register("generate_pdf", GeneratePDFHandler)
 	r.Register("git_deploy", GitDeployHandler)
 	return r

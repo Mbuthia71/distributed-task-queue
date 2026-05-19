@@ -71,8 +71,15 @@ func main() {
 	// --- Worker pool --------------------------------------------------------
 	pool := taskqueue.NewWorkerPool(pq, workerCount)
 	pool.Register("send_email", taskqueue.SendEmailHandler)
+	pool.Register("webhook", taskqueue.WebhookHandler)
 	pool.Register("generate_pdf", taskqueue.GeneratePDFHandler)
 	pool.Register("git_deploy", taskqueue.NewDeployHandler(pg))
+
+	if os.Getenv("RESEND_API_KEY") != "" {
+		slog.Info("resend email delivery enabled")
+	} else {
+		slog.Warn("RESEND_API_KEY not set — send_email jobs will fail")
+	}
 
 	// Root context — cancelling it drains all workers.
 	ctx, cancel := context.WithCancel(context.Background())

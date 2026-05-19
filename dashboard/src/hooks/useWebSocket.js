@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef, useCallback } from 'react'
 
-const WS_URL = 'ws://localhost:8080/ws'
+const _base = import.meta.env.VITE_API_BASE || 'http://localhost:8080'
+const WS_URL = _base.replace(/^http/, 'ws') + '/ws'
 
 export function useWebSocket() {
   const [events, setEvents] = useState([])

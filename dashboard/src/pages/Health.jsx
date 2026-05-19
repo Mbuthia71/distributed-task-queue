@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react'
 import { useWebSocket } from '../hooks/useWebSocket'
 
-const API = 'http://localhost:8080'
+const API = import.meta.env.VITE_API_BASE || 'http://localhost:8080'
 
 function Check({ label, status, detail }) {
   const dot = {
@@ -52,7 +52,8 @@ export default function Health() {
   }, [])
 
   const wsStatus = connected ? 'ok' : 'error'
-  const wsDetail = connected ? 'Connected to ws://localhost:8080/ws' : 'Not connected — check that the Go server is running'
+  const wsHost = (import.meta.env.VITE_API_BASE || 'http://localhost:8080').replace(/^http/, 'ws')
+  const wsDetail = connected ? `Connected to ${wsHost}/ws` : 'Not connected — check that the Go server is running'
 
   return (
     <div>
@@ -87,9 +88,9 @@ export default function Health() {
       {/* Stats strip */}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
         {[
-          { label: 'API Endpoint', value: 'localhost:8080' },
-          { label: 'WebSocket', value: 'localhost:8080/ws' },
-          { label: 'Dashboard', value: 'localhost:3000' },
+          { label: 'API Endpoint', value: (import.meta.env.VITE_API_BASE || 'localhost:8080').replace('http://', '') },
+          { label: 'WebSocket', value: (import.meta.env.VITE_API_BASE || 'localhost:8080').replace('http://', '') + '/ws' },
+          { label: 'Dashboard', value: window.location.host },
           { label: 'Jobs in Store', value: jobCount !== null ? jobCount : '…' },
         ].map(({ label, value }) => (
           <div key={label} className="bg-white rounded-xl border border-gray-200 p-5">
