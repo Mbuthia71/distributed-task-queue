@@ -33,7 +33,7 @@ func R2Bucket() string {
 	if b := os.Getenv("R2_BUCKET"); b != "" {
 		return b
 	}
-	return "savannah-deployments"
+	return "savannah-cloud"
 }
 
 // UploadDirToR2 recursively uploads every file under localDir to the R2 bucket

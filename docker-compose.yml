@@ -16,6 +16,10 @@ services:
       RESEND_API_KEY: "${RESEND_API_KEY:-}"
       EMAIL_FROM: "${EMAIL_FROM:-Savannah Cloud <onboarding@resend.dev>}"
       APP_URL: "${APP_URL:-https://api.savannahcloud.com}"
+      R2_ENDPOINT: "${R2_ENDPOINT:-}"
+      R2_ACCESS_KEY_ID: "${R2_ACCESS_KEY_ID:-}"
+      R2_SECRET_ACCESS_KEY: "${R2_SECRET_ACCESS_KEY:-}"
+      R2_BUCKET: "${R2_BUCKET:-savannah-cloud}"
     depends_on:
       redis:
         condition: service_healthy
