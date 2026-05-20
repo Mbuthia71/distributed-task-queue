@@ -1,13 +1,14 @@
 import { useState, useEffect, useRef, useCallback } from 'react'
+import type { WSEvent } from '../types'
 
 const _base = import.meta.env.VITE_API_BASE || 'http://localhost:8080'
-const WS_URL = _base.replace(/^http/, 'ws') + '/ws'
+const WS_URL = (_base as string).replace(/^http/, 'ws') + '/ws'
 
 export function useWebSocket() {
-  const [events, setEvents] = useState([])
+  const [events, setEvents] = useState<WSEvent[]>([])
   const [connected, setConnected] = useState(false)
-  const wsRef = useRef(null)
-  const timerRef = useRef(null)
+  const wsRef = useRef<WebSocket | null>(null)
+  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
 
   const connect = useCallback(() => {
     if (wsRef.current?.readyState === WebSocket.OPEN) return
@@ -17,7 +18,7 @@ export function useWebSocket() {
 
     ws.onopen = () => {
       setConnected(true)
-      clearTimeout(timerRef.current)
+      if (timerRef.current) clearTimeout(timerRef.current)
     }
 
     ws.onclose = () => {
@@ -29,7 +30,7 @@ export function useWebSocket() {
 
     ws.onmessage = (e) => {
       try {
-        const ev = JSON.parse(e.data)
+        const ev = JSON.parse(e.data as string) as Omit<WSEvent, '_ts'>
         setEvents((prev) => [{ ...ev, _ts: Date.now() }, ...prev].slice(0, 200))
       } catch {
         // ignore malformed frames
@@ -40,7 +41,7 @@ export function useWebSocket() {
   useEffect(() => {
     connect()
     return () => {
-      clearTimeout(timerRef.current)
+      if (timerRef.current) clearTimeout(timerRef.current)
       wsRef.current?.close()
     }
   }, [connect])

@@ -1,0 +1,74 @@
+export interface User {
+  id: string
+  email: string
+  role: 'owner' | 'admin' | 'member'
+  org_id: string
+  created_at: string
+}
+
+export interface Org {
+  id: string
+  name: string
+  slug: string
+  created_at: string
+}
+
+export interface AuthState {
+  user: User | null
+  org: Org | null
+  token: string | null
+}
+
+export interface Job {
+  id: string
+  type: string
+  status: 'pending' | 'running' | 'completed' | 'failed'
+  payload: string
+  result?: string
+  error?: string
+  attempts: number
+  created_at: string
+  updated_at: string
+}
+
+export interface APIKey {
+  id: string
+  name: string
+  key?: string
+  created_at: string
+  last_used_at?: string
+}
+
+export interface Member {
+  id: string
+  email: string
+  role: 'owner' | 'admin' | 'member'
+  created_at: string
+}
+
+export interface UsageData {
+  jobs_total: number
+  jobs_completed: number
+  jobs_failed: number
+  emails_sent: number
+  api_calls: number
+  storage_bytes: number
+}
+
+export interface Deployment {
+  id: string
+  repo_url: string
+  branch: string
+  status: 'queued' | 'building' | 'live' | 'failed'
+  url?: string
+  created_at: string
+  updated_at: string
+}
+
+export interface WSEvent {
+  type: string
+  job_id?: string
+  status?: string
+  message?: string
+  _ts: number
+}
