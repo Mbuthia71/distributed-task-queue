@@ -1,5 +1,8 @@
 import { useState, useEffect, useRef, FormEvent } from 'react'
-import { GitBranch, Plus, ExternalLink, RefreshCw, Trash2, FileText, X, AlertCircle, Loader2 } from 'lucide-react'
+import {
+  GitBranch, Plus, ExternalLink, RefreshCw, Trash2, X,
+  AlertCircle, Loader2, CheckCircle2, XCircle, Clock,
+} from 'lucide-react'
 import Badge from '../components/ui/Badge'
 import Button from '../components/ui/Button'
 import Input from '../components/ui/Input'
@@ -9,6 +12,46 @@ import { useToast } from '../components/ui/Toast'
 import { api } from '../lib/api'
 import type { Deployment } from '../types'
 
+type StepStatus = 'pending' | 'active' | 'done' | 'failed'
+interface BuildStep { key: string; label: string; status: StepStatus }
+
+const STEPS = [
+  { key: 'queued',   label: 'Queued',   hint: '' },
+  { key: 'clone',    label: 'Clone',    hint: 'Cloning' },
+  { key: 'install',  label: 'Install',  hint: 'Running npm install' },
+  { key: 'build',    label: 'Build',    hint: 'Running npm run build' },
+  { key: 'deploy',   label: 'Deploy',   hint: 'Deployed to' },
+]
+
+function parseSteps(logs: string, status: string): BuildStep[] {
+  const started: Record<string, boolean> = { queued: true }
+  for (const s of STEPS.slice(1)) if (logs.includes(s.hint)) started[s.key] = true
+  if (status === 'live') started.deploy = true
+
+  let lastIdx = 0
+  for (let i = STEPS.length - 1; i >= 0; i--) if (started[STEPS[i].key]) { lastIdx = i; break }
+
+  return STEPS.map(({ key, label }, i) => {
+    let s: StepStatus = 'pending'
+    if (started[key]) {
+      if (status === 'live') s = 'done'
+      else if (status === 'failed') s = i === lastIdx ? 'failed' : 'done'
+      else s = i === lastIdx ? 'active' : 'done'
+    }
+    return { key, label, status: s }
+  })
+}
+
+function errorSummary(logs: string): string {
+  if (!logs) return 'Build failed — see logs for details.'
+  if (logs.includes('heap out of memory')) return 'JavaScript heap out of memory — app bundle is too large for the current server RAM.'
+  if (logs.includes('GITHUB_TOKEN')) return 'GitHub token not configured on the server.'
+  if (logs.includes('not a Vite project')) return 'Repository does not appear to be a Vite project.'
+  const lines = logs.split('\n').filter(Boolean)
+  const err = lines.slice().reverse().find(l => /error|fatal/i.test(l) && !/warning/i.test(l))
+  return err || lines[lines.length - 1] || 'Build failed.'
+}
+
 function statusVariant(s: string): 'active' | 'building' | 'pending' | 'failed' {
   if (s === 'live') return 'active'
   if (s === 'building') return 'building'
@@ -17,7 +60,7 @@ function statusVariant(s: string): 'active' | 'building' | 'pending' | 'failed' 
 }
 
 function fmtDate(iso: string) {
-  return new Date(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })
+  return new Date(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })
 }
 
 export default function Deployments() {
@@ -25,7 +68,7 @@ export default function Deployments() {
   const [deployments, setDeployments] = useState<Deployment[]>([])
   const [loading, setLoading] = useState(true)
   const [showModal, setShowModal] = useState(false)
-  const [logsTarget, setLogsTarget] = useState<Deployment | null>(null)
+  const [selected, setSelected] = useState<Deployment | null>(null)
   const pollRef = useRef<ReturnType<typeof setInterval> | null>(null)
 
   async function load() {
@@ -51,10 +94,16 @@ export default function Deployments() {
     return () => { if (pollRef.current) clearInterval(pollRef.current) }
   }, [])
 
+  function handleUpdate(fresh: Deployment) {
+    setDeployments(p => p.map(d => d.id === fresh.id ? fresh : d))
+    setSelected(prev => prev?.id === fresh.id ? fresh : prev)
+  }
+
   async function handleDelete(id: string) {
     try {
       await api.deleteDeployment(id)
       setDeployments(p => p.filter(d => d.id !== id))
+      if (selected?.id === id) setSelected(null)
       toast('Deployment deleted', 'success')
     } catch {
       toast('Failed to delete deployment', 'error')
@@ -65,18 +114,10 @@ export default function Deployments() {
     try {
       const nd = await api.createDeployment({ repo: d.repo, branch: d.branch, slug: d.slug, name: d.name })
       setDeployments(p => [nd, ...p])
+      setSelected(nd)
       toast('Redeploy queued', 'success')
     } catch (e) {
       toast((e as Error).message, 'error')
-    }
-  }
-
-  async function openLogs(d: Deployment) {
-    try {
-      const fresh = await api.getDeployment(d.id)
-      setLogsTarget(fresh)
-    } catch {
-      setLogsTarget(d)
     }
   }
 
@@ -110,63 +151,260 @@ export default function Deployments() {
               </tr>
             </thead>
             <tbody className="divide-y divide-border">
-              {deployments.map(d => (
-                <tr key={d.id} className="hover:bg-canvas/50 transition-colors">
-                  <td className="px-5 py-4">
-                    <div className="flex items-center gap-3">
-                      <div className="w-8 h-8 rounded-lg bg-ink flex items-center justify-center flex-shrink-0">
-                        <GitBranch className="w-4 h-4 text-surface" />
-                      </div>
-                      <div>
-                        <p className="text-ink font-semibold">{d.name || d.repo}</p>
-                        <div className="flex items-center gap-1 text-ink-tertiary text-xs">
-                          <span>{d.repo}</span>
-                          {d.status === 'live' && d.url && (
-                            <a href={d.url} target="_blank" rel="noreferrer"
-                              className="hover:text-ink flex items-center gap-0.5 ml-1">
-                              <ExternalLink className="w-3 h-3" />
-                            </a>
-                          )}
+              {deployments.map(d => {
+                const isActive = d.status === 'building' || d.status === 'queued'
+                return (
+                  <tr
+                    key={d.id}
+                    onClick={() => setSelected(d)}
+                    className={`hover:bg-canvas/50 transition-colors cursor-pointer ${isActive ? 'bg-amber-500/5' : ''}`}
+                  >
+                    <td className="px-5 py-4">
+                      <div className="flex items-center gap-3">
+                        <div className={`w-8 h-8 rounded-lg flex items-center justify-center flex-shrink-0 ${isActive ? 'bg-amber-500/20' : d.status === 'live' ? 'bg-accent/20' : d.status === 'failed' ? 'bg-danger/20' : 'bg-ink'}`}>
+                          {isActive
+                            ? <Loader2 className="w-4 h-4 text-amber-500 animate-spin" />
+                            : d.status === 'live'
+                              ? <CheckCircle2 className="w-4 h-4 text-accent" />
+                              : d.status === 'failed'
+                                ? <XCircle className="w-4 h-4 text-danger" />
+                                : <GitBranch className="w-4 h-4 text-surface" />}
+                        </div>
+                        <div>
+                          <p className="text-ink font-semibold">{d.name || d.repo}</p>
+                          <div className="flex items-center gap-1 text-ink-tertiary text-xs">
+                            <span>{d.repo}</span>
+                            {d.status === 'live' && d.url && (
+                              <a href={d.url} target="_blank" rel="noreferrer"
+                                onClick={e => e.stopPropagation()}
+                                className="hover:text-accent flex items-center gap-0.5 ml-1 text-accent">
+                                <ExternalLink className="w-3 h-3" />
+                                <span>{d.url.replace('https://', '')}</span>
+                              </a>
+                            )}
+                          </div>
                         </div>
                       </div>
-                    </div>
-                  </td>
-                  <td className="px-5 py-4">
-                    <span className="flex items-center gap-1.5 text-ink-secondary">
-                      <GitBranch className="w-3.5 h-3.5 text-ink-tertiary" />{d.branch}
-                    </span>
-                  </td>
-                  <td className="px-5 py-4">
-                    <div className="flex items-center gap-2">
-                      <Badge variant={statusVariant(d.status)}>
-                        {d.status.charAt(0).toUpperCase() + d.status.slice(1)}
-                      </Badge>
-                      {(d.status === 'building' || d.status === 'queued') && (
-                        <Loader2 className="w-3.5 h-3.5 text-ink-tertiary animate-spin" />
-                      )}
-                    </div>
-                  </td>
-                  <td className="px-5 py-4 text-ink-secondary">{fmtDate(d.created_at)}</td>
-                  <td className="px-5 py-4 text-right">
-                    <DropdownMenu
-                      trigger={<button className="text-ink-tertiary hover:text-ink p-1.5 rounded-lg hover:bg-canvas transition-colors">•••</button>}
-                      items={[
-                        { label: 'Redeploy', icon: <RefreshCw className="w-4 h-4" />, onClick: () => handleRedeploy(d) },
-                        { label: 'View logs', icon: <FileText className="w-4 h-4" />, onClick: () => openLogs(d) },
-                        { label: '', separator: true },
-                        { label: 'Delete', icon: <Trash2 className="w-4 h-4" />, onClick: () => handleDelete(d.id), variant: 'danger' },
-                      ]}
-                    />
-                  </td>
-                </tr>
-              ))}
+                    </td>
+                    <td className="px-5 py-4">
+                      <span className="flex items-center gap-1.5 text-ink-secondary">
+                        <GitBranch className="w-3.5 h-3.5 text-ink-tertiary" />{d.branch}
+                      </span>
+                    </td>
+                    <td className="px-5 py-4">
+                      <div className="flex items-center gap-2">
+                        <Badge variant={statusVariant(d.status)}>
+                          {d.status.charAt(0).toUpperCase() + d.status.slice(1)}
+                        </Badge>
+                        {isActive && <Loader2 className="w-3.5 h-3.5 text-amber-500 animate-spin" />}
+                      </div>
+                    </td>
+                    <td className="px-5 py-4 text-ink-secondary text-xs">{fmtDate(d.created_at)}</td>
+                    <td className="px-5 py-4 text-right" onClick={e => e.stopPropagation()}>
+                      <DropdownMenu
+                        trigger={<button className="text-ink-tertiary hover:text-ink p-1.5 rounded-lg hover:bg-canvas transition-colors">•••</button>}
+                        items={[
+                          { label: 'View build', icon: <GitBranch className="w-4 h-4" />, onClick: () => setSelected(d) },
+                          { label: 'Redeploy', icon: <RefreshCw className="w-4 h-4" />, onClick: () => handleRedeploy(d) },
+                          { label: '', separator: true },
+                          { label: 'Delete', icon: <Trash2 className="w-4 h-4" />, onClick: () => handleDelete(d.id), variant: 'danger' },
+                        ]}
+                      />
+                    </td>
+                  </tr>
+                )
+              })}
             </tbody>
           </table>
         </div>
       )}
 
-      {showModal && <NewDeployModal onClose={() => setShowModal(false)} onCreate={d => { setDeployments(p => [d, ...p]); setShowModal(false) }} />}
-      {logsTarget && <LogsModal deployment={logsTarget} onClose={() => setLogsTarget(null)} />}
+      {showModal && (
+        <NewDeployModal
+          onClose={() => setShowModal(false)}
+          onCreate={d => { setDeployments(p => [d, ...p]); setSelected(d); setShowModal(false) }}
+        />
+      )}
+      {selected && (
+        <DeploymentDetailPanel
+          deployment={selected}
+          onClose={() => setSelected(null)}
+          onUpdate={handleUpdate}
+          onRedeploy={handleRedeploy}
+          onDelete={handleDelete}
+        />
+      )}
+    </div>
+  )
+}
+
+function DeploymentDetailPanel({
+  deployment: initial, onClose, onUpdate, onRedeploy, onDelete,
+}: {
+  deployment: Deployment
+  onClose: () => void
+  onUpdate: (d: Deployment) => void
+  onRedeploy: (d: Deployment) => void
+  onDelete: (id: string) => void
+}) {
+  const [dep, setDep] = useState(initial)
+  const logsEndRef = useRef<HTMLDivElement>(null)
+  const pollRef = useRef<ReturnType<typeof setInterval> | null>(null)
+
+  useEffect(() => { setDep(initial) }, [initial.id])
+
+  const isActive = dep.status === 'building' || dep.status === 'queued'
+
+  useEffect(() => {
+    if (!isActive) { if (pollRef.current) clearInterval(pollRef.current); return }
+    pollRef.current = setInterval(async () => {
+      try {
+        const fresh = await api.getDeployment(dep.id)
+        setDep(fresh)
+        onUpdate(fresh)
+      } catch {}
+    }, 2000)
+    return () => { if (pollRef.current) clearInterval(pollRef.current) }
+  }, [dep.id, isActive])
+
+  useEffect(() => {
+    logsEndRef.current?.scrollIntoView({ behavior: 'smooth' })
+  }, [dep.build_logs])
+
+  const steps = parseSteps(dep.build_logs || '', dep.status)
+  const errMsg = dep.status === 'failed' ? errorSummary(dep.build_logs || '') : null
+  const logLines = (dep.build_logs || '').split('\n')
+
+  return (
+    <div className="fixed inset-0 bg-ink/40 backdrop-blur-sm flex items-center justify-center z-50 p-4">
+      <div className="bg-surface rounded-card shadow-dropdown border border-border w-full max-w-3xl flex flex-col max-h-[88vh]">
+
+        {/* Header */}
+        <div className="flex items-center justify-between px-6 py-4 border-b border-border flex-shrink-0">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className={`w-8 h-8 rounded-lg flex items-center justify-center flex-shrink-0 ${
+              isActive ? 'bg-amber-500/20' : dep.status === 'live' ? 'bg-accent/20' : dep.status === 'failed' ? 'bg-danger/20' : 'bg-ink'
+            }`}>
+              {isActive
+                ? <Loader2 className="w-4 h-4 text-amber-500 animate-spin" />
+                : dep.status === 'live'
+                  ? <CheckCircle2 className="w-4 h-4 text-accent" />
+                  : dep.status === 'failed'
+                    ? <XCircle className="w-4 h-4 text-danger" />
+                    : <GitBranch className="w-4 h-4 text-surface" />}
+            </div>
+            <div className="min-w-0">
+              <div className="flex items-center gap-2 flex-wrap">
+                <p className="text-ink font-bold text-base truncate">{dep.name || dep.repo}</p>
+                <Badge variant={statusVariant(dep.status)}>{dep.status}</Badge>
+              </div>
+              <p className="text-ink-tertiary text-xs">{dep.repo} · {dep.branch}</p>
+            </div>
+          </div>
+          <div className="flex items-center gap-2 flex-shrink-0 ml-4">
+            <button
+              onClick={() => { onRedeploy(dep); onClose() }}
+              className="text-ink-tertiary hover:text-ink p-1.5 rounded-lg hover:bg-canvas transition-colors"
+              title="Redeploy"
+            >
+              <RefreshCw className="w-4 h-4" />
+            </button>
+            <button
+              onClick={() => { onDelete(dep.id); onClose() }}
+              className="text-ink-tertiary hover:text-danger p-1.5 rounded-lg hover:bg-danger/10 transition-colors"
+              title="Delete deployment"
+            >
+              <Trash2 className="w-4 h-4" />
+            </button>
+            <button onClick={onClose} className="text-ink-tertiary hover:text-ink p-1.5 rounded-lg hover:bg-canvas transition-colors">
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+        </div>
+
+        {/* Success banner */}
+        {dep.status === 'live' && dep.url && (
+          <div className="px-6 py-3 bg-accent/8 border-b border-accent/20 flex items-center justify-between flex-shrink-0">
+            <div className="flex items-center gap-2 text-accent text-sm font-semibold">
+              <CheckCircle2 className="w-4 h-4" />
+              Deployment successful
+            </div>
+            <a href={dep.url} target="_blank" rel="noreferrer"
+              className="flex items-center gap-1.5 text-accent text-sm font-mono font-semibold hover:underline">
+              {dep.url.replace('https://', '')}
+              <ExternalLink className="w-3.5 h-3.5" />
+            </a>
+          </div>
+        )}
+
+        {/* Error banner */}
+        {dep.status === 'failed' && (
+          <div className="px-6 py-3 bg-danger/8 border-b border-danger/20 flex-shrink-0">
+            <div className="flex items-start gap-2.5 text-danger">
+              <XCircle className="w-4 h-4 flex-shrink-0 mt-0.5" />
+              <div>
+                <p className="text-sm font-semibold">Build failed</p>
+                <p className="text-xs opacity-75 mt-0.5">{errMsg}</p>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* Steps */}
+        <div className="px-6 py-4 border-b border-border overflow-x-auto flex-shrink-0">
+          <div className="flex items-center min-w-max gap-0">
+            {steps.map((step, i) => (
+              <div key={step.key} className="flex items-center">
+                <div className="flex items-center gap-1.5">
+                  <div className={`w-5 h-5 rounded-full flex items-center justify-center flex-shrink-0 ${
+                    step.status === 'done'   ? 'bg-accent'
+                    : step.status === 'active'  ? 'bg-amber-500/20 ring-1 ring-amber-500'
+                    : step.status === 'failed'  ? 'bg-danger/20 ring-1 ring-danger'
+                    : 'bg-canvas ring-1 ring-border'
+                  }`}>
+                    {step.status === 'done'   && <CheckCircle2 className="w-3 h-3 text-white" />}
+                    {step.status === 'active' && <Loader2 className="w-3 h-3 text-amber-500 animate-spin" />}
+                    {step.status === 'failed' && <XCircle className="w-3 h-3 text-danger" />}
+                    {step.status === 'pending' && <Clock className="w-2.5 h-2.5 text-ink-disabled" />}
+                  </div>
+                  <span className={`text-xs font-medium whitespace-nowrap ${
+                    step.status === 'done'   ? 'text-accent'
+                    : step.status === 'active'  ? 'text-amber-500'
+                    : step.status === 'failed'  ? 'text-danger'
+                    : 'text-ink-tertiary'
+                  }`}>{step.label}</span>
+                </div>
+                {i < steps.length - 1 && (
+                  <div className={`mx-3 h-px w-6 flex-shrink-0 ${steps[i + 1].status !== 'pending' ? 'bg-accent/60' : 'bg-border'}`} />
+                )}
+              </div>
+            ))}
+          </div>
+        </div>
+
+        {/* Terminal log */}
+        <div className="flex-1 overflow-y-auto bg-[#0d1117] rounded-b-card p-5 min-h-0">
+          {!(dep.build_logs || '').trim() ? (
+            <div className="flex items-center gap-2 text-gray-500 text-xs font-mono">
+              {isActive
+                ? <><Loader2 className="w-3.5 h-3.5 animate-spin" />Waiting for build to start...</>
+                : 'No build output captured.'}
+            </div>
+          ) : (
+            <pre className="text-xs font-mono whitespace-pre-wrap leading-relaxed">
+              {logLines.map((line, i) => {
+                const isErr  = /error|fatal/i.test(line) && !/warning|warn/i.test(line)
+                const isOk   = /✓|built in|live at|deployed to/i.test(line)
+                const isWarn = /\bwarn\b/i.test(line)
+                const cls = isErr ? 'text-red-400' : isOk ? 'text-green-400' : isWarn ? 'text-yellow-500/70' : 'text-gray-400'
+                return <span key={i} className={cls}>{line}{'\n'}</span>
+              })}
+              {isActive && <span className="text-amber-400 animate-pulse">▋</span>}
+            </pre>
+          )}
+          <div ref={logsEndRef} />
+        </div>
+      </div>
     </div>
   )
 }
@@ -185,7 +423,7 @@ function NewDeployModal({ onClose, onCreate }: { onClose: () => void; onCreate: 
     setLoading(true)
     try {
       const d = await api.createDeployment({ repo, branch, slug: slug || undefined })
-      toast('Deployment queued', 'success')
+      toast('Deployment queued — watching build…', 'success')
       onCreate(d)
     } catch (err) {
       setError((err as Error).message)
@@ -233,7 +471,10 @@ function NewDeployModal({ onClose, onCreate }: { onClose: () => void; onCreate: 
             />
             {(slug || repo) && (
               <p className="mt-1.5 text-xs text-ink-tertiary">
-                Will be live at: <span className="font-semibold text-ink">{(slug || repo.split('/').pop()?.toLowerCase() || 'my-app')}.savannahcloud.com</span>
+                Will be live at:{' '}
+                <span className="font-semibold text-ink">
+                  {(slug || repo.split('/').pop()?.toLowerCase() || 'my-app')}.savannahcloud.com
+                </span>
               </p>
             )}
           </div>
@@ -242,36 +483,6 @@ function NewDeployModal({ onClose, onCreate }: { onClose: () => void; onCreate: 
             <Button type="submit" loading={loading} className="flex-1">Deploy</Button>
           </div>
         </form>
-      </div>
-    </div>
-  )
-}
-
-function LogsModal({ deployment, onClose }: { deployment: Deployment; onClose: () => void }) {
-  const logsEndRef = useRef<HTMLDivElement>(null)
-
-  useEffect(() => {
-    logsEndRef.current?.scrollIntoView({ behavior: 'smooth' })
-  }, [deployment.build_logs])
-
-  return (
-    <div className="fixed inset-0 bg-ink/30 backdrop-blur-sm flex items-center justify-center z-50 p-4">
-      <div className="bg-surface rounded-card shadow-dropdown border border-border w-full max-w-2xl flex flex-col max-h-[80vh]">
-        <div className="flex items-center justify-between px-6 py-5 border-b border-border flex-shrink-0">
-          <div>
-            <h2 className="text-ink font-bold text-base">{deployment.name || deployment.repo}</h2>
-            <p className="text-ink-tertiary text-xs mt-0.5">Build logs · <Badge variant={statusVariant(deployment.status)}>{deployment.status}</Badge></p>
-          </div>
-          <button onClick={onClose} className="text-ink-tertiary hover:text-ink p-1 rounded-lg">
-            <X className="w-4 h-4" />
-          </button>
-        </div>
-        <div className="flex-1 overflow-y-auto bg-ink rounded-b-card p-5">
-          <pre className="text-green-400 text-xs font-mono whitespace-pre-wrap leading-relaxed">
-            {deployment.build_logs || 'No logs yet — build may still be queued.'}
-          </pre>
-          <div ref={logsEndRef} />
-        </div>
       </div>
     </div>
   )
