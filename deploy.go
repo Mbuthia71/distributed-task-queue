@@ -338,12 +338,12 @@ func NewViteDeployHandler(pg *PostgresStore) HandlerFunc {
 			}
 		}
 
-		// 4. npm ci
-		logf("Running npm ci ...")
-		ciOut, err := runCaptureEnv(dir, env, "npm", "ci", "--prefer-offline")
+		// 4. npm install
+		logf("Running npm install ...")
+		ciOut, err := runCaptureEnv(dir, env, "npm", "install", "--legacy-peer-deps")
 		logf(ciOut)
 		if err != nil {
-			return fail(fmt.Errorf("npm ci: %w", err))
+			return fail(fmt.Errorf("npm install: %w", err))
 		}
 
 		// 5. npm run build
