@@ -34,7 +34,7 @@ func NewServer(queue Queue, store JobStore, tenants TenantStore) *Server {
 
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Access-Control-Allow-Origin", "*")
-	w.Header().Set("Access-Control-Allow-Methods", "GET, POST, DELETE, OPTIONS")
+	w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS")
 	w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization, X-API-Key")
 	if r.Method == http.MethodOptions {
 		w.WriteHeader(http.StatusNoContent)
@@ -76,6 +76,17 @@ func (s *Server) routes() {
 	// Invite accept (public)
 	s.mux.HandleFunc("GET /invite", s.handleGetInvite)
 	s.mux.HandleFunc("POST /invite/accept", s.handleAcceptInvite)
+
+	// Deployments (JWT)
+	s.mux.HandleFunc("GET /deployments", JWTMiddleware(s.handleListDeployments))
+	s.mux.HandleFunc("POST /deployments", JWTMiddleware(s.handleCreateDeployment))
+	s.mux.HandleFunc("GET /deployments/{id}", JWTMiddleware(s.handleGetDeployment))
+	s.mux.HandleFunc("DELETE /deployments/{id}", JWTMiddleware(s.handleDeleteDeployment))
+
+	// Integrations (JWT)
+	s.mux.HandleFunc("GET /integrations", JWTMiddleware(s.handleListIntegrations))
+	s.mux.HandleFunc("POST /integrations", JWTMiddleware(s.handleUpsertIntegration))
+	s.mux.HandleFunc("DELETE /integrations/{id}", JWTMiddleware(s.handleDeleteIntegration))
 }
 
 // RegisterHub mounts the WebSocket endpoint on GET /ws.
@@ -176,7 +187,8 @@ func (s *Server) handleMe(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusNotFound, "user not found")
 		return
 	}
-	writeJSON(w, http.StatusOK, user)
+	org, _ := s.tenants.GetOrgByID(user.OrgID)
+	writeJSON(w, http.StatusOK, map[string]any{"user": user, "org": org})
 }
 
 // GET /api-keys
@@ -486,6 +498,214 @@ func (s *Server) handleAcceptInvite(w http.ResponseWriter, r *http.Request) {
 	_ = s.tenants.AcceptInvite(body.Token, user.ID)
 	token, _ := IssueToken(user)
 	writeJSON(w, http.StatusCreated, map[string]any{"token": token, "user": user})
+}
+
+// --- Deployment handlers --------------------------------------------------
+
+// GET /deployments
+func (s *Server) handleListDeployments(w http.ResponseWriter, r *http.Request) {
+	claims, _ := ClaimsFromCtx(r.Context())
+	pg, ok := s.tenants.(*PostgresStore)
+	if !ok {
+		writeErr(w, http.StatusNotImplemented, "not supported")
+		return
+	}
+	list, err := pg.ListDeployments(claims.OrgID)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	if list == nil {
+		list = []Deployment{}
+	}
+	writeJSON(w, http.StatusOK, list)
+}
+
+// POST /deployments
+// Body: { "name":"My App", "repo":"owner/repo", "branch":"main", "slug":"my-app" }
+func (s *Server) handleCreateDeployment(w http.ResponseWriter, r *http.Request) {
+	claims, _ := ClaimsFromCtx(r.Context())
+	pg, ok := s.tenants.(*PostgresStore)
+	if !ok {
+		writeErr(w, http.StatusNotImplemented, "not supported")
+		return
+	}
+	var body struct {
+		Name   string `json:"name"`
+		Repo   string `json:"repo"`
+		Branch string `json:"branch"`
+		Slug   string `json:"slug"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		writeErr(w, http.StatusBadRequest, "invalid JSON")
+		return
+	}
+	if body.Repo == "" {
+		writeErr(w, http.StatusBadRequest, "repo is required")
+		return
+	}
+	if body.Branch == "" {
+		body.Branch = "main"
+	}
+	if body.Slug == "" {
+		parts := strings.Split(body.Repo, "/")
+		body.Slug = strings.ToLower(strings.ReplaceAll(parts[len(parts)-1], "_", "-"))
+	}
+	if body.Name == "" {
+		body.Name = body.Slug
+	}
+
+	now := time.Now()
+	jobID := "deploy-" + GenerateID()
+	d := Deployment{
+		ID:        GenerateID(),
+		OrgID:     claims.OrgID,
+		Name:      body.Name,
+		Repo:      body.Repo,
+		Branch:    body.Branch,
+		Slug:      body.Slug,
+		Status:    "queued",
+		URL:       "https://" + body.Slug + ".savannahcloud.com",
+		JobID:     jobID,
+		CreatedAt: now,
+		UpdatedAt: now,
+	}
+	if err := pg.CreateDeployment(d); err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+
+	dp, _ := json.Marshal(DeployPayload{
+		JobID:        jobID,
+		DeploymentID: d.ID,
+		OrgID:        claims.OrgID,
+		Repo:         body.Repo,
+		Branch:       body.Branch,
+		Slug:         body.Slug,
+	})
+	job := Job{
+		ID:         jobID,
+		OrgID:      claims.OrgID,
+		Type:       "git_deploy",
+		Payload:    dp,
+		Status:     StatusPending,
+		MaxRetries: 2,
+		CreatedAt:  now,
+		UpdatedAt:  now,
+	}
+	_ = s.store.Save(job)
+	_ = s.queue.Push(job)
+
+	writeJSON(w, http.StatusCreated, d)
+}
+
+// GET /deployments/{id}
+func (s *Server) handleGetDeployment(w http.ResponseWriter, r *http.Request) {
+	claims, _ := ClaimsFromCtx(r.Context())
+	pg, ok := s.tenants.(*PostgresStore)
+	if !ok {
+		writeErr(w, http.StatusNotImplemented, "not supported")
+		return
+	}
+	d, err := pg.GetDeployment(r.PathValue("id"), claims.OrgID)
+	if err != nil {
+		writeErr(w, http.StatusNotFound, "deployment not found")
+		return
+	}
+	writeJSON(w, http.StatusOK, d)
+}
+
+// DELETE /deployments/{id}
+func (s *Server) handleDeleteDeployment(w http.ResponseWriter, r *http.Request) {
+	claims, _ := ClaimsFromCtx(r.Context())
+	pg, ok := s.tenants.(*PostgresStore)
+	if !ok {
+		writeErr(w, http.StatusNotImplemented, "not supported")
+		return
+	}
+	if err := pg.DeleteDeployment(r.PathValue("id"), claims.OrgID); err != nil {
+		writeErr(w, http.StatusNotFound, "deployment not found")
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// --- Integration handlers -------------------------------------------------
+
+// GET /integrations
+func (s *Server) handleListIntegrations(w http.ResponseWriter, r *http.Request) {
+	claims, _ := ClaimsFromCtx(r.Context())
+	pg, ok := s.tenants.(*PostgresStore)
+	if !ok {
+		writeErr(w, http.StatusNotImplemented, "not supported")
+		return
+	}
+	list, err := pg.ListIntegrations(claims.OrgID)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	if list == nil {
+		list = []Integration{}
+	}
+	writeJSON(w, http.StatusOK, list)
+}
+
+// POST /integrations  (upsert by org+type — idempotent save)
+// Body: { "type":"supabase", "name":"My Supabase", "config":{"VITE_SUPABASE_URL":"...","VITE_SUPABASE_ANON_KEY":"..."} }
+func (s *Server) handleUpsertIntegration(w http.ResponseWriter, r *http.Request) {
+	claims, _ := ClaimsFromCtx(r.Context())
+	pg, ok := s.tenants.(*PostgresStore)
+	if !ok {
+		writeErr(w, http.StatusNotImplemented, "not supported")
+		return
+	}
+	var body struct {
+		Type   string            `json:"type"`
+		Name   string            `json:"name"`
+		Config map[string]string `json:"config"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		writeErr(w, http.StatusBadRequest, "invalid JSON")
+		return
+	}
+	if body.Type == "" {
+		writeErr(w, http.StatusBadRequest, "type is required")
+		return
+	}
+	if body.Name == "" {
+		body.Name = body.Type
+	}
+	now := time.Now()
+	i := Integration{
+		ID:        GenerateID(),
+		OrgID:     claims.OrgID,
+		Type:      body.Type,
+		Name:      body.Name,
+		Config:    body.Config,
+		CreatedAt: now,
+		UpdatedAt: now,
+	}
+	if err := pg.UpsertIntegration(i); err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, i)
+}
+
+// DELETE /integrations/{id}
+func (s *Server) handleDeleteIntegration(w http.ResponseWriter, r *http.Request) {
+	claims, _ := ClaimsFromCtx(r.Context())
+	pg, ok := s.tenants.(*PostgresStore)
+	if !ok {
+		writeErr(w, http.StatusNotImplemented, "not supported")
+		return
+	}
+	if err := pg.DeleteIntegration(r.PathValue("id"), claims.OrgID); err != nil {
+		writeErr(w, http.StatusNotFound, "integration not found")
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }
 
 func writeJSON(w http.ResponseWriter, code int, v any) {

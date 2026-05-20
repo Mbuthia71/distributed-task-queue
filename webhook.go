@@ -28,11 +28,14 @@ type githubPushPayload struct {
 
 // DeployPayload is the job payload for "git_deploy" jobs.
 type DeployPayload struct {
-	JobID     string `json:"job_id,omitempty"`
-	Repo      string `json:"repo"`
-	Branch    string `json:"branch"`
-	CommitSHA string `json:"commit_sha"`
-	Pusher    string `json:"pusher"`
+	JobID        string `json:"job_id,omitempty"`
+	DeploymentID string `json:"deployment_id,omitempty"`
+	OrgID        string `json:"org_id,omitempty"`
+	Repo         string `json:"repo"`
+	Branch       string `json:"branch"`
+	CommitSHA    string `json:"commit_sha"`
+	Slug         string `json:"slug,omitempty"`
+	Pusher       string `json:"pusher,omitempty"`
 }
 
 // GitHubWebhookHandler handles POST /webhooks/github.

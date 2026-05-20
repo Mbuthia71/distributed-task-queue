@@ -57,10 +57,26 @@ export interface UsageData {
 
 export interface Deployment {
   id: string
-  repo_url: string
+  org_id: string
+  name: string
+  repo: string
   branch: string
+  slug: string
   status: 'queued' | 'building' | 'live' | 'failed'
-  url?: string
+  url: string
+  build_logs: string
+  commit_sha: string
+  job_id: string
+  created_at: string
+  updated_at: string
+}
+
+export interface Integration {
+  id: string
+  org_id: string
+  type: string
+  name: string
+  config: Record<string, string>
   created_at: string
   updated_at: string
 }

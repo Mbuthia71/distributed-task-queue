@@ -1,8 +1,10 @@
 package taskqueue
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
+	"log/slog"
 	"net"
 	"os"
 	"os/exec"
@@ -248,3 +250,162 @@ RUN pip install --no-cache-dir -r requirements.txt
 EXPOSE 8080
 CMD ["python", "app.py"]
 `
+
+// serveDir is the root where built Vite apps are written so nginx can pick them up.
+const serveDir = "/var/deployments"
+
+// NewViteDeployHandler returns a HandlerFunc that clones a GitHub repo,
+// builds it with Node/Vite (npm ci + npm run build), injects any Supabase
+// integration env vars, and writes the dist/ output to
+// /var/deployments/{slug}.savannahcloud.com/ so that the nginx wildcard
+// server block serves it immediately — no container restart needed.
+func NewViteDeployHandler(pg *PostgresStore) HandlerFunc {
+	return func(payload []byte) error {
+		var dp DeployPayload
+		if err := json.Unmarshal(payload, &dp); err != nil {
+			return fmt.Errorf("decode deploy payload: %w", err)
+		}
+
+		token := os.Getenv("GITHUB_TOKEN")
+		if token == "" {
+			return fmt.Errorf("GITHUB_TOKEN env variable not set")
+		}
+
+		logf := func(msg string) {
+			slog.Info("vite_deploy", "deployment_id", dp.DeploymentID, "msg", msg)
+			if pg != nil && dp.DeploymentID != "" {
+				_ = pg.AppendDeploymentLogs(dp.DeploymentID, msg+"\n")
+			}
+		}
+
+		fail := func(err error) error {
+			if pg != nil && dp.DeploymentID != "" {
+				_ = pg.UpdateDeploymentStatus(dp.DeploymentID, "failed", "", "")
+			}
+			return err
+		}
+
+		if pg != nil && dp.DeploymentID != "" {
+			_ = pg.UpdateDeploymentStatus(dp.DeploymentID, "building", "", "")
+		}
+
+		// 1. Clone repo (depth=1 for speed)
+		dir, err := os.MkdirTemp("", "sc-deploy-*")
+		if err != nil {
+			return fail(fmt.Errorf("mktemp: %w", err))
+		}
+		defer os.RemoveAll(dir)
+
+		branch := dp.Branch
+		if branch == "" {
+			branch = "main"
+		}
+		cloneURL := fmt.Sprintf("https://x-access-token:%s@github.com/%s.git", token, dp.Repo)
+		logf(fmt.Sprintf("Cloning %s @ %s ...", dp.Repo, branch))
+		cloneOut, err := runCapture("", "git", "clone", "--depth", "1", "--branch", branch, cloneURL, dir)
+		if err != nil {
+			logf(cloneOut)
+			return fail(fmt.Errorf("git clone: %w", err))
+		}
+
+		// Capture HEAD SHA
+		shaOut, _ := runCapture(dir, "git", "rev-parse", "HEAD")
+		commitSHA := strings.TrimSpace(shaOut)
+
+		// 2. Verify it's a Vite project
+		isVite := fileExists(filepath.Join(dir, "vite.config.ts")) ||
+			fileExists(filepath.Join(dir, "vite.config.js")) ||
+			fileExists(filepath.Join(dir, "vite.config.mts")) ||
+			fileExists(filepath.Join(dir, "vite.config.mjs"))
+		if !isVite {
+			if raw, err := os.ReadFile(filepath.Join(dir, "package.json")); err == nil {
+				isVite = strings.Contains(string(raw), `"vite"`)
+			}
+		}
+		if !isVite {
+			logf("ERROR: no vite.config.* found — not a Vite project")
+			return fail(fmt.Errorf("not a Vite project"))
+		}
+
+		// 3. Collect env vars (base OS env + Supabase integration if linked)
+		env := os.Environ()
+		if pg != nil && dp.OrgID != "" {
+			if intg, err := pg.GetOrgIntegrationByType(dp.OrgID, "supabase"); err == nil {
+				for k, v := range intg.Config {
+					env = append(env, k+"="+v)
+					logf(fmt.Sprintf("Injecting env: %s", k))
+				}
+			}
+		}
+
+		// 4. npm ci
+		logf("Running npm ci ...")
+		ciOut, err := runCaptureEnv(dir, env, "npm", "ci", "--prefer-offline")
+		logf(ciOut)
+		if err != nil {
+			return fail(fmt.Errorf("npm ci: %w", err))
+		}
+
+		// 5. npm run build
+		logf("Running npm run build ...")
+		buildOut, err := runCaptureEnv(dir, env, "npm", "run", "build")
+		logf(buildOut)
+		if err != nil {
+			return fail(fmt.Errorf("npm run build: %w", err))
+		}
+
+		// 6. Copy dist/ → /var/deployments/{slug}.savannahcloud.com/
+		slug := dp.Slug
+		if slug == "" {
+			parts := strings.Split(dp.Repo, "/")
+			slug = strings.ToLower(parts[len(parts)-1])
+		}
+		destHost := slug + ".savannahcloud.com"
+		destDir := filepath.Join(serveDir, destHost)
+
+		_ = os.RemoveAll(destDir)
+		if err := os.MkdirAll(destDir, 0o755); err != nil {
+			return fail(fmt.Errorf("mkdir %s: %w", destDir, err))
+		}
+		srcDist := filepath.Join(dir, "dist") + "/."
+		cpOut, err := runCapture("", "cp", "-r", srcDist, destDir)
+		if err != nil {
+			logf(cpOut)
+			return fail(fmt.Errorf("copy dist: %w", err))
+		}
+		logf(fmt.Sprintf("Deployed to %s", destDir))
+
+		// 7. Update deployment record to live
+		deployURL := "https://" + destHost
+		if pg != nil && dp.DeploymentID != "" {
+			_ = pg.UpdateDeploymentStatus(dp.DeploymentID, "live", deployURL, commitSHA)
+		}
+		logf(fmt.Sprintf("Live at %s", deployURL))
+		return nil
+	}
+}
+
+// runCapture runs a command and returns combined stdout+stderr as a string.
+func runCapture(dir, name string, args ...string) (string, error) {
+	cmd := exec.Command(name, args...)
+	if dir != "" {
+		cmd.Dir = dir
+	}
+	var buf bytes.Buffer
+	cmd.Stdout = &buf
+	cmd.Stderr = &buf
+	err := cmd.Run()
+	return buf.String(), err
+}
+
+// runCaptureEnv runs a command with a custom env and captures output.
+func runCaptureEnv(dir string, env []string, name string, args ...string) (string, error) {
+	cmd := exec.Command(name, args...)
+	cmd.Dir = dir
+	cmd.Env = env
+	var buf bytes.Buffer
+	cmd.Stdout = &buf
+	cmd.Stderr = &buf
+	err := cmd.Run()
+	return buf.String(), err
+}

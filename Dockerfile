@@ -18,8 +18,8 @@ RUN CGO_ENABLED=0 GOOS=linux GOARCH=amd64 \
 # Stage 2: Runtime
 FROM alpine:3.20
 
-# git + docker CLI are needed by the git_deploy handler at runtime
-RUN apk add --no-cache ca-certificates git docker-cli
+# git + docker CLI + node/npm are needed by the git_deploy handler at runtime
+RUN apk add --no-cache ca-certificates git docker-cli nodejs npm
 
 WORKDIR /app
 

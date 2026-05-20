@@ -71,6 +71,33 @@ CREATE TABLE IF NOT EXISTS job_logs (
 );
 
 CREATE INDEX IF NOT EXISTS job_logs_job_id_idx ON job_logs(job_id);
+
+CREATE TABLE IF NOT EXISTS deployments (
+    id           TEXT PRIMARY KEY,
+    org_id       TEXT NOT NULL REFERENCES orgs(id),
+    name         TEXT NOT NULL,
+    repo         TEXT NOT NULL,
+    branch       TEXT NOT NULL DEFAULT 'main',
+    slug         TEXT NOT NULL,
+    status       TEXT NOT NULL DEFAULT 'queued',
+    url          TEXT NOT NULL DEFAULT '',
+    build_logs   TEXT NOT NULL DEFAULT '',
+    commit_sha   TEXT NOT NULL DEFAULT '',
+    job_id       TEXT NOT NULL DEFAULT '',
+    created_at   TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at   TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS integrations (
+    id         TEXT PRIMARY KEY,
+    org_id     TEXT NOT NULL REFERENCES orgs(id),
+    type       TEXT NOT NULL,
+    name       TEXT NOT NULL,
+    config     TEXT NOT NULL DEFAULT '{}',
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    UNIQUE (org_id, type)
+);
 `
 
 // PostgresStore implements JobStore using PostgreSQL as the durable backing store.

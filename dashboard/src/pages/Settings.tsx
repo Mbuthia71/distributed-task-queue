@@ -1,12 +1,14 @@
-import { useState, FormEvent } from 'react'
-import { User, Building2, Bell, Shield } from 'lucide-react'
+import { useState, useEffect, FormEvent } from 'react'
+import { User, Building2, Bell, Shield, Puzzle, CheckCircle2 } from 'lucide-react'
 import { useAuth } from '../context/AuthContext'
 import Button from '../components/ui/Button'
 import Input from '../components/ui/Input'
 import Toggle from '../components/ui/Toggle'
 import { useToast } from '../components/ui/Toast'
+import { api } from '../lib/api'
+import type { Integration } from '../types'
 
-type Tab = 'profile' | 'organization' | 'notifications' | 'security'
+type Tab = 'profile' | 'organization' | 'notifications' | 'security' | 'integrations'
 
 export default function Settings() {
   const { user, org } = useAuth()
@@ -27,6 +29,7 @@ export default function Settings() {
     { id: 'organization', label: 'Organization', icon: Building2 },
     { id: 'notifications', label: 'Notifications', icon: Bell },
     { id: 'security', label: 'Security', icon: Shield },
+    { id: 'integrations', label: 'Integrations', icon: Puzzle },
   ]
 
   const [notifs, setNotifs] = useState({
@@ -117,6 +120,8 @@ export default function Settings() {
             </div>
           )}
 
+          {tab === 'integrations' && <IntegrationsTab />}
+
           {tab === 'security' && (
             <div className="max-w-sm">
               <h2 className="text-ink font-bold text-base mb-5">Security</h2>
@@ -141,6 +146,125 @@ export default function Settings() {
             </div>
           )}
         </div>
+      </div>
+    </div>
+  )
+}
+
+function IntegrationsTab() {
+  const { toast } = useToast()
+  const [existing, setExisting] = useState<Integration | null>(null)
+  const [supabaseURL, setSupabaseURL] = useState('')
+  const [anonKey, setAnonKey] = useState('')
+  const [serviceKey, setServiceKey] = useState('')
+  const [saving, setSaving] = useState(false)
+  const [deleting, setDeleting] = useState(false)
+
+  useEffect(() => {
+    api.listIntegrations().then(list => {
+      const sb = list.find(i => i.type === 'supabase')
+      if (sb) {
+        setExisting(sb)
+        setSupabaseURL(sb.config['VITE_SUPABASE_URL'] || '')
+        setAnonKey(sb.config['VITE_SUPABASE_ANON_KEY'] || '')
+        setServiceKey(sb.config['VITE_SUPABASE_SERVICE_ROLE_KEY'] || '')
+      }
+    }).catch(() => {})
+  }, [])
+
+  async function handleSave(e: FormEvent) {
+    e.preventDefault()
+    setSaving(true)
+    try {
+      const result = await api.upsertIntegration({
+        type: 'supabase',
+        name: 'Supabase',
+        config: {
+          VITE_SUPABASE_URL: supabaseURL,
+          VITE_SUPABASE_ANON_KEY: anonKey,
+          ...(serviceKey ? { VITE_SUPABASE_SERVICE_ROLE_KEY: serviceKey } : {}),
+        },
+      })
+      setExisting(result)
+      toast('Supabase integration saved', 'success')
+    } catch (err) {
+      toast((err as Error).message, 'error')
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  async function handleDelete() {
+    if (!existing) return
+    setDeleting(true)
+    try {
+      await api.deleteIntegration(existing.id)
+      setExisting(null)
+      setSupabaseURL(''); setAnonKey(''); setServiceKey('')
+      toast('Integration removed', 'success')
+    } catch {
+      toast('Failed to remove integration', 'error')
+    } finally {
+      setDeleting(false)
+    }
+  }
+
+  return (
+    <div className="max-w-sm">
+      <h2 className="text-ink font-bold text-base mb-1">Integrations</h2>
+      <p className="text-ink-tertiary text-xs mb-6">Connect third-party services. Credentials are injected as environment variables during builds.</p>
+
+      <div className="border border-border rounded-card overflow-hidden">
+        <div className="flex items-center justify-between px-4 py-3 border-b border-border bg-canvas/40">
+          <div className="flex items-center gap-2.5">
+            <div className="w-8 h-8 rounded-lg bg-ink flex items-center justify-center flex-shrink-0">
+              <span className="text-surface text-xs font-black">SB</span>
+            </div>
+            <div>
+              <p className="text-ink text-sm font-semibold">Supabase</p>
+              <p className="text-ink-tertiary text-xs">Database &amp; Auth</p>
+            </div>
+          </div>
+          {existing && (
+            <div className="flex items-center gap-1.5 text-accent text-xs font-semibold">
+              <CheckCircle2 className="w-3.5 h-3.5" />Connected
+            </div>
+          )}
+        </div>
+        <form onSubmit={handleSave} className="p-4 space-y-3">
+          <Input
+            label="Project URL"
+            placeholder="https://xxxx.supabase.co"
+            value={supabaseURL}
+            onChange={e => setSupabaseURL(e.target.value)}
+            helper="Injected as VITE_SUPABASE_URL"
+          />
+          <Input
+            label="Anon / Public key"
+            placeholder="eyJhbGci..."
+            value={anonKey}
+            onChange={e => setAnonKey(e.target.value)}
+            helper="Injected as VITE_SUPABASE_ANON_KEY"
+          />
+          <Input
+            label="Service role key"
+            type="password"
+            placeholder="eyJhbGci..."
+            value={serviceKey}
+            onChange={e => setServiceKey(e.target.value)}
+            helper="Optional · VITE_SUPABASE_SERVICE_ROLE_KEY"
+          />
+          <div className="flex gap-2 pt-1">
+            <Button type="submit" loading={saving} className="flex-1">
+              {existing ? 'Update' : 'Connect'}
+            </Button>
+            {existing && (
+              <Button type="button" variant="danger" size="sm" loading={deleting} onClick={handleDelete}>
+                Remove
+              </Button>
+            )}
+          </div>
+        </form>
       </div>
     </div>
   )

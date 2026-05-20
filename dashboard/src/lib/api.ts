@@ -1,4 +1,4 @@
-import type { Job, APIKey, Member, UsageData, User, Org } from '../types'
+import type { Job, APIKey, Member, UsageData, User, Org, Deployment, Integration } from '../types'
 
 type AuthResponse = { token: string; user: User; org: Org }
 
@@ -65,4 +65,17 @@ export const api = {
 
   // Health
   health: () => req<{ status: string }>('GET', '/health'),
+
+  // Deployments
+  listDeployments: () => req<Deployment[]>('GET', '/deployments'),
+  getDeployment: (id: string) => req<Deployment>('GET', `/deployments/${id}`),
+  createDeployment: (body: { name?: string; repo: string; branch?: string; slug?: string }) =>
+    req<Deployment>('POST', '/deployments', body),
+  deleteDeployment: (id: string) => req<void>('DELETE', `/deployments/${id}`),
+
+  // Integrations
+  listIntegrations: () => req<Integration[]>('GET', '/integrations'),
+  upsertIntegration: (body: { type: string; name?: string; config: Record<string, string> }) =>
+    req<Integration>('POST', '/integrations', body),
+  deleteIntegration: (id: string) => req<void>('DELETE', `/integrations/${id}`),
 }
