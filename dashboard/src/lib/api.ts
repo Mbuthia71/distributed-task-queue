@@ -1,4 +1,6 @@
-import type { Job, APIKey, Member, UsageData } from '../types'
+import type { Job, APIKey, Member, UsageData, User, Org } from '../types'
+
+type AuthResponse = { token: string; user: User; org: Org }
 
 const BASE = import.meta.env.VITE_API_BASE || 'http://localhost:8080'
 
@@ -28,11 +30,11 @@ async function req<T>(method: string, path: string, body?: unknown): Promise<T> 
 export const api = {
   // Auth
   register: (orgName: string, email: string, password: string) =>
-    req<{ token: string; user: { id: string; email: string; role: string; org_id: string; created_at: string }; org: { id: string; name: string; slug: string; created_at: string } }>('POST', '/auth/register', { org_name: orgName, email, password }),
+    req<AuthResponse>('POST', '/auth/register', { org_name: orgName, email, password }),
   login: (email: string, password: string) =>
-    req<{ token: string; user: { id: string; email: string; role: string; org_id: string; created_at: string }; org: { id: string; name: string; slug: string; created_at: string } }>('POST', '/auth/login', { email, password }),
+    req<AuthResponse>('POST', '/auth/login', { email, password }),
   me: () =>
-    req<{ user: { id: string; email: string; role: string; org_id: string; created_at: string }; org: { id: string; name: string; slug: string; created_at: string } }>('GET', '/auth/me'),
+    req<{ user: User; org: Org }>('GET', '/auth/me'),
 
   // Jobs
   listJobs: (status?: string) =>
@@ -59,7 +61,7 @@ export const api = {
   getInvite: (t: string) =>
     req<{ email: string; org_name: string; role: string }>('GET', `/invite?token=${t}`),
   acceptInvite: (t: string, password: string) =>
-    req<{ token: string; user: { id: string; email: string; role: string; org_id: string; created_at: string } }>('POST', '/invite/accept', { token: t, password }),
+    req<AuthResponse>('POST', '/invite/accept', { token: t, password }),
 
   // Health
   health: () => req<{ status: string }>('GET', '/health'),

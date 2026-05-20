@@ -1,48 +1,37 @@
-import { useEffect, useState } from 'react'
-import { Rocket, Mail, Zap, CheckCircle, XCircle, Clock, ArrowRight, Activity } from 'lucide-react'
+import { useState, useEffect } from 'react'
+import { Activity, CheckCircle, XCircle, Clock, Zap, MoreHorizontal, Rocket, Globe, Mail, Key } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { api } from '../lib/api'
-import { useAuth } from '../context/AuthContext'
 import { useWebSocket } from '../hooks/useWebSocket'
+import { useAuth } from '../context/AuthContext'
 import type { Job, UsageData } from '../types'
+import Badge from '../components/ui/Badge'
+import Button from '../components/ui/Button'
+import DropdownMenu from '../components/ui/DropdownMenu'
+import { Skeleton } from '../components/ui/Skeleton'
 
-function StatCard({ label, value, icon: Icon, color }: { label: string; value: string | number; icon: React.ElementType; color: string }) {
+function StatCard({ label, value, sub, loading }: { label: string; value: string | number; sub?: string; loading?: boolean }) {
+  if (loading) return (
+    <div className="bg-surface rounded-card shadow-card border border-border p-5">
+      <Skeleton className="h-3.5 w-24 mb-4" />
+      <Skeleton className="h-8 w-16 mb-2" />
+      <Skeleton className="h-3 w-20" />
+    </div>
+  )
   return (
-    <div className="bg-white rounded-xl border border-gray-200 p-5">
-      <div className="flex items-center justify-between mb-3">
-        <p className="text-gray-500 text-sm">{label}</p>
-        <div className={`w-8 h-8 rounded-lg flex items-center justify-center ${color}`}>
-          <Icon className="w-4 h-4" />
-        </div>
-      </div>
-      <p className="text-gray-900 text-2xl font-bold">{value}</p>
+    <div className="bg-surface rounded-card shadow-card border border-border p-5 hover:shadow-card-md transition-shadow">
+      <p className="text-ink-tertiary text-xs font-semibold uppercase tracking-wider mb-3">{label}</p>
+      <p className="text-ink text-3xl font-black tracking-tight">{value}</p>
+      {sub && <p className="text-ink-tertiary text-xs mt-1.5">{sub}</p>}
     </div>
   )
 }
 
-function JobRow({ job }: { job: Job }) {
-  const statusColor: Record<string, string> = {
-    completed: 'text-emerald-600 bg-emerald-50',
-    failed: 'text-red-600 bg-red-50',
-    running: 'text-blue-600 bg-blue-50',
-    pending: 'text-gray-600 bg-gray-100',
-  }
-  return (
-    <div className="flex items-center justify-between py-3 border-b border-gray-100 last:border-0">
-      <div className="flex items-center gap-3">
-        <div className="w-8 h-8 bg-gray-100 rounded-lg flex items-center justify-center">
-          <Zap className="w-4 h-4 text-gray-500" />
-        </div>
-        <div>
-          <p className="text-gray-900 text-sm font-medium">{job.type}</p>
-          <p className="text-gray-400 text-xs">{new Date(job.created_at).toLocaleString()}</p>
-        </div>
-      </div>
-      <span className={`text-xs font-medium px-2.5 py-1 rounded-full ${statusColor[job.status] ?? 'text-gray-600 bg-gray-100'}`}>
-        {job.status}
-      </span>
-    </div>
-  )
+const statusVariant: Record<string, 'active' | 'failed' | 'pending' | 'building' | 'inactive'> = {
+  completed: 'active',
+  failed: 'failed',
+  running: 'building',
+  pending: 'pending',
 }
 
 export default function Dashboard() {
@@ -61,96 +50,142 @@ export default function Dashboard() {
 
   const completed = jobs.filter(j => j.status === 'completed').length
   const failed = jobs.filter(j => j.status === 'failed').length
-  const running = jobs.filter(j => j.status === 'running' || j.status === 'pending').length
+  const active = jobs.filter(j => j.status === 'running' || j.status === 'pending').length
 
   return (
-    <div>
+    <div className="max-w-5xl">
       {/* Header */}
       <div className="mb-8">
-        <h1 className="text-gray-900 text-2xl font-bold">Dashboard</h1>
-        <p className="text-gray-500 text-sm mt-1">
-          Welcome back, <span className="text-gray-700">{user?.email}</span> · {org?.name}
-        </p>
-      </div>
-
-      {/* WS status */}
-      <div className={`inline-flex items-center gap-1.5 text-xs px-2.5 py-1 rounded-full mb-6 ${connected ? 'bg-emerald-50 text-emerald-700' : 'bg-gray-100 text-gray-500'}`}>
-        <Activity className="w-3 h-3" />
-        {connected ? 'Live updates on' : 'Connecting…'}
+        <div className="flex items-center justify-between">
+          <div>
+            <h1 className="text-ink text-4xl font-black tracking-tight">Dashboard</h1>
+            <p className="text-ink-tertiary text-sm mt-1.5">
+              {org?.name} · Welcome back, {user?.email?.split('@')[0]}
+            </p>
+          </div>
+          <div className="flex items-center gap-2.5">
+            <span className={`inline-flex items-center gap-1.5 text-xs font-semibold px-3 py-1.5 rounded-full ${
+              connected ? 'bg-accent-bg text-accent' : 'bg-surface text-ink-tertiary border border-border'
+            }`}>
+              <Activity className="w-3 h-3" />
+              {connected ? 'Live' : 'Offline'}
+            </span>
+            <Button variant="primary" size="sm" icon={<Rocket className="w-3.5 h-3.5" />} onClick={() => {}}>
+              New deployment
+            </Button>
+          </div>
+        </div>
       </div>
 
       {/* Stats */}
-      {loading ? (
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 mb-8">
-          {[...Array(4)].map((_, i) => <div key={i} className="h-24 bg-gray-100 rounded-xl animate-pulse" />)}
-        </div>
-      ) : (
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 mb-8">
-          <StatCard label="Active Jobs" value={running} icon={Clock} color="bg-blue-50 text-blue-600" />
-          <StatCard label="Completed" value={completed} icon={CheckCircle} color="bg-emerald-50 text-emerald-600" />
-          <StatCard label="Failed" value={failed} icon={XCircle} color="bg-red-50 text-red-600" />
-          <StatCard label="Emails Sent" value={usage?.emails_sent ?? 0} icon={Mail} color="bg-purple-50 text-purple-600" />
-        </div>
-      )}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 mb-8">
+        <StatCard label="Active" value={active} sub="jobs running" loading={loading} />
+        <StatCard label="Completed" value={completed} sub="all time" loading={loading} />
+        <StatCard label="Failed" value={failed} sub="needs attention" loading={loading} />
+        <StatCard label="Emails sent" value={usage?.emails_sent ?? 0} sub="this month" loading={loading} />
+      </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
         {/* Recent jobs */}
-        <div className="lg:col-span-2 bg-white rounded-xl border border-gray-200 p-5">
-          <div className="flex items-center justify-between mb-4">
-            <h2 className="text-gray-900 font-semibold">Recent Jobs</h2>
-            <Link to="/deployments" className="text-emerald-600 text-sm hover:text-emerald-700 flex items-center gap-1">
-              View all <ArrowRight className="w-3.5 h-3.5" />
-            </Link>
+        <div className="lg:col-span-2 bg-surface rounded-card shadow-card border border-border">
+          <div className="flex items-center justify-between px-5 py-4 border-b border-border">
+            <h2 className="text-ink font-bold text-base">Recent Jobs</h2>
+            <Link to="/deployments" className="text-xs text-ink-tertiary hover:text-ink font-semibold transition-colors">View all →</Link>
           </div>
-          {jobs.slice(0, 6).map(j => <JobRow key={j.id} job={j} />)}
-          {jobs.length === 0 && !loading && (
-            <div className="text-center py-8 text-gray-400 text-sm">
-              No jobs yet. <Link to="/deployments" className="text-emerald-600">Deploy your first project →</Link>
+
+          {loading ? (
+            <div className="divide-y divide-border">
+              {[...Array(5)].map((_, i) => (
+                <div key={i} className="flex items-center gap-3 px-5 py-4">
+                  <Skeleton className="w-8 h-8 flex-shrink-0" />
+                  <div className="flex-1 space-y-1.5">
+                    <Skeleton className="h-3.5 w-1/3" />
+                    <Skeleton className="h-3 w-1/4" />
+                  </div>
+                  <Skeleton className="h-6 w-16" />
+                </div>
+              ))}
+            </div>
+          ) : jobs.length === 0 ? (
+            <div className="flex flex-col items-center justify-center py-16 text-center">
+              <div className="w-12 h-12 bg-canvas rounded-xl flex items-center justify-center mb-3">
+                <Zap className="w-5 h-5 text-ink-disabled" />
+              </div>
+              <p className="text-ink-secondary font-semibold text-sm">No jobs yet</p>
+              <p className="text-ink-tertiary text-xs mt-1">Deploy a project to get started</p>
+            </div>
+          ) : (
+            <div className="divide-y divide-border">
+              {jobs.slice(0, 8).map(j => (
+                <div key={j.id} className="flex items-center gap-3 px-5 py-3.5 hover:bg-canvas/50 transition-colors">
+                  <div className="w-8 h-8 bg-canvas rounded-lg flex items-center justify-center flex-shrink-0">
+                    <Zap className="w-3.5 h-3.5 text-ink-tertiary" />
+                  </div>
+                  <div className="flex-1 min-w-0">
+                    <p className="text-ink text-sm font-semibold truncate">{j.type}</p>
+                    <p className="text-ink-tertiary text-xs">{new Date(j.created_at).toLocaleString()}</p>
+                  </div>
+                  <Badge variant={statusVariant[j.status] ?? 'neutral'}>{j.status}</Badge>
+                  <DropdownMenu
+                    trigger={<button className="w-7 h-7 flex items-center justify-center rounded-lg hover:bg-canvas text-ink-tertiary hover:text-ink transition-colors"><MoreHorizontal className="w-4 h-4" /></button>}
+                    items={[
+                      { label: 'View logs', onClick: () => {} },
+                      { label: 'Retry', onClick: () => {} },
+                      { separator: true },
+                      { label: 'Delete', variant: 'danger', onClick: () => {} },
+                    ]}
+                  />
+                </div>
+              ))}
             </div>
           )}
         </div>
 
-        {/* Quick actions */}
-        <div className="bg-white rounded-xl border border-gray-200 p-5">
-          <h2 className="text-gray-900 font-semibold mb-4">Quick Actions</h2>
-          <div className="space-y-2">
-            {[
-              { to: '/deployments', icon: Rocket, label: 'Deploy from GitHub', desc: 'Connect a repo and deploy' },
-              { to: '/domains', icon: Zap, label: 'Add a domain', desc: 'Free *.savannahcloud.com' },
-              { to: '/email', icon: Mail, label: 'Send emails', desc: 'Transactional via Resend' },
-              { to: '/api-keys', icon: Zap, label: 'Create API key', desc: 'Programmatic access' },
-            ].map(({ to, icon: Icon, label, desc }) => (
-              <Link key={to} to={to} className="flex items-center gap-3 p-3 rounded-lg hover:bg-gray-50 transition-colors group">
-                <div className="w-8 h-8 bg-emerald-50 rounded-lg flex items-center justify-center flex-shrink-0">
-                  <Icon className="w-4 h-4 text-emerald-600" />
-                </div>
-                <div>
-                  <p className="text-gray-900 text-sm font-medium group-hover:text-emerald-600 transition-colors">{label}</p>
-                  <p className="text-gray-400 text-xs">{desc}</p>
-                </div>
-              </Link>
-            ))}
-          </div>
-        </div>
-
-        {/* Live event feed */}
-        {events.length > 0 && (
-          <div className="lg:col-span-3 bg-white rounded-xl border border-gray-200 p-5">
-            <h2 className="text-gray-900 font-semibold mb-4">Live Activity</h2>
-            <div className="space-y-1 font-mono text-xs max-h-40 overflow-y-auto">
-              {events.slice(0, 20).map((ev, i) => (
-                <div key={i} className="text-gray-500">
-                  <span className="text-gray-300">{new Date(ev._ts).toLocaleTimeString()} </span>
-                  <span className={ev.status === 'failed' ? 'text-red-500' : ev.status === 'completed' ? 'text-emerald-500' : 'text-blue-400'}>
-                    [{ev.type}]
-                  </span>
-                  {ev.job_id && <span> job:{ev.job_id.slice(0, 8)}</span>}
-                  {ev.status && <span> → {ev.status}</span>}
-                </div>
+        {/* Right column */}
+        <div className="space-y-5">
+          {/* Quick actions */}
+          <div className="bg-surface rounded-card shadow-card border border-border p-5">
+            <h2 className="text-ink font-bold text-base mb-4">Quick Actions</h2>
+            <div className="space-y-1">
+              {[
+                { to: '/deployments', icon: Rocket, label: 'Deploy from GitHub' },
+                { to: '/domains',     icon: Globe,  label: 'Add a domain' },
+                { to: '/email',       icon: Mail,   label: 'Send an email' },
+                { to: '/api-keys',    icon: Key,    label: 'Create API key' },
+              ].map(({ to, icon: Icon, label }) => (
+                <Link key={to} to={to}
+                  className="flex items-center gap-3 px-3 py-2.5 rounded-lg hover:bg-canvas transition-colors group"
+                >
+                  <div className="w-7 h-7 bg-canvas rounded-lg flex items-center justify-center flex-shrink-0 group-hover:bg-border transition-colors">
+                    <Icon className="w-3.5 h-3.5 text-ink-secondary" />
+                  </div>
+                  <span className="text-sm font-semibold text-ink-secondary group-hover:text-ink transition-colors">{label}</span>
+                </Link>
               ))}
             </div>
           </div>
-        )}
+
+          {/* Live feed */}
+          {events.length > 0 && (
+            <div className="bg-surface rounded-card shadow-card border border-border p-5">
+              <div className="flex items-center gap-2 mb-3">
+                <span className="w-2 h-2 rounded-full bg-accent-light animate-pulse" />
+                <h2 className="text-ink font-bold text-base">Live Activity</h2>
+              </div>
+              <div className="space-y-1.5 font-mono text-xs max-h-48 overflow-y-auto">
+                {events.slice(0, 20).map((ev, i) => (
+                  <div key={i} className="flex items-start gap-2">
+                    <span className="text-ink-disabled flex-shrink-0">{new Date(ev._ts).toLocaleTimeString()}</span>
+                    <span className={`${
+                      ev.status === 'failed' ? 'text-danger' :
+                      ev.status === 'completed' ? 'text-accent' : 'text-ink-secondary'
+                    }`}>[{ev.type}]{ev.status ? ` → ${ev.status}` : ''}</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
       </div>
     </div>
   )

@@ -1,25 +1,27 @@
 import { useState, FormEvent } from 'react'
 import { useNavigate, Link } from 'react-router-dom'
-import { Zap, Loader2 } from 'lucide-react'
-import { api } from '../lib/api'
+import { Mail, Lock } from 'lucide-react'
 import { useAuth } from '../context/AuthContext'
-import type { User, Org } from '../types'
+import { api } from '../lib/api'
+import Button from '../components/ui/Button'
+import Input from '../components/ui/Input'
+import SCLogo from '../components/SCLogo'
 
 export default function Login() {
-  const { login } = useAuth()
-  const navigate = useNavigate()
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
-  const [error, setError] = useState('')
   const [loading, setLoading] = useState(false)
+  const [error, setError] = useState('')
+  const { login } = useAuth()
+  const navigate = useNavigate()
 
   async function handleSubmit(e: FormEvent) {
     e.preventDefault()
     setError('')
     setLoading(true)
     try {
-      const data = await api.login(email, password)
-      login(data.token, data.user as User, data.org as Org)
+      const res = await api.login(email, password)
+      login(res.token, res.user, res.org)
       navigate('/dashboard')
     } catch (err) {
       setError((err as Error).message)
@@ -29,62 +31,56 @@ export default function Login() {
   }
 
   return (
-    <div className="min-h-screen bg-gray-950 flex items-center justify-center px-4">
-      <div className="w-full max-w-sm">
-        <div className="flex items-center gap-2 justify-center mb-8">
-          <div className="w-8 h-8 bg-emerald-500 rounded-lg flex items-center justify-center">
-            <Zap className="w-5 h-5 text-white" />
+    <div className="min-h-screen bg-canvas flex items-center justify-center p-4">
+      <div className="w-full max-w-[400px] animate-scale-in">
+        {/* Logo */}
+        <div className="flex flex-col items-center mb-10">
+          <div className="w-16 h-16 rounded-[18px] bg-ink flex items-center justify-center shadow-card-md mb-5">
+            <SCLogo />
           </div>
-          <span className="text-white font-bold text-xl">Savannah Cloud</span>
+          <h1 className="text-ink text-3xl font-black tracking-tight">Welcome back</h1>
+          <p className="text-ink-tertiary text-sm mt-1.5">Sign in to Savannah Cloud</p>
         </div>
 
-        <div className="bg-gray-900 border border-gray-800 rounded-2xl p-8">
-          <h1 className="text-white text-2xl font-semibold mb-1">Sign in</h1>
-          <p className="text-gray-400 text-sm mb-6">Welcome back to your console</p>
-
+        {/* Card */}
+        <div className="bg-surface rounded-card shadow-card-md border border-border p-7">
           {error && (
-            <div className="bg-red-500/10 border border-red-500/30 text-red-400 text-sm rounded-lg px-4 py-3 mb-5">
+            <div className="bg-[#FEE2E2] border border-danger/20 text-danger text-sm rounded-card px-4 py-3 mb-5 font-medium">
               {error}
             </div>
           )}
 
           <form onSubmit={handleSubmit} className="space-y-4">
-            <div>
-              <label className="block text-gray-300 text-sm font-medium mb-1.5">Email</label>
-              <input
-                type="email"
-                value={email}
-                onChange={e => setEmail(e.target.value)}
-                required
-                placeholder="you@example.com"
-                className="w-full bg-gray-800 border border-gray-700 text-white rounded-lg px-3 py-2.5 text-sm placeholder:text-gray-500 focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:border-transparent"
-              />
-            </div>
-            <div>
-              <label className="block text-gray-300 text-sm font-medium mb-1.5">Password</label>
-              <input
-                type="password"
-                value={password}
-                onChange={e => setPassword(e.target.value)}
-                required
-                placeholder="••••••••"
-                className="w-full bg-gray-800 border border-gray-700 text-white rounded-lg px-3 py-2.5 text-sm placeholder:text-gray-500 focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:border-transparent"
-              />
-            </div>
-            <button
-              type="submit"
-              disabled={loading}
-              className="w-full bg-emerald-500 hover:bg-emerald-600 disabled:opacity-60 text-white font-medium rounded-lg py-2.5 text-sm transition-colors flex items-center justify-center gap-2"
-            >
-              {loading && <Loader2 className="w-4 h-4 animate-spin" />}
+            <Input
+              label="Email address"
+              type="email"
+              value={email}
+              onChange={e => setEmail(e.target.value)}
+              required
+              autoFocus
+              placeholder="you@example.com"
+              icon={<Mail className="w-4 h-4" />}
+            />
+            <Input
+              label="Password"
+              type="password"
+              value={password}
+              onChange={e => setPassword(e.target.value)}
+              required
+              placeholder="••••••••"
+              icon={<Lock className="w-4 h-4" />}
+            />
+            <Button type="submit" loading={loading} size="lg" className="w-full mt-2">
               Sign in
-            </button>
+            </Button>
           </form>
         </div>
 
-        <p className="text-center text-gray-500 text-sm mt-4">
+        <p className="text-center text-ink-tertiary text-sm mt-5">
           Have an invite?{' '}
-          <Link to="/join" className="text-emerald-400 hover:text-emerald-300">Accept it here</Link>
+          <Link to="/join" className="text-ink font-semibold hover:underline underline-offset-2">
+            Accept here
+          </Link>
         </p>
       </div>
     </div>

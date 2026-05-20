@@ -1,17 +1,22 @@
 import { useState, useEffect, FormEvent } from 'react'
-import { Key, Plus, Trash2, Copy, CheckCircle, Loader2, Eye, EyeOff } from 'lucide-react'
+import { Key, Plus, Trash2, Copy, CheckCircle, Eye, EyeOff, MoreHorizontal } from 'lucide-react'
 import { api } from '../lib/api'
 import type { APIKey } from '../types'
+import Button from '../components/ui/Button'
+import Input from '../components/ui/Input'
+import DropdownMenu from '../components/ui/DropdownMenu'
+import { useToast } from '../components/ui/Toast'
+import { SkeletonRow } from '../components/ui/Skeleton'
 
 export default function APIKeys() {
+  const { toast } = useToast()
   const [keys, setKeys] = useState<APIKey[]>([])
   const [loading, setLoading] = useState(true)
   const [name, setName] = useState('')
   const [creating, setCreating] = useState(false)
   const [newKey, setNewKey] = useState<APIKey | null>(null)
-  const [copied, setCopied] = useState(false)
-  const [error, setError] = useState('')
   const [showKey, setShowKey] = useState(false)
+  const [showCreate, setShowCreate] = useState(false)
 
   useEffect(() => {
     api.listAPIKeys().then(setKeys).catch(() => {}).finally(() => setLoading(false))
@@ -19,126 +24,117 @@ export default function APIKeys() {
 
   async function handleCreate(e: FormEvent) {
     e.preventDefault()
-    setError('')
     setCreating(true)
     try {
       const k = await api.createAPIKey(name)
       setNewKey(k)
       setKeys(prev => [k, ...prev])
-      setName('')
+      setName(''); setShowCreate(false)
+      toast('API key created — copy it now!', 'success')
     } catch (err) {
-      setError((err as Error).message)
+      toast((err as Error).message, 'error')
     } finally {
       setCreating(false)
     }
   }
 
-  async function handleDelete(id: string) {
-    if (!confirm('Revoke this API key? This cannot be undone.')) return
+  async function handleDelete(id: string, keyName: string) {
+    if (!confirm(`Revoke "${keyName}"? This cannot be undone.`)) return
     await api.deleteAPIKey(id).catch(() => {})
     setKeys(k => k.filter(x => x.id !== id))
-  }
-
-  function copyKey(val: string) {
-    navigator.clipboard.writeText(val)
-    setCopied(true)
-    setTimeout(() => setCopied(false), 2000)
+    toast('API key revoked', 'info')
   }
 
   return (
-    <div>
-      <div className="mb-8">
-        <h1 className="text-gray-900 text-2xl font-bold">API Keys</h1>
-        <p className="text-gray-500 text-sm mt-1">Manage keys for programmatic access to the Savannah Cloud API</p>
+    <div className="max-w-4xl">
+      <div className="flex items-center justify-between mb-8">
+        <div>
+          <h1 className="text-ink text-4xl font-black tracking-tight">API Keys</h1>
+          <p className="text-ink-tertiary text-sm mt-1.5">Programmatic access to the Savannah Cloud API</p>
+        </div>
+        <Button icon={<Plus className="w-3.5 h-3.5" />} onClick={() => setShowCreate(true)}>Create key +</Button>
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        {/* Keys list */}
-        <div className="lg:col-span-2">
-          {newKey?.key && (
-            <div className="bg-emerald-50 border border-emerald-200 rounded-xl p-4 mb-4">
-              <div className="flex items-center gap-2 mb-2">
-                <CheckCircle className="w-4 h-4 text-emerald-600" />
-                <p className="text-emerald-800 font-medium text-sm">Key created — copy it now, it won't be shown again</p>
-              </div>
-              <div className="flex items-center gap-2">
-                <code className="flex-1 bg-white border border-emerald-200 rounded-lg px-3 py-2 text-xs font-mono text-gray-800 overflow-auto">
-                  {showKey ? newKey.key : newKey.key.replace(/./g, '•')}
-                </code>
-                <button onClick={() => setShowKey(s => !s)} className="text-emerald-600 hover:text-emerald-700 p-1.5">
-                  {showKey ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                </button>
-                <button onClick={() => copyKey(newKey.key!)} className="text-emerald-600 hover:text-emerald-700 p-1.5">
-                  {copied ? <CheckCircle className="w-4 h-4" /> : <Copy className="w-4 h-4" />}
-                </button>
-              </div>
-            </div>
-          )}
-
-          <div className="bg-white border border-gray-200 rounded-xl overflow-hidden">
-            <div className="px-5 py-4 border-b border-gray-100">
-              <h2 className="text-gray-900 font-semibold flex items-center gap-2">
-                <Key className="w-4 h-4 text-gray-500" /> Your API Keys
-              </h2>
-            </div>
-            {loading ? (
-              <div className="flex items-center justify-center py-12">
-                <Loader2 className="w-5 h-5 text-gray-400 animate-spin" />
-              </div>
-            ) : keys.length === 0 ? (
-              <div className="flex flex-col items-center justify-center py-14 text-center">
-                <Key className="w-8 h-8 text-gray-300 mb-3" />
-                <p className="text-gray-500 text-sm">No API keys yet</p>
-                <p className="text-gray-400 text-xs mt-1">Create a key to access the API programmatically</p>
-              </div>
-            ) : (
-              <div>
-                {keys.map(k => (
-                  <div key={k.id} className="flex items-center justify-between px-5 py-4 border-b border-gray-50 last:border-0 hover:bg-gray-50/50">
-                    <div className="flex items-center gap-3">
-                      <div className="w-8 h-8 bg-gray-100 rounded-lg flex items-center justify-center">
-                        <Key className="w-4 h-4 text-gray-500" />
-                      </div>
-                      <div>
-                        <p className="text-gray-900 text-sm font-medium">{k.name}</p>
-                        <p className="text-gray-400 text-xs">
-                          Created {new Date(k.created_at).toLocaleDateString()}
-                          {k.last_used_at && ` · Last used ${new Date(k.last_used_at).toLocaleDateString()}`}
-                        </p>
-                      </div>
-                    </div>
-                    <button onClick={() => handleDelete(k.id)} className="text-gray-300 hover:text-red-500 transition-colors">
-                      <Trash2 className="w-4 h-4" />
-                    </button>
-                  </div>
-                ))}
-              </div>
-            )}
+      {/* New key reveal banner */}
+      {newKey?.key && (
+        <div className="bg-accent-bg border border-accent/20 rounded-card p-4 mb-5">
+          <div className="flex items-center gap-2 mb-3">
+            <CheckCircle className="w-4 h-4 text-accent" />
+            <p className="text-accent font-semibold text-sm">Key created — copy it now, it won't be shown again</p>
           </div>
-        </div>
-
-        {/* Create form */}
-        <div className="bg-white border border-gray-200 rounded-xl p-6 h-fit">
-          <h2 className="text-gray-900 font-semibold mb-4 flex items-center gap-2">
-            <Plus className="w-4 h-4 text-gray-500" /> Create Key
-          </h2>
-          {error && <div className="bg-red-50 border border-red-200 text-red-600 text-sm rounded-lg px-4 py-3 mb-4">{error}</div>}
-          <form onSubmit={handleCreate} className="space-y-4">
-            <div>
-              <label className="block text-gray-700 text-sm font-medium mb-1.5">Key name</label>
-              <input type="text" value={name} onChange={e => setName(e.target.value)} required placeholder="e.g. Production CI"
-                className="w-full border border-gray-300 text-gray-900 rounded-lg px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500" />
-            </div>
-            <button type="submit" disabled={creating}
-              className="w-full flex items-center justify-center gap-2 bg-emerald-500 hover:bg-emerald-600 disabled:opacity-60 text-white text-sm font-medium px-4 py-2.5 rounded-lg transition-colors">
-              {creating ? <Loader2 className="w-4 h-4 animate-spin" /> : <Plus className="w-4 h-4" />}
-              Create key
+          <div className="flex items-center gap-2">
+            <code className="flex-1 bg-surface border border-border rounded-card px-3 py-2 text-xs font-mono text-ink overflow-auto">
+              {showKey ? newKey.key : '•'.repeat(40)}
+            </code>
+            <button onClick={() => setShowKey(s => !s)} className="w-8 h-8 flex items-center justify-center rounded-lg hover:bg-border text-ink-tertiary hover:text-ink transition-colors">
+              {showKey ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
             </button>
-          </form>
-          <div className="mt-4 p-3 bg-gray-50 rounded-lg">
-            <p className="text-gray-500 text-xs">Keys provide full access to your organization's API. Store them securely and never expose them in client-side code.</p>
+            <button onClick={() => { navigator.clipboard.writeText(newKey.key!); toast('Copied!', 'success') }}
+              className="w-8 h-8 flex items-center justify-center rounded-lg hover:bg-border text-ink-tertiary hover:text-ink transition-colors">
+              <Copy className="w-4 h-4" />
+            </button>
           </div>
         </div>
+      )}
+
+      {/* Create key modal */}
+      {showCreate && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-ink/20 backdrop-blur-sm" onClick={e => { if (e.target === e.currentTarget) setShowCreate(false) }}>
+          <div className="bg-surface rounded-card shadow-dropdown border border-border w-full max-w-md p-6 animate-scale-in">
+            <h2 className="text-ink font-black text-lg mb-1">Create API key</h2>
+            <p className="text-ink-tertiary text-sm mb-5">Give it a descriptive name. The key will only be shown once.</p>
+            <form onSubmit={handleCreate} className="space-y-4">
+              <Input label="Key name" value={name} onChange={e => setName(e.target.value)}
+                required placeholder="e.g. Production CI" icon={<Key className="w-4 h-4" />} />
+              <div className="flex gap-2.5 pt-1">
+                <Button type="submit" loading={creating} className="flex-1">Create key</Button>
+                <Button type="button" variant="secondary" onClick={() => setShowCreate(false)} className="flex-1">Cancel</Button>
+              </div>
+            </form>
+            <p className="text-ink-tertiary text-xs mt-4 p-3 bg-canvas rounded-card">Keys provide full access to your API. Store them securely — never expose in client-side code.</p>
+          </div>
+        </div>
+      )}
+
+      {/* Keys table */}
+      <div className="bg-surface rounded-card shadow-card border border-border overflow-hidden">
+        <div className="grid grid-cols-[2fr_1fr_1fr_40px] items-center px-5 py-3 border-b border-border">
+          {['Name', 'Created', 'Last used', ''].map((h, i) => (
+            <p key={i} className="text-ink-tertiary text-xs font-bold uppercase tracking-wider">{h}</p>
+          ))}
+        </div>
+        {loading ? (
+          <div>{[...Array(3)].map((_, i) => <SkeletonRow key={i} />)}</div>
+        ) : keys.length === 0 ? (
+          <div className="flex flex-col items-center justify-center py-14 text-center">
+            <Key className="w-8 h-8 text-ink-disabled mb-3" />
+            <p className="text-ink-secondary font-semibold text-sm">No API keys yet</p>
+            <p className="text-ink-tertiary text-xs mt-1">Create a key to access the API programmatically</p>
+          </div>
+        ) : (
+          <div className="divide-y divide-border">
+            {keys.map(k => (
+              <div key={k.id} className="grid grid-cols-[2fr_1fr_1fr_40px] items-center px-5 py-4 hover:bg-canvas/60 transition-colors">
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className="w-8 h-8 bg-canvas rounded-lg flex items-center justify-center flex-shrink-0">
+                    <Key className="w-3.5 h-3.5 text-ink-tertiary" />
+                  </div>
+                  <p className="text-ink text-sm font-semibold truncate">{k.name}</p>
+                </div>
+                <p className="text-ink-tertiary text-xs">{new Date(k.created_at).toLocaleDateString('en', { month: 'short', day: 'numeric', year: '2-digit' })}</p>
+                <p className="text-ink-tertiary text-xs">{k.last_used_at ? new Date(k.last_used_at).toLocaleDateString('en', { month: 'short', day: 'numeric' }) : 'Never'}</p>
+                <DropdownMenu
+                  trigger={<button className="w-7 h-7 flex items-center justify-center rounded-lg hover:bg-canvas text-ink-tertiary hover:text-ink"><MoreHorizontal className="w-4 h-4" /></button>}
+                  items={[
+                    { label: 'Copy key ID', icon: <Copy className="w-4 h-4" />, onClick: () => { navigator.clipboard.writeText(k.id); toast('ID copied', 'info') } },
+                    { separator: true },
+                    { label: 'Revoke key', icon: <Trash2 className="w-4 h-4" />, variant: 'danger', onClick: () => handleDelete(k.id, k.name) },
+                  ]}
+                />
+              </div>
+            ))}
+          </div>
+        )}
       </div>
     </div>
   )

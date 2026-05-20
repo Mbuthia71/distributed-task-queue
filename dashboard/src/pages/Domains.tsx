@@ -1,5 +1,10 @@
-import { useState } from 'react'
-import { Globe, Plus, CheckCircle, Clock, XCircle, ExternalLink } from 'lucide-react'
+import { useState, FormEvent } from 'react'
+import { Globe, Plus, ExternalLink, MoreHorizontal, Shield, Lock } from 'lucide-react'
+import Button from '../components/ui/Button'
+import Input from '../components/ui/Input'
+import Badge from '../components/ui/Badge'
+import DropdownMenu from '../components/ui/DropdownMenu'
+import { useToast } from '../components/ui/Toast'
 
 interface Domain {
   id: string
@@ -11,115 +16,103 @@ interface Domain {
 
 const mockDomains: Domain[] = [
   { id: '1', hostname: 'myapp.savannahcloud.com', type: 'managed', status: 'active', ssl: true },
+  { id: '2', hostname: 'api.myapp.io', type: 'custom', status: 'pending', ssl: false },
 ]
 
+const statusVariant: Record<string, 'active' | 'pending' | 'failed'> = {
+  active: 'active', pending: 'pending', error: 'failed',
+}
+
 export default function Domains() {
+  const { toast } = useToast()
+  const [domains, setDomains] = useState<Domain[]>(mockDomains)
   const [showAdd, setShowAdd] = useState(false)
   const [hostname, setHostname] = useState('')
+  const [adding, setAdding] = useState(false)
 
-  const statusIcon = { active: CheckCircle, pending: Clock, error: XCircle }
-  const statusCls = { active: 'text-emerald-600 bg-emerald-50', pending: 'text-yellow-600 bg-yellow-50', error: 'text-red-600 bg-red-50' }
+  async function handleAdd(e: FormEvent) {
+    e.preventDefault()
+    setAdding(true)
+    await new Promise(r => setTimeout(r, 600))
+    setDomains(d => [...d, { id: Date.now().toString(), hostname, type: 'custom', status: 'pending', ssl: false }])
+    toast(`${hostname} added — configure DNS to activate`, 'info')
+    setHostname(''); setShowAdd(false); setAdding(false)
+  }
 
   return (
-    <div>
+    <div className="max-w-4xl">
       <div className="flex items-center justify-between mb-8">
         <div>
-          <h1 className="text-gray-900 text-2xl font-bold">Domains</h1>
-          <p className="text-gray-500 text-sm mt-1">Manage custom domains and free subdomains</p>
+          <h1 className="text-ink text-4xl font-black tracking-tight">Domains</h1>
+          <p className="text-ink-tertiary text-sm mt-1.5">Manage custom domains and free subdomains</p>
         </div>
-        <button onClick={() => setShowAdd(!showAdd)} className="flex items-center gap-2 bg-emerald-500 hover:bg-emerald-600 text-white text-sm font-medium px-4 py-2 rounded-lg transition-colors">
-          <Plus className="w-4 h-4" /> Add Domain
-        </button>
+        <Button icon={<Plus className="w-3.5 h-3.5" />} onClick={() => setShowAdd(true)}>
+          Add domain +
+        </Button>
       </div>
 
-      {/* Free subdomain callout */}
-      <div className="bg-emerald-50 border border-emerald-200 rounded-xl p-5 mb-6">
-        <div className="flex items-start gap-3">
-          <div className="w-8 h-8 bg-emerald-100 rounded-lg flex items-center justify-center flex-shrink-0">
-            <Globe className="w-4 h-4 text-emerald-600" />
-          </div>
-          <div>
-            <p className="text-emerald-900 font-medium text-sm">Free subdomains included</p>
-            <p className="text-emerald-700 text-sm mt-0.5">Every project gets a free <code className="bg-emerald-100 px-1 rounded text-xs">*.savannahcloud.com</code> subdomain with SSL automatically provisioned.</p>
-          </div>
+      {/* Info callout */}
+      <div className="bg-accent-bg border border-accent/20 rounded-card p-4 mb-6 flex items-start gap-3">
+        <Globe className="w-4 h-4 text-accent mt-0.5 flex-shrink-0" />
+        <div>
+          <p className="text-accent font-semibold text-sm">Free subdomains included</p>
+          <p className="text-accent/80 text-sm mt-0.5">Every project gets a free <code className="bg-accent/10 px-1.5 py-0.5 rounded text-xs font-mono">*.savannahcloud.com</code> subdomain with SSL auto-provisioned.</p>
         </div>
       </div>
 
+      {/* Add domain modal */}
       {showAdd && (
-        <div className="bg-white border border-gray-200 rounded-xl p-6 mb-6">
-          <h2 className="text-gray-900 font-semibold mb-4">Add Custom Domain</h2>
-          <div className="flex gap-3">
-            <input
-              type="text"
-              value={hostname}
-              onChange={e => setHostname(e.target.value)}
-              placeholder="yourdomain.com"
-              className="flex-1 border border-gray-300 text-gray-900 rounded-lg px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500"
-            />
-            <button className="bg-emerald-500 hover:bg-emerald-600 text-white text-sm font-medium px-4 py-2 rounded-lg transition-colors">
-              Add
-            </button>
-            <button onClick={() => setShowAdd(false)} className="text-gray-500 hover:text-gray-700 text-sm px-3">
-              Cancel
-            </button>
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-ink/20 backdrop-blur-sm" onClick={e => { if (e.target === e.currentTarget) setShowAdd(false) }}>
+          <div className="bg-surface rounded-card shadow-dropdown border border-border w-full max-w-md p-6 animate-scale-in">
+            <h2 className="text-ink font-black text-lg mb-1">Add custom domain</h2>
+            <p className="text-ink-tertiary text-sm mb-5">After adding, point an A record to <code className="font-mono text-xs bg-canvas px-1.5 py-0.5 rounded">178.105.152.34</code> in your DNS.</p>
+            <form onSubmit={handleAdd} className="space-y-4">
+              <Input label="Domain" value={hostname} onChange={e => setHostname(e.target.value)}
+                required placeholder="yourdomain.com" icon={<Globe className="w-4 h-4" />} />
+              <div className="flex gap-2.5 pt-1">
+                <Button type="submit" loading={adding} className="flex-1">Add domain</Button>
+                <Button type="button" variant="secondary" onClick={() => setShowAdd(false)} className="flex-1">Cancel</Button>
+              </div>
+            </form>
           </div>
-          <p className="text-gray-400 text-xs mt-3">After adding, point an A record to <code className="bg-gray-100 px-1 rounded">178.105.152.34</code> in your DNS settings.</p>
         </div>
       )}
 
-      <div className="bg-white border border-gray-200 rounded-xl overflow-hidden">
-        <table className="w-full">
-          <thead>
-            <tr className="border-b border-gray-100">
-              <th className="text-left text-gray-500 text-xs font-medium px-5 py-3">Domain</th>
-              <th className="text-left text-gray-500 text-xs font-medium px-5 py-3">Type</th>
-              <th className="text-left text-gray-500 text-xs font-medium px-5 py-3">SSL</th>
-              <th className="text-left text-gray-500 text-xs font-medium px-5 py-3">Status</th>
-              <th className="px-5 py-3" />
-            </tr>
-          </thead>
-          <tbody>
-            {mockDomains.map(d => {
-              const Icon = statusIcon[d.status]
-              return (
-                <tr key={d.id} className="border-b border-gray-50 last:border-0 hover:bg-gray-50/50">
-                  <td className="px-5 py-4">
-                    <div className="flex items-center gap-2">
-                      <Globe className="w-4 h-4 text-gray-400" />
-                      <span className="text-gray-900 text-sm font-medium">{d.hostname}</span>
-                    </div>
-                  </td>
-                  <td className="px-5 py-4">
-                    <span className={`text-xs px-2 py-0.5 rounded-full font-medium ${d.type === 'managed' ? 'bg-blue-50 text-blue-600' : 'bg-gray-100 text-gray-600'}`}>
-                      {d.type}
-                    </span>
-                  </td>
-                  <td className="px-5 py-4">
-                    <span className={`text-xs font-medium ${d.ssl ? 'text-emerald-600' : 'text-gray-400'}`}>
-                      {d.ssl ? '✓ Active' : 'Pending'}
-                    </span>
-                  </td>
-                  <td className="px-5 py-4">
-                    <span className={`flex items-center gap-1.5 text-xs font-medium w-fit px-2.5 py-1 rounded-full ${statusCls[d.status]}`}>
-                      <Icon className="w-3 h-3" /> {d.status}
-                    </span>
-                  </td>
-                  <td className="px-5 py-4 text-right">
-                    <a href={`https://${d.hostname}`} target="_blank" rel="noreferrer" className="text-gray-400 hover:text-gray-600">
-                      <ExternalLink className="w-4 h-4" />
-                    </a>
-                  </td>
-                </tr>
-              )
-            })}
-          </tbody>
-        </table>
-        {mockDomains.length === 0 && (
-          <div className="text-center py-16">
-            <Globe className="w-10 h-10 text-gray-300 mx-auto mb-3" />
-            <p className="text-gray-500 text-sm">No domains yet</p>
-          </div>
-        )}
+      {/* Table */}
+      <div className="bg-surface rounded-card shadow-card border border-border overflow-hidden">
+        <div className="grid grid-cols-[2fr_90px_80px_100px_40px] items-center px-5 py-3 border-b border-border">
+          {['Domain', 'Type', 'SSL', 'Status', ''].map((h, i) => (
+            <p key={i} className="text-ink-tertiary text-xs font-bold uppercase tracking-wider">{h}</p>
+          ))}
+        </div>
+        <div className="divide-y divide-border">
+          {domains.map(d => (
+            <div key={d.id} className="grid grid-cols-[2fr_90px_80px_100px_40px] items-center px-5 py-4 hover:bg-canvas/60 transition-colors">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <Globe className="w-4 h-4 text-ink-tertiary flex-shrink-0" />
+                <div className="min-w-0">
+                  <p className="text-ink text-sm font-semibold truncate">{d.hostname}</p>
+                  {d.status === 'active' && <a href={`https://${d.hostname}`} target="_blank" rel="noreferrer" className="text-ink-tertiary text-xs hover:text-ink flex items-center gap-0.5">Visit <ExternalLink className="w-2.5 h-2.5" /></a>}
+                </div>
+              </div>
+              <Badge variant={d.type === 'managed' ? 'building' : 'neutral'} className="w-fit">{d.type}</Badge>
+              <div className="flex items-center gap-1.5">
+                {d.ssl ? <Lock className="w-3.5 h-3.5 text-accent" /> : <Shield className="w-3.5 h-3.5 text-ink-disabled" />}
+                <span className={`text-xs font-semibold ${d.ssl ? 'text-accent' : 'text-ink-disabled'}`}>{d.ssl ? 'Active' : 'Pending'}</span>
+              </div>
+              <Badge variant={statusVariant[d.status] ?? 'neutral'} className="capitalize w-fit">{d.status}</Badge>
+              <DropdownMenu
+                trigger={<button className="w-7 h-7 flex items-center justify-center rounded-lg hover:bg-canvas text-ink-tertiary hover:text-ink"><MoreHorizontal className="w-4 h-4" /></button>}
+                items={[
+                  { label: 'Check DNS', onClick: () => toast('DNS check started', 'info') },
+                  { label: 'Copy domain', onClick: () => { navigator.clipboard.writeText(d.hostname); toast('Copied!', 'success') } },
+                  { separator: true },
+                  { label: 'Remove', variant: 'danger', onClick: () => { setDomains(prev => prev.filter(x => x.id !== d.id)); toast('Domain removed', 'info') } },
+                ]}
+              />
+            </div>
+          ))}
+        </div>
       </div>
     </div>
   )

@@ -1,22 +1,25 @@
 import { useState, FormEvent } from 'react'
-import { Settings2, User, Building2, Bell, Shield, Loader2, CheckCircle } from 'lucide-react'
+import { User, Building2, Bell, Shield } from 'lucide-react'
 import { useAuth } from '../context/AuthContext'
+import Button from '../components/ui/Button'
+import Input from '../components/ui/Input'
+import Toggle from '../components/ui/Toggle'
+import { useToast } from '../components/ui/Toast'
 
 type Tab = 'profile' | 'organization' | 'notifications' | 'security'
 
 export default function Settings() {
   const { user, org } = useAuth()
+  const { toast } = useToast()
   const [tab, setTab] = useState<Tab>('profile')
   const [saving, setSaving] = useState(false)
-  const [saved, setSaved] = useState(false)
 
   async function handleSave(e: FormEvent) {
     e.preventDefault()
     setSaving(true)
     await new Promise(r => setTimeout(r, 800))
     setSaving(false)
-    setSaved(true)
-    setTimeout(() => setSaved(false), 3000)
+    toast('Settings saved', 'success')
   }
 
   const tabs: { id: Tab; label: string; icon: React.ElementType }[] = [
@@ -26,31 +29,32 @@ export default function Settings() {
     { id: 'security', label: 'Security', icon: Shield },
   ]
 
+  const [notifs, setNotifs] = useState({
+    deploy_success: true, deploy_fail: true, team_invite: true, billing: false,
+  })
+
   return (
-    <div>
+    <div className="max-w-4xl">
       <div className="mb-8">
-        <h1 className="text-gray-900 text-2xl font-bold flex items-center gap-2">
-          <Settings2 className="w-6 h-6 text-gray-500" /> Settings
-        </h1>
-        <p className="text-gray-500 text-sm mt-1">Manage your account and organization settings</p>
+        <h1 className="text-ink text-4xl font-black tracking-tight">Settings</h1>
+        <p className="text-ink-tertiary text-sm mt-1.5">Manage your account and organization preferences</p>
       </div>
 
-      <div className="flex gap-6">
-        {/* Sidebar */}
-        <nav className="w-44 flex-shrink-0">
+      <div className="flex gap-5">
+        {/* Tabs nav */}
+        <nav className="w-40 flex-shrink-0">
           <ul className="space-y-0.5">
             {tabs.map(t => {
               const Icon = t.icon
               return (
                 <li key={t.id}>
-                  <button
-                    onClick={() => setTab(t.id)}
-                    className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-sm transition-colors ${
-                      tab === t.id ? 'bg-gray-100 text-gray-900 font-medium' : 'text-gray-500 hover:text-gray-900 hover:bg-gray-50'
-                    }`}
-                  >
-                    <Icon className="w-4 h-4 flex-shrink-0" />
-                    {t.label}
+                  <button onClick={() => setTab(t.id)}
+                    className={`w-full flex items-center gap-2.5 px-3 py-2.5 rounded-lg text-sm font-semibold transition-all ${
+                      tab === t.id
+                        ? 'bg-surface shadow-card border border-border text-ink'
+                        : 'text-ink-tertiary hover:text-ink hover:bg-surface/60'
+                    }`}>
+                    <Icon className="w-4 h-4 flex-shrink-0" />{t.label}
                   </button>
                 </li>
               )
@@ -58,79 +62,55 @@ export default function Settings() {
           </ul>
         </nav>
 
-        {/* Content */}
-        <div className="flex-1 bg-white border border-gray-200 rounded-xl p-6">
-          {saved && (
-            <div className="flex items-center gap-2 bg-emerald-50 border border-emerald-200 text-emerald-700 text-sm rounded-lg px-4 py-3 mb-6">
-              <CheckCircle className="w-4 h-4" /> Settings saved
-            </div>
-          )}
-
+        {/* Content panel */}
+        <div className="flex-1 bg-surface rounded-card shadow-card border border-border p-6">
           {tab === 'profile' && (
-            <form onSubmit={handleSave} className="space-y-5 max-w-md">
-              <h2 className="text-gray-900 font-semibold mb-4">Profile</h2>
+            <form onSubmit={handleSave} className="space-y-5 max-w-sm">
               <div>
-                <label className="block text-gray-700 text-sm font-medium mb-1.5">Email address</label>
-                <input type="email" defaultValue={user?.email} disabled
-                  className="w-full border border-gray-200 bg-gray-50 text-gray-500 rounded-lg px-3 py-2.5 text-sm" />
-                <p className="text-gray-400 text-xs mt-1">Email cannot be changed</p>
+                <h2 className="text-ink font-bold text-base mb-5">Profile</h2>
+                <div className="w-12 h-12 rounded-full bg-ink flex items-center justify-center mb-5">
+                  <span className="text-surface font-black text-lg">{user?.email?.[0]?.toUpperCase()}</span>
+                </div>
               </div>
-              <div>
-                <label className="block text-gray-700 text-sm font-medium mb-1.5">Role</label>
-                <input type="text" defaultValue={user?.role} disabled
-                  className="w-full border border-gray-200 bg-gray-50 text-gray-500 rounded-lg px-3 py-2.5 text-sm capitalize" />
-              </div>
-              <button type="submit" disabled={saving}
-                className="flex items-center gap-2 bg-emerald-500 hover:bg-emerald-600 disabled:opacity-60 text-white text-sm font-medium px-4 py-2 rounded-lg transition-colors">
-                {saving && <Loader2 className="w-4 h-4 animate-spin" />}
-                Save changes
-              </button>
+              <Input label="Email address" type="email" defaultValue={user?.email} disabled
+                helper="Email address cannot be changed" />
+              <Input label="Role" defaultValue={user?.role} disabled className="capitalize" />
+              <Button type="submit" loading={saving}>Save changes</Button>
             </form>
           )}
 
           {tab === 'organization' && (
-            <form onSubmit={handleSave} className="space-y-5 max-w-md">
-              <h2 className="text-gray-900 font-semibold mb-4">Organization</h2>
+            <form onSubmit={handleSave} className="space-y-5 max-w-sm">
+              <h2 className="text-ink font-bold text-base mb-5">Organization</h2>
+              <Input label="Organization name" defaultValue={org?.name} placeholder="Acme Inc." />
               <div>
-                <label className="block text-gray-700 text-sm font-medium mb-1.5">Organization name</label>
-                <input type="text" defaultValue={org?.name}
-                  className="w-full border border-gray-300 text-gray-900 rounded-lg px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500" />
-              </div>
-              <div>
-                <label className="block text-gray-700 text-sm font-medium mb-1.5">Slug</label>
-                <div className="flex">
-                  <span className="bg-gray-100 border border-r-0 border-gray-300 text-gray-400 rounded-l-lg px-3 py-2.5 text-sm">console.savannahcloud.com/</span>
+                <label className="block text-ink text-sm font-semibold mb-1.5">Slug</label>
+                <div className="flex items-center rounded-pill border border-border overflow-hidden focus-within:border-border-strong focus-within:ring-2 focus-within:ring-ink/8">
+                  <span className="bg-canvas px-3 py-2.5 text-sm text-ink-tertiary border-r border-border flex-shrink-0">console.savannahcloud.com/</span>
                   <input type="text" defaultValue={org?.slug}
-                    className="flex-1 border border-gray-300 text-gray-900 rounded-r-lg px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500" />
+                    className="flex-1 bg-surface text-ink text-sm px-3 py-2.5 focus:outline-none" />
                 </div>
               </div>
-              <button type="submit" disabled={saving}
-                className="flex items-center gap-2 bg-emerald-500 hover:bg-emerald-600 disabled:opacity-60 text-white text-sm font-medium px-4 py-2 rounded-lg transition-colors">
-                {saving && <Loader2 className="w-4 h-4 animate-spin" />}
-                Save changes
-              </button>
+              <Button type="submit" loading={saving}>Save changes</Button>
             </form>
           )}
 
           {tab === 'notifications' && (
-            <div className="max-w-md">
-              <h2 className="text-gray-900 font-semibold mb-4">Notifications</h2>
-              <div className="space-y-4">
+            <div className="max-w-sm">
+              <h2 className="text-ink font-bold text-base mb-5">Notifications</h2>
+              <div className="space-y-0 divide-y divide-border">
                 {[
-                  { label: 'Deployment succeeded', desc: 'When a deployment finishes successfully' },
-                  { label: 'Deployment failed', desc: 'When a deployment fails or errors' },
-                  { label: 'Team invite accepted', desc: 'When a new member joins your org' },
-                  { label: 'Billing alerts', desc: 'Usage limits and payment updates' },
+                  { key: 'deploy_success' as const, label: 'Deployment succeeded', desc: 'When a deployment finishes successfully' },
+                  { key: 'deploy_fail'    as const, label: 'Deployment failed',    desc: 'When a deployment fails or errors' },
+                  { key: 'team_invite'   as const, label: 'Team invite accepted', desc: 'When a new member joins your org' },
+                  { key: 'billing'       as const, label: 'Billing alerts',        desc: 'Usage limits and payment updates' },
                 ].map(n => (
-                  <div key={n.label} className="flex items-center justify-between py-3 border-b border-gray-100 last:border-0">
+                  <div key={n.key} className="flex items-center justify-between py-4">
                     <div>
-                      <p className="text-gray-900 text-sm font-medium">{n.label}</p>
-                      <p className="text-gray-400 text-xs mt-0.5">{n.desc}</p>
+                      <p className="text-ink text-sm font-semibold">{n.label}</p>
+                      <p className="text-ink-tertiary text-xs mt-0.5">{n.desc}</p>
                     </div>
-                    <label className="relative inline-flex items-center cursor-pointer">
-                      <input type="checkbox" defaultChecked className="sr-only peer" />
-                      <div className="w-9 h-5 bg-gray-200 peer-focus:ring-2 peer-focus:ring-emerald-300 rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-emerald-500" />
-                    </label>
+                    <Toggle checked={notifs[n.key]} onChange={v => setNotifs(p => ({ ...p, [n.key]: v }))} />
                   </div>
                 ))}
               </div>
@@ -138,31 +118,24 @@ export default function Settings() {
           )}
 
           {tab === 'security' && (
-            <div className="max-w-md">
-              <h2 className="text-gray-900 font-semibold mb-4">Security</h2>
+            <div className="max-w-sm">
+              <h2 className="text-ink font-bold text-base mb-5">Security</h2>
               <div className="space-y-6">
                 <div>
-                  <h3 className="text-gray-700 text-sm font-medium mb-3">Change password</h3>
+                  <p className="text-ink font-semibold text-sm mb-3">Change password</p>
                   <form onSubmit={handleSave} className="space-y-3">
-                    <input type="password" placeholder="Current password"
-                      className="w-full border border-gray-300 text-gray-900 rounded-lg px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500" />
-                    <input type="password" placeholder="New password"
-                      className="w-full border border-gray-300 text-gray-900 rounded-lg px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500" />
-                    <input type="password" placeholder="Confirm new password"
-                      className="w-full border border-gray-300 text-gray-900 rounded-lg px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500" />
-                    <button type="submit" disabled={saving}
-                      className="flex items-center gap-2 bg-emerald-500 hover:bg-emerald-600 disabled:opacity-60 text-white text-sm font-medium px-4 py-2 rounded-lg transition-colors">
-                      {saving && <Loader2 className="w-4 h-4 animate-spin" />}
-                      Update password
-                    </button>
+                    <Input type="password" placeholder="Current password" />
+                    <Input type="password" placeholder="New password" />
+                    <Input type="password" placeholder="Confirm new password" />
+                    <Button type="submit" loading={saving}>Update password</Button>
                   </form>
                 </div>
-                <div className="pt-4 border-t border-gray-100">
-                  <h3 className="text-gray-700 text-sm font-medium mb-1">Danger zone</h3>
-                  <p className="text-gray-400 text-xs mb-3">Permanently delete your account and all associated data.</p>
-                  <button className="text-red-500 border border-red-200 hover:bg-red-50 text-sm font-medium px-4 py-2 rounded-lg transition-colors">
+                <div className="pt-5 border-t border-border">
+                  <p className="text-ink font-semibold text-sm mb-1">Danger zone</p>
+                  <p className="text-ink-tertiary text-xs mb-3">Permanently delete your account and all data. This cannot be undone.</p>
+                  <Button variant="danger" size="sm" onClick={() => toast('Contact support to delete your account', 'info')}>
                     Delete account
-                  </button>
+                  </Button>
                 </div>
               </div>
             </div>
