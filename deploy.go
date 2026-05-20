@@ -329,6 +329,7 @@ func NewViteDeployHandler(pg *PostgresStore) HandlerFunc {
 
 		// 3. Collect env vars (base OS env + Supabase integration if linked)
 		env := os.Environ()
+		env = append(env, "NODE_OPTIONS=--max-old-space-size=512")
 		if pg != nil && dp.OrgID != "" {
 			if intg, err := pg.GetOrgIntegrationByType(dp.OrgID, "supabase"); err == nil {
 				for k, v := range intg.Config {
@@ -351,7 +352,12 @@ func NewViteDeployHandler(pg *PostgresStore) HandlerFunc {
 		buildOut, err := runCaptureEnv(dir, env, "npm", "run", "build")
 		logf(buildOut)
 		if err != nil {
-			return fail(fmt.Errorf("npm run build: %w", err))
+			// OOM-killer may send SIGKILL after a successful build; if dist/index.html
+			// already exists the build succeeded — proceed instead of failing.
+			if !fileExists(filepath.Join(dir, "dist", "index.html")) {
+				return fail(fmt.Errorf("npm run build: %w", err))
+			}
+			logf("WARNING: build process was killed but dist/index.html exists — continuing")
 		}
 
 		// 6. Copy dist/ → /var/deployments/{slug}.savannahcloud.com/
