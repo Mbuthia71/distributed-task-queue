@@ -15,7 +15,7 @@ services:
       GITHUB_TOKEN: "${GITHUB_TOKEN:-}"
       RESEND_API_KEY: "${RESEND_API_KEY:-}"
       EMAIL_FROM: "${EMAIL_FROM:-Savannah Cloud <onboarding@resend.dev>}"
-      APP_URL: "${APP_URL:-http://178.105.152.34:8080}"
+      APP_URL: "${APP_URL:-https://api.savannahcloud.com}"
     depends_on:
       redis:
         condition: service_healthy
@@ -29,7 +29,7 @@ services:
     build:
       context: ./dashboard
       args:
-        VITE_API_BASE: "http://178.105.152.34:8080"
+        VITE_API_BASE: "https://api.savannahcloud.com"
     ports:
       - "80:80"
     restart: unless-stopped
