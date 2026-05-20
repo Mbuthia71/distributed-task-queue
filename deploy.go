@@ -2,6 +2,7 @@ package taskqueue
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"log/slog"
@@ -381,7 +382,19 @@ func NewViteDeployHandler(pg *PostgresStore) HandlerFunc {
 		}
 		logf(fmt.Sprintf("Deployed to %s", destDir))
 
-		// 7. Update deployment record to live
+		// 7. Upload to Cloudflare R2 (non-fatal if not configured)
+		if r2 := NewR2Client(); r2 != nil {
+			bucket := R2Bucket()
+			keyPrefix := destHost + "/"
+			logf(fmt.Sprintf("Uploading to R2 bucket %s/%s ...", bucket, keyPrefix))
+			if err := UploadDirToR2(context.Background(), r2, bucket, destDir, keyPrefix); err != nil {
+				logf(fmt.Sprintf("WARNING: R2 upload failed: %v", err))
+			} else {
+				logf("R2 upload complete ✓")
+			}
+		}
+
+		// 8. Update deployment record to live
 		deployURL := "https://" + destHost
 		if pg != nil && dp.DeploymentID != "" {
 			_ = pg.UpdateDeploymentStatus(dp.DeploymentID, "live", deployURL, commitSHA)
