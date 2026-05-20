@@ -23,6 +23,11 @@ async function req<T>(method: string, path: string, body?: unknown): Promise<T> 
     body: body !== undefined ? JSON.stringify(body) : undefined,
   })
   const data = await res.json().catch(() => null)
+  if (res.status === 401) {
+    localStorage.removeItem('sc_token')
+    window.location.href = '/login'
+    throw new Error('Session expired')
+  }
   if (!res.ok) throw new Error(data?.error || `HTTP ${res.status}`)
   return data as T
 }
