@@ -648,6 +648,14 @@ func (s *Server) handleListIntegrations(w http.ResponseWriter, r *http.Request) 
 	if list == nil {
 		list = []Integration{}
 	}
+	// Mask encrypted config values — never expose raw ciphertext or plaintext keys
+	for idx := range list {
+		masked := make(map[string]string, len(list[idx].Config))
+		for k := range list[idx].Config {
+			masked[k] = "••••••••"
+		}
+		list[idx].Config = masked
+	}
 	writeJSON(w, http.StatusOK, list)
 }
 
@@ -676,13 +684,18 @@ func (s *Server) handleUpsertIntegration(w http.ResponseWriter, r *http.Request)
 	if body.Name == "" {
 		body.Name = body.Type
 	}
+	encryptedCfg, err := EncryptMap(body.Config)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, "failed to encrypt credentials")
+		return
+	}
 	now := time.Now()
 	i := Integration{
 		ID:        GenerateID(),
 		OrgID:     claims.OrgID,
 		Type:      body.Type,
 		Name:      body.Name,
-		Config:    body.Config,
+		Config:    encryptedCfg,
 		CreatedAt: now,
 		UpdatedAt: now,
 	}
@@ -690,6 +703,12 @@ func (s *Server) handleUpsertIntegration(w http.ResponseWriter, r *http.Request)
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
+	// Return masked config so keys are never exposed in the response
+	masked := make(map[string]string, len(body.Config))
+	for k := range body.Config {
+		masked[k] = "••••••••"
+	}
+	i.Config = masked
 	writeJSON(w, http.StatusOK, i)
 }
 

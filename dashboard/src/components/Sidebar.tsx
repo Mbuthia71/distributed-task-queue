@@ -30,11 +30,11 @@ export default function Sidebar() {
   return (
     <aside className="fixed top-0 left-0 h-screen w-56 bg-canvas border-r border-border flex flex-col z-40">
       {/* Logo */}
-      <div className="px-4 py-5 border-b border-border">
-        <SCLogo size={28} />
-        <div className="mt-2.5 px-0.5">
-          <p className="text-ink font-black text-[13px] leading-tight">{org?.name ?? 'Savannah Cloud'}</p>
-          {org?.slug && <p className="text-ink-tertiary text-[11px] font-medium">{org.slug}</p>}
+      <div className="px-4 py-4 border-b border-border flex items-center gap-3">
+        <SCLogo size={36} className="flex-shrink-0" />
+        <div className="min-w-0">
+          <p className="text-ink font-black text-[13px] leading-tight truncate">{org?.name ?? 'Savannah Cloud'}</p>
+          {org?.slug && <p className="text-ink-tertiary text-[11px] font-medium truncate">{org.slug}</p>}
         </div>
       </div>
 

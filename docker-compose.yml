@@ -43,8 +43,11 @@ services:
 
   redis:
     image: redis:7-alpine
+    command: redis-server --appendonly yes --appendfsync everysec --protected-mode no
     ports:
       - "6379:6379"
+    volumes:
+      - redis_data:/data
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
       interval: 5s
@@ -73,3 +76,4 @@ services:
 volumes:
   postgres_data:
   deployments_data:
+  redis_data:

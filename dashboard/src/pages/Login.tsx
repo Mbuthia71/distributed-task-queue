@@ -35,9 +35,7 @@ export default function Login() {
       <div className="w-full max-w-[400px] animate-scale-in">
         {/* Logo */}
         <div className="flex flex-col items-center mb-10">
-          <div className="w-16 h-16 rounded-[18px] bg-ink flex items-center justify-center shadow-card-md mb-5">
-            <SCLogo />
-          </div>
+          <SCLogo size={72} className="mb-5" />
           <h1 className="text-ink text-3xl font-black tracking-tight">Welcome back</h1>
           <p className="text-ink-tertiary text-sm mt-1.5">Sign in to Savannah Cloud</p>
         </div>

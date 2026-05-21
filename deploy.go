@@ -333,7 +333,12 @@ func NewViteDeployHandler(pg *PostgresStore) HandlerFunc {
 		env = append(env, "NODE_OPTIONS=--max-old-space-size=512")
 		if pg != nil && dp.OrgID != "" {
 			if intg, err := pg.GetOrgIntegrationByType(dp.OrgID, "supabase"); err == nil {
-				for k, v := range intg.Config {
+				decrypted, decErr := DecryptMap(intg.Config)
+				if decErr != nil {
+					logf(fmt.Sprintf("WARNING: could not decrypt integration config: %v", decErr))
+					decrypted = intg.Config
+				}
+				for k, v := range decrypted {
 					env = append(env, k+"="+v)
 					logf(fmt.Sprintf("Injecting env: %s", k))
 				}

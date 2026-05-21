@@ -100,6 +100,53 @@ CREATE TABLE IF NOT EXISTS integrations (
 );
 `
 
+// rlsSchema enables Row-Level Security on all tenant-scoped tables.
+// Policies use the session variable app.current_org_id which must be set
+// via WithTenantIsolation before any query executes.
+// Note: superuser connections bypass RLS; create a dedicated app role in
+// production to enforce it fully.
+const rlsSchema = `
+DO $$ BEGIN
+  ALTER TABLE jobs           ENABLE ROW LEVEL SECURITY;
+  ALTER TABLE jobs           FORCE ROW LEVEL SECURITY;
+  ALTER TABLE deployments    ENABLE ROW LEVEL SECURITY;
+  ALTER TABLE deployments    FORCE ROW LEVEL SECURITY;
+  ALTER TABLE integrations   ENABLE ROW LEVEL SECURITY;
+  ALTER TABLE integrations   FORCE ROW LEVEL SECURITY;
+  ALTER TABLE api_keys       ENABLE ROW LEVEL SECURITY;
+  ALTER TABLE api_keys       FORCE ROW LEVEL SECURITY;
+EXCEPTION WHEN OTHERS THEN NULL;
+END $$;
+
+DO $$ BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE tablename='jobs' AND policyname='tenant_isolation') THEN
+    CREATE POLICY tenant_isolation ON jobs
+      USING (org_id IS NULL OR org_id = current_setting('app.current_org_id', true));
+  END IF;
+END $$;
+
+DO $$ BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE tablename='deployments' AND policyname='tenant_isolation') THEN
+    CREATE POLICY tenant_isolation ON deployments
+      USING (org_id = current_setting('app.current_org_id', true));
+  END IF;
+END $$;
+
+DO $$ BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE tablename='integrations' AND policyname='tenant_isolation') THEN
+    CREATE POLICY tenant_isolation ON integrations
+      USING (org_id = current_setting('app.current_org_id', true));
+  END IF;
+END $$;
+
+DO $$ BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE tablename='api_keys' AND policyname='tenant_isolation') THEN
+    CREATE POLICY tenant_isolation ON api_keys
+      USING (org_id = current_setting('app.current_org_id', true));
+  END IF;
+END $$;
+`
+
 // PostgresStore implements JobStore using PostgreSQL as the durable backing store.
 type PostgresStore struct {
 	db *sql.DB
@@ -116,6 +163,9 @@ func NewPostgresStore(dsn string) (*PostgresStore, error) {
 	}
 	if _, err := db.Exec(schema); err != nil {
 		return nil, fmt.Errorf("apply schema: %w", err)
+	}
+	if _, err := db.Exec(rlsSchema); err != nil {
+		return nil, fmt.Errorf("apply rls schema: %w", err)
 	}
 	return &PostgresStore{db: db}, nil
 }
@@ -409,6 +459,29 @@ func (s *PostgresStore) AppendJobLog(l JobLog) error {
 		l.ID, l.JobID, l.Timestamp, l.Level, l.Message,
 	)
 	return err
+}
+
+// WithTenantIsolation runs queryFunc inside a transaction with the org-scoped
+// session variable set so that RLS policies can enforce tenant isolation.
+// Usage:
+//
+//	err := store.WithTenantIsolation(orgID, func(tx *sql.Tx) error {
+//	    _, err := tx.Exec("SELECT * FROM deployments")
+//	    return err
+//	})
+func (s *PostgresStore) WithTenantIsolation(orgID string, queryFunc func(tx *sql.Tx) error) error {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return fmt.Errorf("begin tx: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	if _, err := tx.Exec("SET LOCAL app.current_org_id = $1", orgID); err != nil {
+		return fmt.Errorf("set tenant context: %w", err)
+	}
+	if err := queryFunc(tx); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 func (s *PostgresStore) GetJobLogs(jobID string) ([]JobLog, error) {
