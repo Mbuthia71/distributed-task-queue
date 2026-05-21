@@ -78,6 +78,11 @@ export const api = {
     req<Deployment>('POST', '/deployments', body),
   deleteDeployment: (id: string) => req<void>('DELETE', `/deployments/${id}`),
 
+  // Deployment env vars
+  getDeploymentEnvVars: (id: string) => req<Record<string, string>>('GET', `/deployments/${id}/env-vars`),
+  setDeploymentEnvVars: (id: string, vars: Record<string, string>) =>
+    req<Record<string, string>>('PUT', `/deployments/${id}/env-vars`, vars),
+
   // Integrations
   listIntegrations: () => req<Integration[]>('GET', '/integrations'),
   upsertIntegration: (body: { type: string; name?: string; config: Record<string, string> }) =>

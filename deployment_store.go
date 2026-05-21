@@ -8,19 +8,20 @@ import (
 
 // Deployment tracks a single static-site deploy triggered from the console.
 type Deployment struct {
-	ID        string    `json:"id"`
-	OrgID     string    `json:"org_id"`
-	Name      string    `json:"name"`
-	Repo      string    `json:"repo"`
-	Branch    string    `json:"branch"`
-	Slug      string    `json:"slug"`
-	Status    string    `json:"status"`
-	URL       string    `json:"url"`
-	BuildLogs string    `json:"build_logs,omitempty"`
-	CommitSHA string    `json:"commit_sha"`
-	JobID     string    `json:"job_id"`
-	CreatedAt time.Time `json:"created_at"`
-	UpdatedAt time.Time `json:"updated_at"`
+	ID        string            `json:"id"`
+	OrgID     string            `json:"org_id"`
+	Name      string            `json:"name"`
+	Repo      string            `json:"repo"`
+	Branch    string            `json:"branch"`
+	Slug      string            `json:"slug"`
+	Status    string            `json:"status"`
+	URL       string            `json:"url"`
+	BuildLogs string            `json:"build_logs,omitempty"`
+	CommitSHA string            `json:"commit_sha"`
+	JobID     string            `json:"job_id"`
+	EnvVars   map[string]string `json:"env_vars,omitempty"`
+	CreatedAt time.Time         `json:"created_at"`
+	UpdatedAt time.Time         `json:"updated_at"`
 }
 
 // Integration stores third-party service credentials for an org.
@@ -37,33 +38,39 @@ type Integration struct {
 // --- Deployments ----------------------------------------------------------
 
 func (s *PostgresStore) CreateDeployment(d Deployment) error {
+	envJSON, _ := json.Marshal(d.EnvVars)
+	if envJSON == nil {
+		envJSON = []byte("{}")
+	}
 	_, err := s.db.Exec(`
 		INSERT INTO deployments
-			(id, org_id, name, repo, branch, slug, status, url, build_logs, commit_sha, job_id, created_at, updated_at)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)`,
+			(id, org_id, name, repo, branch, slug, status, url, build_logs, commit_sha, job_id, env_vars, created_at, updated_at)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)`,
 		d.ID, d.OrgID, d.Name, d.Repo, d.Branch, d.Slug, d.Status,
-		d.URL, d.BuildLogs, d.CommitSHA, d.JobID, d.CreatedAt, d.UpdatedAt,
+		d.URL, d.BuildLogs, d.CommitSHA, d.JobID, string(envJSON), d.CreatedAt, d.UpdatedAt,
 	)
 	return err
 }
 
 func (s *PostgresStore) GetDeployment(id, orgID string) (Deployment, error) {
 	var d Deployment
+	var envJSON string
 	err := s.db.QueryRow(`
-		SELECT id, org_id, name, repo, branch, slug, status, url, build_logs, commit_sha, job_id, created_at, updated_at
+		SELECT id, org_id, name, repo, branch, slug, status, url, build_logs, commit_sha, job_id, env_vars, created_at, updated_at
 		FROM deployments WHERE id=$1 AND org_id=$2`, id, orgID,
 	).Scan(&d.ID, &d.OrgID, &d.Name, &d.Repo, &d.Branch, &d.Slug,
 		&d.Status, &d.URL, &d.BuildLogs, &d.CommitSHA, &d.JobID,
-		&d.CreatedAt, &d.UpdatedAt)
+		&envJSON, &d.CreatedAt, &d.UpdatedAt)
 	if err == sql.ErrNoRows {
 		return d, ErrJobNotFound
 	}
+	_ = json.Unmarshal([]byte(envJSON), &d.EnvVars)
 	return d, err
 }
 
 func (s *PostgresStore) ListDeployments(orgID string) ([]Deployment, error) {
 	rows, err := s.db.Query(`
-		SELECT id, org_id, name, repo, branch, slug, status, url, build_logs, commit_sha, job_id, created_at, updated_at
+		SELECT id, org_id, name, repo, branch, slug, status, url, build_logs, commit_sha, job_id, env_vars, created_at, updated_at
 		FROM deployments WHERE org_id=$1 ORDER BY created_at DESC`, orgID)
 	if err != nil {
 		return nil, err
@@ -72,11 +79,13 @@ func (s *PostgresStore) ListDeployments(orgID string) ([]Deployment, error) {
 	var list []Deployment
 	for rows.Next() {
 		var d Deployment
+		var envJSON string
 		if err := rows.Scan(&d.ID, &d.OrgID, &d.Name, &d.Repo, &d.Branch, &d.Slug,
 			&d.Status, &d.URL, &d.BuildLogs, &d.CommitSHA, &d.JobID,
-			&d.CreatedAt, &d.UpdatedAt); err != nil {
+			&envJSON, &d.CreatedAt, &d.UpdatedAt); err != nil {
 			return nil, err
 		}
+		_ = json.Unmarshal([]byte(envJSON), &d.EnvVars)
 		list = append(list, d)
 	}
 	return list, rows.Err()
@@ -99,6 +108,33 @@ func (s *PostgresStore) AppendDeploymentLogs(id, logs string) error {
 func (s *PostgresStore) DeleteDeployment(id, orgID string) error {
 	_, err := s.db.Exec(`DELETE FROM deployments WHERE id=$1 AND org_id=$2`, id, orgID)
 	return err
+}
+
+func (s *PostgresStore) SetDeploymentEnvVars(id, orgID string, vars map[string]string) error {
+	b, err := json.Marshal(vars)
+	if err != nil {
+		return err
+	}
+	_, err = s.db.Exec(`UPDATE deployments SET env_vars=$1, updated_at=$2 WHERE id=$3 AND org_id=$4`,
+		string(b), time.Now(), id, orgID)
+	return err
+}
+
+func (s *PostgresStore) GetDeploymentEnvVars(id, orgID string) (map[string]string, error) {
+	var envJSON string
+	err := s.db.QueryRow(`SELECT env_vars FROM deployments WHERE id=$1 AND org_id=$2`, id, orgID).Scan(&envJSON)
+	if err == sql.ErrNoRows {
+		return nil, ErrJobNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	var vars map[string]string
+	_ = json.Unmarshal([]byte(envJSON), &vars)
+	if vars == nil {
+		vars = map[string]string{}
+	}
+	return vars, nil
 }
 
 // --- Integrations ---------------------------------------------------------

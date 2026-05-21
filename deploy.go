@@ -328,9 +328,21 @@ func NewViteDeployHandler(pg *PostgresStore) HandlerFunc {
 			return fail(fmt.Errorf("not a Vite project"))
 		}
 
-		// 3. Collect env vars (base OS env + Supabase integration if linked)
+		// 3. Collect env vars (base OS env + per-deployment vars + Supabase integration)
 		env := os.Environ()
 		env = append(env, "NODE_OPTIONS=--max-old-space-size=512")
+
+		// 3a. Per-deployment env vars (highest priority)
+		if pg != nil && dp.DeploymentID != "" {
+			if depVars, err := pg.GetDeploymentEnvVars(dp.DeploymentID, dp.OrgID); err == nil {
+				for k, v := range depVars {
+					env = append(env, k+"="+v)
+					logf(fmt.Sprintf("Injecting deployment env: %s", k))
+				}
+			}
+		}
+
+		// 3b. Org-level Supabase integration (fallback if not overridden above)
 		if pg != nil && dp.OrgID != "" {
 			if intg, err := pg.GetOrgIntegrationByType(dp.OrgID, "supabase"); err == nil {
 				decrypted, decErr := DecryptMap(intg.Config)
@@ -340,12 +352,81 @@ func NewViteDeployHandler(pg *PostgresStore) HandlerFunc {
 				}
 				for k, v := range decrypted {
 					env = append(env, k+"="+v)
-					logf(fmt.Sprintf("Injecting env: %s", k))
+					logf(fmt.Sprintf("Injecting integration env: %s", k))
 				}
 			}
 		}
 
-		// 4. npm install
+		// 4 & 5. Build — GitHub Actions mode OR local npm
+		buildMode := os.Getenv("BUILD_MODE")
+		if buildMode == "github" && token != "" {
+			// Collect plain env vars for injection into the workflow YAML
+			plainVars := map[string]string{}
+			if pg != nil && dp.DeploymentID != "" {
+				if dv, err := pg.GetDeploymentEnvVars(dp.DeploymentID, dp.OrgID); err == nil {
+					for k, v := range dv {
+						plainVars[k] = v
+					}
+				}
+			}
+			if pg != nil && dp.OrgID != "" {
+				if intg, err := pg.GetOrgIntegrationByType(dp.OrgID, "supabase"); err == nil {
+					if dec, err := DecryptMap(intg.Config); err == nil {
+						for k, v := range dec {
+							if _, exists := plainVars[k]; !exists {
+								plainVars[k] = v
+							}
+						}
+					}
+				}
+			}
+			builder, err := NewGitHubActionsBuilder(token, dp.Repo, branch, plainVars, logf)
+			if err != nil {
+				return fail(fmt.Errorf("github builder: %w", err))
+			}
+			distDir, err := builder.Build()
+			if err != nil {
+				return fail(fmt.Errorf("github actions build: %w", err))
+			}
+			defer os.RemoveAll(distDir)
+			// Copy GitHub Actions dist → serve dir
+			slug := dp.Slug
+			if slug == "" {
+				parts := strings.Split(dp.Repo, "/")
+				slug = strings.ToLower(parts[len(parts)-1])
+			}
+			destHost := slug + ".savannahcloud.com"
+			destDir := filepath.Join(serveDir, destHost)
+			_ = os.RemoveAll(destDir)
+			if err := os.MkdirAll(destDir, 0o755); err != nil {
+				return fail(fmt.Errorf("mkdir %s: %w", destDir, err))
+			}
+			cpOut, err := runCapture("", "cp", "-r", distDir+"/.", destDir)
+			if err != nil {
+				logf(cpOut)
+				return fail(fmt.Errorf("copy gha dist: %w", err))
+			}
+			logf(fmt.Sprintf("Deployed to %s", destDir))
+			injectSavannahBadge(filepath.Join(destDir, "index.html"))
+			if r2 := NewR2Client(); r2 != nil {
+				bucket := R2Bucket()
+				keyPrefix := destHost + "/"
+				logf(fmt.Sprintf("Uploading to R2 bucket %s/%s ...", bucket, keyPrefix))
+				if err := UploadDirToR2(context.Background(), r2, bucket, destDir, keyPrefix); err != nil {
+					logf(fmt.Sprintf("WARNING: R2 upload failed: %v", err))
+				} else {
+					logf("R2 upload complete ✓")
+				}
+			}
+			deployURL := "https://" + destHost
+			if pg != nil && dp.DeploymentID != "" {
+				_ = pg.UpdateDeploymentStatus(dp.DeploymentID, "live", deployURL, commitSHA)
+			}
+			logf(fmt.Sprintf("Live at %s", deployURL))
+			return nil
+		}
+
+		// Local npm build (default)
 		logf("Running npm install ...")
 		ciOut, err := runCaptureEnv(dir, env, "npm", "install", "--legacy-peer-deps")
 		logf(ciOut)
@@ -387,6 +468,9 @@ func NewViteDeployHandler(pg *PostgresStore) HandlerFunc {
 		}
 		logf(fmt.Sprintf("Deployed to %s", destDir))
 
+		// 6b. Inject Savannah Cloud branding badge into index.html
+		injectSavannahBadge(filepath.Join(destDir, "index.html"))
+
 		// 7. Upload to Cloudflare R2 (non-fatal if not configured)
 		if r2 := NewR2Client(); r2 != nil {
 			bucket := R2Bucket()
@@ -407,6 +491,42 @@ func NewViteDeployHandler(pg *PostgresStore) HandlerFunc {
 		logf(fmt.Sprintf("Live at %s", deployURL))
 		return nil
 	}
+}
+
+// injectSavannahBadge injects a dismissible "Powered by Savannah Cloud" badge
+// into the deployed app's index.html just before </body>.
+func injectSavannahBadge(indexPath string) {
+	raw, err := os.ReadFile(indexPath)
+	if err != nil {
+		return
+	}
+	if bytes.Contains(raw, []byte("sc-badge")) {
+		return // already injected
+	}
+	badge := `
+<!-- Savannah Cloud badge -->
+<style>
+#sc-badge{position:fixed;bottom:18px;right:18px;z-index:99999;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;transition:opacity .2s}
+#sc-badge a{display:flex;align-items:center;gap:7px;background:#fff;border:1px solid #e5e7eb;border-radius:999px;padding:6px 12px 6px 8px;text-decoration:none;box-shadow:0 2px 8px rgba(0,0,0,.12);color:#111;font-size:12px;font-weight:600}
+#sc-badge img{width:20px;height:20px;object-fit:contain}
+#sc-badge-close{position:absolute;top:-6px;right:-6px;width:16px;height:16px;background:#6b7280;border-radius:50%;border:none;cursor:pointer;display:flex;align-items:center;justify-content:center;color:#fff;font-size:9px;line-height:1;padding:0}
+</style>
+<div id="sc-badge">
+  <a href="https://savannahcloud.com" target="_blank" rel="noopener">
+    <img src="https://savannahcloud.com/sav.png" alt="Savannah Cloud" />
+    Powered by Savannah Cloud
+  </a>
+  <button id="sc-badge-close" onclick="document.getElementById('sc-badge').style.display='none';localStorage.setItem('sc_badge_dismissed','1')" title="Dismiss">✕</button>
+</div>
+<script>if(localStorage.getItem('sc_badge_dismissed'))document.getElementById('sc-badge').style.display='none'</script>
+<!-- /Savannah Cloud badge -->
+`
+	modified := bytes.Replace(raw, []byte("</body>"), []byte(badge+"</body>"), 1)
+	if bytes.Equal(modified, raw) {
+		// No </body> tag found — append at end
+		modified = append(raw, []byte(badge)...)
+	}
+	_ = os.WriteFile(indexPath, modified, 0o644)
 }
 
 // runCapture runs a command and returns combined stdout+stderr as a string.

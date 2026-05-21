@@ -83,6 +83,10 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("GET /deployments/{id}", JWTMiddleware(s.handleGetDeployment))
 	s.mux.HandleFunc("DELETE /deployments/{id}", JWTMiddleware(s.handleDeleteDeployment))
 
+	// Deployment env vars (JWT)
+	s.mux.HandleFunc("GET /deployments/{id}/env-vars", JWTMiddleware(s.handleGetDeploymentEnvVars))
+	s.mux.HandleFunc("PUT /deployments/{id}/env-vars", JWTMiddleware(s.handleSetDeploymentEnvVars))
+
 	// Integrations (JWT)
 	s.mux.HandleFunc("GET /integrations", JWTMiddleware(s.handleListIntegrations))
 	s.mux.HandleFunc("POST /integrations", JWTMiddleware(s.handleUpsertIntegration))
@@ -725,6 +729,49 @@ func (s *Server) handleDeleteIntegration(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// GET /deployments/{id}/env-vars
+func (s *Server) handleGetDeploymentEnvVars(w http.ResponseWriter, r *http.Request) {
+	claims, _ := ClaimsFromCtx(r.Context())
+	pg, ok := s.tenants.(*PostgresStore)
+	if !ok {
+		writeErr(w, http.StatusNotImplemented, "not supported")
+		return
+	}
+	vars, err := pg.GetDeploymentEnvVars(r.PathValue("id"), claims.OrgID)
+	if err != nil {
+		writeErr(w, http.StatusNotFound, "deployment not found")
+		return
+	}
+	if vars == nil {
+		vars = map[string]string{}
+	}
+	writeJSON(w, http.StatusOK, vars)
+}
+
+// PUT /deployments/{id}/env-vars
+// Body: { "KEY": "value", ... }
+func (s *Server) handleSetDeploymentEnvVars(w http.ResponseWriter, r *http.Request) {
+	claims, _ := ClaimsFromCtx(r.Context())
+	pg, ok := s.tenants.(*PostgresStore)
+	if !ok {
+		writeErr(w, http.StatusNotImplemented, "not supported")
+		return
+	}
+	var vars map[string]string
+	if err := json.NewDecoder(r.Body).Decode(&vars); err != nil {
+		writeErr(w, http.StatusBadRequest, "invalid JSON")
+		return
+	}
+	if vars == nil {
+		vars = map[string]string{}
+	}
+	if err := pg.SetDeploymentEnvVars(r.PathValue("id"), claims.OrgID, vars); err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, vars)
 }
 
 func writeJSON(w http.ResponseWriter, code int, v any) {

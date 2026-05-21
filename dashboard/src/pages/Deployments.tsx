@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef, FormEvent } from 'react'
 import {
   GitBranch, Plus, ExternalLink, RefreshCw, Trash2, X,
-  AlertCircle, Loader2, CheckCircle2, XCircle, Clock,
+  AlertCircle, Loader2, CheckCircle2, XCircle, Clock, Terminal, KeyRound,
 } from 'lucide-react'
 import Badge from '../components/ui/Badge'
 import Button from '../components/ui/Button'
@@ -247,7 +247,9 @@ function DeploymentDetailPanel({
   onRedeploy: (d: Deployment) => void
   onDelete: (id: string) => void
 }) {
+  const { toast } = useToast()
   const [dep, setDep] = useState(initial)
+  const [tab, setTab] = useState<'build' | 'env'>('build')
   const logsEndRef = useRef<HTMLDivElement>(null)
   const pollRef = useRef<ReturnType<typeof setInterval> | null>(null)
 
@@ -302,18 +304,10 @@ function DeploymentDetailPanel({
             </div>
           </div>
           <div className="flex items-center gap-2 flex-shrink-0 ml-4">
-            <button
-              onClick={() => { onRedeploy(dep); onClose() }}
-              className="text-ink-tertiary hover:text-ink p-1.5 rounded-lg hover:bg-canvas transition-colors"
-              title="Redeploy"
-            >
+            <button onClick={() => { onRedeploy(dep); onClose() }} className="text-ink-tertiary hover:text-ink p-1.5 rounded-lg hover:bg-canvas transition-colors" title="Redeploy">
               <RefreshCw className="w-4 h-4" />
             </button>
-            <button
-              onClick={() => { onDelete(dep.id); onClose() }}
-              className="text-ink-tertiary hover:text-danger p-1.5 rounded-lg hover:bg-danger/10 transition-colors"
-              title="Delete deployment"
-            >
+            <button onClick={() => { onDelete(dep.id); onClose() }} className="text-ink-tertiary hover:text-danger p-1.5 rounded-lg hover:bg-danger/10 transition-colors" title="Delete deployment">
               <Trash2 className="w-4 h-4" />
             </button>
             <button onClick={onClose} className="text-ink-tertiary hover:text-ink p-1.5 rounded-lg hover:bg-canvas transition-colors">
@@ -322,89 +316,225 @@ function DeploymentDetailPanel({
           </div>
         </div>
 
+        {/* Tabs */}
+        <div className="flex gap-0 px-6 border-b border-border flex-shrink-0">
+          {([['build', <Terminal className="w-3.5 h-3.5" />, 'Build logs'] as const,
+            ['env',   <KeyRound className="w-3.5 h-3.5" />, 'Env vars']  as const,
+          ]).map(([key, icon, label]) => (
+            <button
+              key={key}
+              onClick={() => setTab(key)}
+              className={`flex items-center gap-1.5 px-4 py-2.5 text-xs font-semibold border-b-2 transition-colors -mb-px ${
+                tab === key ? 'border-ink text-ink' : 'border-transparent text-ink-tertiary hover:text-ink'
+              }`}
+            >
+              {icon}{label}
+            </button>
+          ))}
+        </div>
+
         {/* Success banner */}
-        {dep.status === 'live' && dep.url && (
+        {dep.status === 'live' && dep.url && tab === 'build' && (
           <div className="px-6 py-3 bg-accent/8 border-b border-accent/20 flex items-center justify-between flex-shrink-0">
             <div className="flex items-center gap-2 text-accent text-sm font-semibold">
-              <CheckCircle2 className="w-4 h-4" />
-              Deployment successful
+              <CheckCircle2 className="w-4 h-4" />Deployment successful
             </div>
-            <a href={dep.url} target="_blank" rel="noreferrer"
-              className="flex items-center gap-1.5 text-accent text-sm font-mono font-semibold hover:underline">
-              {dep.url.replace('https://', '')}
-              <ExternalLink className="w-3.5 h-3.5" />
+            <a href={dep.url} target="_blank" rel="noreferrer" className="flex items-center gap-1.5 text-accent text-sm font-mono font-semibold hover:underline">
+              {dep.url.replace('https://', '')}<ExternalLink className="w-3.5 h-3.5" />
             </a>
           </div>
         )}
 
         {/* Error banner */}
-        {dep.status === 'failed' && (
+        {dep.status === 'failed' && tab === 'build' && (
           <div className="px-6 py-3 bg-danger/8 border-b border-danger/20 flex-shrink-0">
             <div className="flex items-start gap-2.5 text-danger">
               <XCircle className="w-4 h-4 flex-shrink-0 mt-0.5" />
-              <div>
-                <p className="text-sm font-semibold">Build failed</p>
-                <p className="text-xs opacity-75 mt-0.5">{errMsg}</p>
-              </div>
+              <div><p className="text-sm font-semibold">Build failed</p><p className="text-xs opacity-75 mt-0.5">{errMsg}</p></div>
             </div>
           </div>
         )}
 
-        {/* Steps */}
-        <div className="px-6 py-4 border-b border-border overflow-x-auto flex-shrink-0">
-          <div className="flex items-center min-w-max gap-0">
-            {steps.map((step, i) => (
-              <div key={step.key} className="flex items-center">
-                <div className="flex items-center gap-1.5">
-                  <div className={`w-5 h-5 rounded-full flex items-center justify-center flex-shrink-0 ${
-                    step.status === 'done'   ? 'bg-accent'
-                    : step.status === 'active'  ? 'bg-amber-500/20 ring-1 ring-amber-500'
-                    : step.status === 'failed'  ? 'bg-danger/20 ring-1 ring-danger'
-                    : 'bg-canvas ring-1 ring-border'
-                  }`}>
-                    {step.status === 'done'   && <CheckCircle2 className="w-3 h-3 text-white" />}
-                    {step.status === 'active' && <Loader2 className="w-3 h-3 text-amber-500 animate-spin" />}
-                    {step.status === 'failed' && <XCircle className="w-3 h-3 text-danger" />}
-                    {step.status === 'pending' && <Clock className="w-2.5 h-2.5 text-ink-disabled" />}
+        {tab === 'build' ? (
+          <>
+            {/* Steps */}
+            <div className="px-6 py-4 border-b border-border overflow-x-auto flex-shrink-0">
+              <div className="flex items-center min-w-max gap-0">
+                {steps.map((step, i) => (
+                  <div key={step.key} className="flex items-center">
+                    <div className="flex items-center gap-1.5">
+                      <div className={`w-5 h-5 rounded-full flex items-center justify-center flex-shrink-0 ${
+                        step.status === 'done'   ? 'bg-accent'
+                        : step.status === 'active'  ? 'bg-amber-500/20 ring-1 ring-amber-500'
+                        : step.status === 'failed'  ? 'bg-danger/20 ring-1 ring-danger'
+                        : 'bg-canvas ring-1 ring-border'
+                      }`}>
+                        {step.status === 'done'   && <CheckCircle2 className="w-3 h-3 text-white" />}
+                        {step.status === 'active' && <Loader2 className="w-3 h-3 text-amber-500 animate-spin" />}
+                        {step.status === 'failed' && <XCircle className="w-3 h-3 text-danger" />}
+                        {step.status === 'pending' && <Clock className="w-2.5 h-2.5 text-ink-disabled" />}
+                      </div>
+                      <span className={`text-xs font-medium whitespace-nowrap ${
+                        step.status === 'done'   ? 'text-accent'
+                        : step.status === 'active'  ? 'text-amber-500'
+                        : step.status === 'failed'  ? 'text-danger'
+                        : 'text-ink-tertiary'
+                      }`}>{step.label}</span>
+                    </div>
+                    {i < steps.length - 1 && (
+                      <div className={`mx-3 h-px w-6 flex-shrink-0 ${steps[i + 1].status !== 'pending' ? 'bg-accent/60' : 'bg-border'}`} />
+                    )}
                   </div>
-                  <span className={`text-xs font-medium whitespace-nowrap ${
-                    step.status === 'done'   ? 'text-accent'
-                    : step.status === 'active'  ? 'text-amber-500'
-                    : step.status === 'failed'  ? 'text-danger'
-                    : 'text-ink-tertiary'
-                  }`}>{step.label}</span>
-                </div>
-                {i < steps.length - 1 && (
-                  <div className={`mx-3 h-px w-6 flex-shrink-0 ${steps[i + 1].status !== 'pending' ? 'bg-accent/60' : 'bg-border'}`} />
-                )}
+                ))}
               </div>
-            ))}
-          </div>
-        </div>
-
-        {/* Terminal log */}
-        <div className="flex-1 overflow-y-auto bg-[#0d1117] rounded-b-card p-5 min-h-0">
-          {!(dep.build_logs || '').trim() ? (
-            <div className="flex items-center gap-2 text-gray-500 text-xs font-mono">
-              {isActive
-                ? <><Loader2 className="w-3.5 h-3.5 animate-spin" />Waiting for build to start...</>
-                : 'No build output captured.'}
             </div>
-          ) : (
-            <pre className="text-xs font-mono whitespace-pre-wrap leading-relaxed">
-              {logLines.map((line, i) => {
-                const isErr  = /error|fatal/i.test(line) && !/warning|warn/i.test(line)
-                const isOk   = /✓|built in|live at|deployed to/i.test(line)
-                const isWarn = /\bwarn\b/i.test(line)
-                const cls = isErr ? 'text-red-400' : isOk ? 'text-green-400' : isWarn ? 'text-yellow-500/70' : 'text-gray-400'
-                return <span key={i} className={cls}>{line}{'\n'}</span>
-              })}
-              {isActive && <span className="text-amber-400 animate-pulse">▋</span>}
-            </pre>
-          )}
-          <div ref={logsEndRef} />
-        </div>
+            {/* Terminal log */}
+            <div className="flex-1 overflow-y-auto bg-[#0d1117] rounded-b-card p-5 min-h-0">
+              {!(dep.build_logs || '').trim() ? (
+                <div className="flex items-center gap-2 text-gray-500 text-xs font-mono">
+                  {isActive ? <><Loader2 className="w-3.5 h-3.5 animate-spin" />Waiting for build to start...</> : 'No build output captured.'}
+                </div>
+              ) : (
+                <pre className="text-xs font-mono whitespace-pre-wrap leading-relaxed">
+                  {logLines.map((line, i) => {
+                    const isErr  = /error|fatal/i.test(line) && !/warning|warn/i.test(line)
+                    const isOk   = /✓|built in|live at|deployed to/i.test(line)
+                    const isWarn = /\bwarn\b/i.test(line)
+                    const cls = isErr ? 'text-red-400' : isOk ? 'text-green-400' : isWarn ? 'text-yellow-500/70' : 'text-gray-400'
+                    return <span key={i} className={cls}>{line}{'\n'}</span>
+                  })}
+                  {isActive && <span className="text-amber-400 animate-pulse">▋</span>}
+                </pre>
+              )}
+              <div ref={logsEndRef} />
+            </div>
+          </>
+        ) : (
+          <EnvVarsPanel deploymentId={dep.id} toast={toast} />
+        )}
       </div>
+    </div>
+  )
+}
+
+function EnvVarsPanel({ deploymentId, toast }: { deploymentId: string; toast: (msg: string, type?: 'success' | 'error') => void }) {
+  const [vars, setVars] = useState<Record<string, string>>({})
+  const [loading, setLoading] = useState(true)
+  const [saving, setSaving] = useState(false)
+  const [newKey, setNewKey] = useState('')
+  const [newVal, setNewVal] = useState('')
+
+  useEffect(() => {
+    api.getDeploymentEnvVars(deploymentId)
+      .then(setVars)
+      .catch(() => toast('Failed to load env vars', 'error'))
+      .finally(() => setLoading(false))
+  }, [deploymentId])
+
+  async function save(updated: Record<string, string>) {
+    setSaving(true)
+    try {
+      await api.setDeploymentEnvVars(deploymentId, updated)
+      setVars(updated)
+      toast('Environment variables saved', 'success')
+    } catch {
+      toast('Failed to save env vars', 'error')
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  function addVar() {
+    const key = newKey.trim()
+    if (!key) return
+    const updated = { ...vars, [key]: newVal }
+    setNewKey(''); setNewVal('')
+    save(updated)
+  }
+
+  function deleteVar(key: string) {
+    const updated = { ...vars }
+    delete updated[key]
+    save(updated)
+  }
+
+  const entries = Object.entries(vars)
+
+  return (
+    <div className="flex-1 overflow-y-auto p-6 min-h-0">
+      <p className="text-ink-tertiary text-xs mb-5">
+        Variables are injected as environment variables during the next build. Existing deployments need a redeploy to pick up changes.
+      </p>
+
+      {loading ? (
+        <div className="flex items-center gap-2 text-ink-tertiary text-sm"><Loader2 className="w-4 h-4 animate-spin" /> Loading…</div>
+      ) : (
+        <>
+          {entries.length > 0 && (
+            <div className="border border-border rounded-card overflow-hidden mb-4">
+              <table className="w-full text-sm">
+                <thead>
+                  <tr className="border-b border-border bg-canvas">
+                    <th className="text-left px-4 py-2.5 text-ink-tertiary font-semibold text-xs uppercase tracking-wide w-2/5">Key</th>
+                    <th className="text-left px-4 py-2.5 text-ink-tertiary font-semibold text-xs uppercase tracking-wide">Value</th>
+                    <th className="w-10" />
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-border">
+                  {entries.map(([k, v]) => (
+                    <tr key={k} className="group">
+                      <td className="px-4 py-2.5 font-mono text-xs text-ink font-semibold">{k}</td>
+                      <td className="px-4 py-2.5 font-mono text-xs text-ink-secondary truncate max-w-0">
+                        <span className="block truncate">{v}</span>
+                      </td>
+                      <td className="px-2 py-2.5 text-right">
+                        <button
+                          onClick={() => deleteVar(k)}
+                          disabled={saving}
+                          className="opacity-0 group-hover:opacity-100 text-ink-tertiary hover:text-danger p-1 rounded transition-all"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+
+          {/* Add new var */}
+          <div className="flex gap-2 items-end">
+            <div className="flex-1">
+              <label className="text-ink-tertiary text-xs font-semibold mb-1 block">Key</label>
+              <input
+                value={newKey}
+                onChange={e => setNewKey(e.target.value)}
+                onKeyDown={e => e.key === 'Enter' && addVar()}
+                placeholder="VITE_SUPABASE_URL"
+                className="w-full bg-canvas border border-border rounded-lg px-3 py-2 text-xs font-mono text-ink placeholder:text-ink-disabled focus:outline-none focus:ring-1 focus:ring-ink"
+              />
+            </div>
+            <div className="flex-1">
+              <label className="text-ink-tertiary text-xs font-semibold mb-1 block">Value</label>
+              <input
+                value={newVal}
+                onChange={e => setNewVal(e.target.value)}
+                onKeyDown={e => e.key === 'Enter' && addVar()}
+                placeholder="https://..."
+                className="w-full bg-canvas border border-border rounded-lg px-3 py-2 text-xs font-mono text-ink placeholder:text-ink-disabled focus:outline-none focus:ring-1 focus:ring-ink"
+              />
+            </div>
+            <Button onClick={addVar} loading={saving} icon={<Plus className="w-3.5 h-3.5" />} size="sm">
+              Add
+            </Button>
+          </div>
+
+          {entries.length === 0 && !newKey && (
+            <p className="text-ink-disabled text-xs mt-4 text-center">No environment variables yet. Add your first one above.</p>
+          )}
+        </>
+      )}
     </div>
   )
 }
