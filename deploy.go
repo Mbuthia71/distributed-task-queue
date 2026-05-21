@@ -3,6 +3,8 @@ package taskqueue
 import (
 	"bytes"
 	"context"
+	_ "embed"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"log/slog"
@@ -12,6 +14,9 @@ import (
 	"path/filepath"
 	"strings"
 )
+
+//go:embed dashboard/public/sav.png
+var savPNG []byte
 
 // ProjectType identifies the runtime detected in a cloned repository.
 type ProjectType string
@@ -503,17 +508,18 @@ func injectSavannahBadge(indexPath string) {
 	if bytes.Contains(raw, []byte("sc-badge")) {
 		return // already injected
 	}
+	logoDataURL := "data:image/png;base64," + base64.StdEncoding.EncodeToString(savPNG)
 	badge := `
 <!-- Savannah Cloud badge -->
 <style>
-#sc-badge{position:fixed;bottom:18px;right:18px;z-index:99999;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;transition:opacity .2s}
-#sc-badge a{display:flex;align-items:center;gap:7px;background:#fff;border:1px solid #e5e7eb;border-radius:999px;padding:6px 12px 6px 8px;text-decoration:none;box-shadow:0 2px 8px rgba(0,0,0,.12);color:#111;font-size:12px;font-weight:600}
-#sc-badge img{width:20px;height:20px;object-fit:contain}
+#sc-badge{position:fixed;bottom:18px;right:18px;z-index:99999;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif}
+#sc-badge a{display:flex;align-items:center;gap:8px;background:#fff;border:1px solid #e5e7eb;border-radius:999px;padding:6px 14px 6px 8px;text-decoration:none;box-shadow:0 2px 10px rgba(0,0,0,.13);color:#111;font-size:12px;font-weight:600;white-space:nowrap}
+#sc-badge img{height:22px;width:auto;mix-blend-mode:multiply;object-fit:contain}
 #sc-badge-close{position:absolute;top:-6px;right:-6px;width:16px;height:16px;background:#6b7280;border-radius:50%;border:none;cursor:pointer;display:flex;align-items:center;justify-content:center;color:#fff;font-size:9px;line-height:1;padding:0}
 </style>
 <div id="sc-badge">
   <a href="https://savannahcloud.com" target="_blank" rel="noopener">
-    <img src="https://savannahcloud.com/sav.png" alt="Savannah Cloud" />
+    <img src="` + logoDataURL + `" alt="Savannah Cloud" />
     Powered by Savannah Cloud
   </a>
   <button id="sc-badge-close" onclick="document.getElementById('sc-badge').style.display='none';localStorage.setItem('sc_badge_dismissed','1')" title="Dismiss">✕</button>
