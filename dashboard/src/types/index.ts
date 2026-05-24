@@ -88,3 +88,27 @@ export interface WSEvent {
   message?: string
   _ts: number
 }
+
+export interface Nameserver {
+  host: string
+  ip: string
+  label: string
+}
+
+export interface CustomDomain {
+  id: string
+  org_id: string
+  hostname: string
+  zone: string
+  type: string
+  dns_delegated: boolean
+  verified: boolean
+  created_at: string
+}
+
+export interface DNSRecord {
+  name: string
+  type: string
+  ttl: number
+  records: { content: string; disabled: boolean }[]
+}

@@ -17,6 +17,7 @@ type Server struct {
 	store    JobStore
 	tenants  TenantStore
 	sessions *SessionManager
+	pdns     *PowerDNSClient
 	mux      *http.ServeMux
 	limiter  *rateLimiter
 }
@@ -27,6 +28,7 @@ func NewServer(queue Queue, store JobStore, tenants TenantStore, sessions *Sessi
 		store:    store,
 		tenants:  tenants,
 		sessions: sessions,
+		pdns:     NewPowerDNSClient(),
 		mux:      http.NewServeMux(),
 		limiter:  newRateLimiter(100, time.Minute),
 	}
@@ -106,6 +108,15 @@ func (s *Server) routes() {
 	// MCP server (API-key auth)
 	s.mux.HandleFunc("POST /mcp", AnyAuthMiddleware(s.tenants, s.handleMCP))
 	s.mux.HandleFunc("GET /mcp/sse", AnyAuthMiddleware(s.tenants, s.handleMCPSSE))
+
+	// DNS / Domains (public nameservers info + authenticated record mgmt)
+	s.mux.HandleFunc("GET /dns/nameservers", s.handleGetNameservers)
+	s.mux.HandleFunc("GET /dns/zones", sm(s.handleListDNSZones))
+	s.mux.HandleFunc("POST /dns/zones", sm(s.handleCreateDNSZone))
+	s.mux.HandleFunc("DELETE /dns/zones/{hostname}", sm(s.handleDeleteDNSZone))
+	s.mux.HandleFunc("GET /dns/zones/{hostname}/records", sm(s.handleListDNSRecords))
+	s.mux.HandleFunc("POST /dns/zones/{hostname}/records", sm(s.handleUpsertDNSRecord))
+	s.mux.HandleFunc("DELETE /dns/zones/{hostname}/records", sm(s.handleDeleteDNSRecord))
 }
 
 // RegisterHub mounts the WebSocket endpoint on GET /ws.

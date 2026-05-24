@@ -99,6 +99,18 @@ CREATE TABLE IF NOT EXISTS integrations (
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     UNIQUE (org_id, type)
 );
+
+CREATE TABLE IF NOT EXISTS custom_domains (
+    id            TEXT PRIMARY KEY,
+    org_id        TEXT NOT NULL REFERENCES orgs(id),
+    hostname      TEXT NOT NULL,
+    zone          TEXT NOT NULL,
+    type          TEXT NOT NULL DEFAULT 'custom',
+    dns_delegated BOOLEAN NOT NULL DEFAULT false,
+    verified      BOOLEAN NOT NULL DEFAULT false,
+    created_at    TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    UNIQUE (org_id, hostname)
+);
 `
 
 // rlsSchema enables Row-Level Security on all tenant-scoped tables.
@@ -504,6 +516,65 @@ func (s *PostgresStore) GetJobLogs(jobID string) ([]JobLog, error) {
 }
 
 // --- Usage stats ----------------------------------------------------------
+
+// ---------------------------------------------------------------------------
+// Custom Domains
+// ---------------------------------------------------------------------------
+
+func (s *PostgresStore) CreateCustomDomain(d CustomDomain) error {
+	_, err := s.db.Exec(`
+		INSERT INTO custom_domains (id, org_id, hostname, zone, type, dns_delegated, verified, created_at)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
+		d.ID, d.OrgID, d.Hostname, d.Zone, d.Type, d.DNSDelegated, d.Verified, d.CreatedAt,
+	)
+	return err
+}
+
+func (s *PostgresStore) ListCustomDomains(orgID string) ([]CustomDomain, error) {
+	rows, err := s.db.Query(`
+		SELECT id, org_id, hostname, zone, type, dns_delegated, verified, created_at
+		FROM custom_domains WHERE org_id=$1 ORDER BY created_at DESC`, orgID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []CustomDomain
+	for rows.Next() {
+		var d CustomDomain
+		if err := rows.Scan(&d.ID, &d.OrgID, &d.Hostname, &d.Zone, &d.Type, &d.DNSDelegated, &d.Verified, &d.CreatedAt); err != nil {
+			return nil, err
+		}
+		out = append(out, d)
+	}
+	if out == nil {
+		out = []CustomDomain{}
+	}
+	return out, rows.Err()
+}
+
+func (s *PostgresStore) GetCustomDomain(orgID, hostname string) (*CustomDomain, error) {
+	var d CustomDomain
+	err := s.db.QueryRow(`
+		SELECT id, org_id, hostname, zone, type, dns_delegated, verified, created_at
+		FROM custom_domains WHERE org_id=$1 AND hostname=$2`, orgID, hostname,
+	).Scan(&d.ID, &d.OrgID, &d.Hostname, &d.Zone, &d.Type, &d.DNSDelegated, &d.Verified, &d.CreatedAt)
+	if err == sql.ErrNoRows {
+		return nil, nil
+	}
+	return &d, err
+}
+
+func (s *PostgresStore) UpdateCustomDomain(orgID, hostname string, delegated, verified bool) error {
+	_, err := s.db.Exec(`
+		UPDATE custom_domains SET dns_delegated=$3, verified=$4
+		WHERE org_id=$1 AND hostname=$2`, orgID, hostname, delegated, verified)
+	return err
+}
+
+func (s *PostgresStore) DeleteCustomDomain(orgID, hostname string) error {
+	_, err := s.db.Exec(`DELETE FROM custom_domains WHERE org_id=$1 AND hostname=$2`, orgID, hostname)
+	return err
+}
 
 func (s *PostgresStore) GetUsageStats(orgID string) (UsageStats, error) {
 	var st UsageStats

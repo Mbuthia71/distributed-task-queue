@@ -1,0 +1,403 @@
+package taskqueue
+
+import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"os"
+	"strings"
+	"time"
+)
+
+const (
+	NS1Host = "ns1.savannahcloud.com"
+	NS1IP   = "178.105.152.34"
+	NS2Host = "ns2.savannahcloud.com"
+	NS2IP   = "178.105.174.229"
+)
+
+// ---------------------------------------------------------------------------
+// PowerDNS HTTP API client
+// ---------------------------------------------------------------------------
+
+type PowerDNSClient struct {
+	baseURL string
+	apiKey  string
+	http    *http.Client
+}
+
+func NewPowerDNSClient() *PowerDNSClient {
+	return &PowerDNSClient{
+		baseURL: strings.TrimRight(os.Getenv("PDNS_API_URL"), "/"),
+		apiKey:  os.Getenv("PDNS_API_KEY"),
+		http:    &http.Client{Timeout: 15 * time.Second},
+	}
+}
+
+func (c *PowerDNSClient) available() bool {
+	return c.baseURL != "" && c.apiKey != ""
+}
+
+type PDNSZone struct {
+	ID     string      `json:"id"`
+	Name   string      `json:"name"`
+	Kind   string      `json:"kind"`
+	RRsets []PDNSRRSet `json:"rrsets,omitempty"`
+}
+
+type PDNSRRSet struct {
+	Name       string       `json:"name"`
+	Type       string       `json:"type"`
+	TTL        int          `json:"ttl"`
+	ChangeType string       `json:"changetype,omitempty"`
+	Records    []PDNSRecord `json:"records,omitempty"`
+}
+
+type PDNSRecord struct {
+	Content  string `json:"content"`
+	Disabled bool   `json:"disabled"`
+}
+
+func fqdn(name string) string {
+	if !strings.HasSuffix(name, ".") {
+		return name + "."
+	}
+	return name
+}
+
+func (c *PowerDNSClient) do(method, path string, body interface{}) (*http.Response, error) {
+	var buf bytes.Buffer
+	if body != nil {
+		if err := json.NewEncoder(&buf).Encode(body); err != nil {
+			return nil, err
+		}
+	}
+	req, err := http.NewRequest(method, c.baseURL+"/api/v1/servers/localhost"+path, &buf)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("X-API-Key", c.apiKey)
+	req.Header.Set("Content-Type", "application/json")
+	return c.http.Do(req)
+}
+
+func (c *PowerDNSClient) CreateZone(name string) error {
+	z := map[string]interface{}{
+		"name":        fqdn(name),
+		"kind":        "Native",
+		"nameservers": []string{fqdn(NS1Host), fqdn(NS2Host)},
+	}
+	resp, err := c.do("POST", "/zones", z)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusConflict {
+		return nil
+	}
+	if resp.StatusCode >= 300 {
+		return fmt.Errorf("pdns create zone: status %d", resp.StatusCode)
+	}
+	return c.patchZone(fqdn(name), []PDNSRRSet{
+		{
+			Name: fqdn(name), Type: "NS", TTL: 3600, ChangeType: "REPLACE",
+			Records: []PDNSRecord{{Content: fqdn(NS1Host)}, {Content: fqdn(NS2Host)}},
+		},
+	})
+}
+
+func (c *PowerDNSClient) DeleteZone(name string) error {
+	resp, err := c.do("DELETE", "/zones/"+fqdn(name), nil)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	return nil
+}
+
+func (c *PowerDNSClient) GetZone(name string) (*PDNSZone, error) {
+	resp, err := c.do("GET", "/zones/"+fqdn(name), nil)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusNotFound {
+		return nil, nil
+	}
+	if resp.StatusCode >= 300 {
+		return nil, fmt.Errorf("pdns get zone: status %d", resp.StatusCode)
+	}
+	var z PDNSZone
+	return &z, json.NewDecoder(resp.Body).Decode(&z)
+}
+
+func (c *PowerDNSClient) UpsertRecord(zone, name, rtype string, ttl int, contents []string) error {
+	records := make([]PDNSRecord, len(contents))
+	for i, v := range contents {
+		records[i] = PDNSRecord{Content: v}
+	}
+	return c.patchZone(fqdn(zone), []PDNSRRSet{{
+		Name: fqdn(name), Type: strings.ToUpper(rtype),
+		TTL: ttl, ChangeType: "REPLACE", Records: records,
+	}})
+}
+
+func (c *PowerDNSClient) DeleteRecord(zone, name, rtype string) error {
+	return c.patchZone(fqdn(zone), []PDNSRRSet{{
+		Name: fqdn(name), Type: strings.ToUpper(rtype), ChangeType: "DELETE",
+	}})
+}
+
+func (c *PowerDNSClient) patchZone(zone string, rrsets []PDNSRRSet) error {
+	resp, err := c.do("PATCH", "/zones/"+zone, map[string]interface{}{"rrsets": rrsets})
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode >= 300 {
+		return fmt.Errorf("pdns patch zone: status %d", resp.StatusCode)
+	}
+	return nil
+}
+
+// ---------------------------------------------------------------------------
+// Custom-domain persistence (our PostgreSQL, not PowerDNS)
+// ---------------------------------------------------------------------------
+
+type CustomDomain struct {
+	ID           string    `json:"id"`
+	OrgID        string    `json:"org_id"`
+	Hostname     string    `json:"hostname"`
+	Zone         string    `json:"zone"`
+	Type         string    `json:"type"`
+	DNSDelegated bool      `json:"dns_delegated"`
+	Verified     bool      `json:"verified"`
+	CreatedAt    time.Time `json:"created_at"`
+}
+
+// ---------------------------------------------------------------------------
+// DNS HTTP handlers
+// ---------------------------------------------------------------------------
+
+// GET /dns/nameservers  — public, no auth required
+func (s *Server) handleGetNameservers(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, map[string]interface{}{
+		"nameservers": []map[string]string{
+			{"host": NS1Host, "ip": NS1IP, "label": "Primary"},
+			{"host": NS2Host, "ip": NS2IP, "label": "Secondary"},
+		},
+		"app_ip": NS1IP,
+	})
+}
+
+func dnsOrgID(r *http.Request, w http.ResponseWriter) (string, bool) {
+	id, ok := OrgIDFromCtx(r.Context())
+	if !ok {
+		writeErr(w, http.StatusUnauthorized, "unauthorized")
+	}
+	return id, ok
+}
+
+// GET /dns/zones  — list domains for current org
+func (s *Server) handleListDNSZones(w http.ResponseWriter, r *http.Request) {
+	orgID, ok := dnsOrgID(r, w)
+	if !ok {
+		return
+	}
+	pg, ok2 := s.tenants.(*PostgresStore)
+	if !ok2 {
+		writeErr(w, http.StatusInternalServerError, "store unavailable")
+		return
+	}
+	domains, err := pg.ListCustomDomains(orgID)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, domains)
+}
+
+// POST /dns/zones  — add a domain / create zone in PowerDNS
+func (s *Server) handleCreateDNSZone(w http.ResponseWriter, r *http.Request) {
+	orgID, ok := dnsOrgID(r, w)
+	if !ok {
+		return
+	}
+	var body struct {
+		Hostname     string `json:"hostname"`
+		DNSDelegated bool   `json:"dns_delegated"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil || body.Hostname == "" {
+		writeErr(w, http.StatusBadRequest, "hostname required")
+		return
+	}
+	body.Hostname = strings.ToLower(strings.TrimSpace(body.Hostname))
+	zone := rootZone(body.Hostname)
+
+	pg, _ := s.tenants.(*PostgresStore)
+	d := CustomDomain{
+		ID: GenerateID(), OrgID: orgID,
+		Hostname: body.Hostname, Zone: zone,
+		Type:         "custom",
+		DNSDelegated: body.DNSDelegated,
+		CreatedAt:    time.Now(),
+	}
+	if err := pg.CreateCustomDomain(d); err != nil {
+		if strings.Contains(err.Error(), "unique") {
+			writeErr(w, http.StatusConflict, "domain already exists")
+			return
+		}
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	if body.DNSDelegated && s.pdns.available() {
+		if err := s.pdns.CreateZone(zone); err != nil {
+			_ = pg.DeleteCustomDomain(orgID, body.Hostname)
+			writeErr(w, http.StatusInternalServerError, "failed to create DNS zone: "+err.Error())
+			return
+		}
+	}
+	writeJSON(w, http.StatusCreated, d)
+}
+
+// DELETE /dns/zones/{hostname}  — remove domain and zone
+func (s *Server) handleDeleteDNSZone(w http.ResponseWriter, r *http.Request) {
+	orgID, ok := dnsOrgID(r, w)
+	if !ok {
+		return
+	}
+	hostname := r.PathValue("hostname")
+	pg, _ := s.tenants.(*PostgresStore)
+
+	d, err := pg.GetCustomDomain(orgID, hostname)
+	if err != nil || d == nil {
+		writeErr(w, http.StatusNotFound, "domain not found")
+		return
+	}
+	if d.DNSDelegated && s.pdns.available() {
+		_ = s.pdns.DeleteZone(d.Zone)
+	}
+	if err := pg.DeleteCustomDomain(orgID, hostname); err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"status": "deleted"})
+}
+
+// GET /dns/zones/{hostname}/records  — list PowerDNS rrsets for zone
+func (s *Server) handleListDNSRecords(w http.ResponseWriter, r *http.Request) {
+	orgID, ok := dnsOrgID(r, w)
+	if !ok {
+		return
+	}
+	hostname := r.PathValue("hostname")
+	pg, _ := s.tenants.(*PostgresStore)
+
+	d, err := pg.GetCustomDomain(orgID, hostname)
+	if err != nil || d == nil {
+		writeErr(w, http.StatusNotFound, "domain not found")
+		return
+	}
+	if !s.pdns.available() {
+		writeJSON(w, http.StatusOK, []PDNSRRSet{})
+		return
+	}
+	zone, err := s.pdns.GetZone(d.Zone)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	if zone == nil {
+		writeJSON(w, http.StatusOK, []PDNSRRSet{})
+		return
+	}
+	writeJSON(w, http.StatusOK, zone.RRsets)
+}
+
+// POST /dns/zones/{hostname}/records  — add or replace an rrset
+func (s *Server) handleUpsertDNSRecord(w http.ResponseWriter, r *http.Request) {
+	orgID, ok := dnsOrgID(r, w)
+	if !ok {
+		return
+	}
+	hostname := r.PathValue("hostname")
+	var body struct {
+		Name     string   `json:"name"`
+		Type     string   `json:"type"`
+		TTL      int      `json:"ttl"`
+		Contents []string `json:"contents"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		writeErr(w, http.StatusBadRequest, "invalid JSON")
+		return
+	}
+	if body.Name == "" || body.Type == "" || len(body.Contents) == 0 {
+		writeErr(w, http.StatusBadRequest, "name, type and contents are required")
+		return
+	}
+	if body.TTL == 0 {
+		body.TTL = 300
+	}
+	pg, _ := s.tenants.(*PostgresStore)
+	d, err := pg.GetCustomDomain(orgID, hostname)
+	if err != nil || d == nil {
+		writeErr(w, http.StatusNotFound, "domain not found")
+		return
+	}
+	if !d.DNSDelegated {
+		writeErr(w, http.StatusBadRequest, "DNS not delegated — change nameservers first")
+		return
+	}
+	if !s.pdns.available() {
+		writeErr(w, http.StatusServiceUnavailable, "DNS service unavailable")
+		return
+	}
+	if err := s.pdns.UpsertRecord(d.Zone, body.Name, body.Type, body.TTL, body.Contents); err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusCreated, map[string]string{"status": "ok"})
+}
+
+// DELETE /dns/zones/{hostname}/records  — delete an rrset by name+type
+func (s *Server) handleDeleteDNSRecord(w http.ResponseWriter, r *http.Request) {
+	orgID, ok := dnsOrgID(r, w)
+	if !ok {
+		return
+	}
+	hostname := r.PathValue("hostname")
+	var body struct {
+		Name string `json:"name"`
+		Type string `json:"type"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		writeErr(w, http.StatusBadRequest, "invalid JSON")
+		return
+	}
+	pg, _ := s.tenants.(*PostgresStore)
+	d, err := pg.GetCustomDomain(orgID, hostname)
+	if err != nil || d == nil {
+		writeErr(w, http.StatusNotFound, "domain not found")
+		return
+	}
+	if !s.pdns.available() {
+		writeErr(w, http.StatusServiceUnavailable, "DNS service unavailable")
+		return
+	}
+	if err := s.pdns.DeleteRecord(d.Zone, body.Name, body.Type); err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"status": "deleted"})
+}
+
+// rootZone extracts the registrable zone from a hostname.
+// "sub.example.com" → "example.com"
+func rootZone(hostname string) string {
+	parts := strings.Split(hostname, ".")
+	if len(parts) <= 2 {
+		return hostname
+	}
+	return strings.Join(parts[len(parts)-2:], ".")
+}

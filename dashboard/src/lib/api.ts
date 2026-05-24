@@ -1,4 +1,4 @@
-import type { Job, APIKey, Member, UsageData, User, Org, Deployment, Integration } from '../types'
+import type { Job, APIKey, Member, UsageData, User, Org, Deployment, Integration, CustomDomain, DNSRecord, Nameserver } from '../types'
 
 type AuthResponse = { token: string; user: User; org: Org }
 
@@ -94,4 +94,19 @@ export const api = {
   upsertIntegration: (body: { type: string; name?: string; config: Record<string, string> }) =>
     req<Integration>('POST', '/integrations', body),
   deleteIntegration: (id: string) => req<void>('DELETE', `/integrations/${id}`),
+
+  // DNS
+  getNameservers: () =>
+    req<{ nameservers: Nameserver[]; app_ip: string }>('GET', '/dns/nameservers'),
+  listDomains: () => req<CustomDomain[]>('GET', '/dns/zones'),
+  addDomain: (hostname: string, dns_delegated: boolean) =>
+    req<CustomDomain>('POST', '/dns/zones', { hostname, dns_delegated }),
+  deleteDomain: (hostname: string) =>
+    req<void>('DELETE', `/dns/zones/${encodeURIComponent(hostname)}`),
+  listDNSRecords: (hostname: string) =>
+    req<DNSRecord[]>('GET', `/dns/zones/${encodeURIComponent(hostname)}/records`),
+  upsertDNSRecord: (hostname: string, record: { name: string; type: string; ttl: number; contents: string[] }) =>
+    req<void>('POST', `/dns/zones/${encodeURIComponent(hostname)}/records`, record),
+  deleteDNSRecord: (hostname: string, name: string, type: string) =>
+    req<void>('DELETE', `/dns/zones/${encodeURIComponent(hostname)}/records`, { name, type }),
 }
