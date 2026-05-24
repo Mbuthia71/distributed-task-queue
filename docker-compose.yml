@@ -44,6 +44,9 @@ services:
       - "80:80"
     volumes:
       - deployments_data:/var/deployments:ro
+    depends_on:
+      app:
+        condition: service_started
     restart: unless-stopped
 
   redis:
