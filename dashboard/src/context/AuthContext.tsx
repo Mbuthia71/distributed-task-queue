@@ -45,13 +45,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setOrg(o)
   }
 
-  function logout() {
+  async function logout() {
     localStorage.removeItem('sc_token')
     localStorage.removeItem('sc_user')
     localStorage.removeItem('sc_org')
     setToken(null)
     setUser(null)
     setOrg(null)
+    try { await fetch(`${import.meta.env.VITE_API_BASE || 'http://localhost:8080'}/auth/logout`, { method: 'POST', credentials: 'include' }) } catch {}
+    window.location.href = '/login'
   }
 
   return (

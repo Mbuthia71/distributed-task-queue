@@ -60,8 +60,11 @@ func main() {
 	// --- Persistent queue (Redis + Postgres + WebSocket events) -------------
 	pq := taskqueue.NewPersistentQueue(rq, pg).WithEmitter(hub)
 
+	// --- Session manager (Redis-backed sliding-window) ---------------------
+	sessions := taskqueue.NewSessionManager(redisClient)
+
 	// --- HTTP server --------------------------------------------------------
-	srv := taskqueue.NewServer(pq, pg, pg)
+	srv := taskqueue.NewServer(pq, pg, pg, sessions)
 	srv.RegisterHub(hub)
 	if secret := os.Getenv("GITHUB_WEBHOOK_SECRET"); secret != "" {
 		srv.RegisterGitHubWebhook()

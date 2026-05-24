@@ -1,4 +1,4 @@
-import { NavLink, useNavigate } from 'react-router-dom'
+import { NavLink } from 'react-router-dom'
 import {
   LayoutDashboard, Rocket, GitBranch, Globe, Mail,
   Users, CreditCard, Key, Settings, LogOut
@@ -20,11 +20,9 @@ const navItems = [
 
 export default function Sidebar() {
   const { user, org, logout } = useAuth()
-  const navigate = useNavigate()
 
   function handleLogout() {
     logout()
-    navigate('/login')
   }
 
   return (

@@ -13,27 +13,34 @@ import (
 
 // Server exposes the task queue over HTTP.
 type Server struct {
-	queue   Queue
-	store   JobStore
-	tenants TenantStore
-	mux     *http.ServeMux
-	limiter *rateLimiter
+	queue    Queue
+	store    JobStore
+	tenants  TenantStore
+	sessions *SessionManager
+	mux      *http.ServeMux
+	limiter  *rateLimiter
 }
 
-func NewServer(queue Queue, store JobStore, tenants TenantStore) *Server {
+func NewServer(queue Queue, store JobStore, tenants TenantStore, sessions *SessionManager) *Server {
 	s := &Server{
-		queue:   queue,
-		store:   store,
-		tenants: tenants,
-		mux:     http.NewServeMux(),
-		limiter: newRateLimiter(100, time.Minute),
+		queue:    queue,
+		store:    store,
+		tenants:  tenants,
+		sessions: sessions,
+		mux:      http.NewServeMux(),
+		limiter:  newRateLimiter(100, time.Minute),
 	}
 	s.routes()
 	return s
 }
 
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	w.Header().Set("Access-Control-Allow-Origin", "*")
+	origin := r.Header.Get("Origin")
+	if origin == "" {
+		origin = "*"
+	}
+	w.Header().Set("Access-Control-Allow-Origin", origin)
+	w.Header().Set("Access-Control-Allow-Credentials", "true")
 	w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS")
 	w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization, X-API-Key")
 	if r.Method == http.MethodOptions {
@@ -47,19 +54,23 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("GET /health", s.handleHealth)
 	s.mux.Handle("GET /metrics", promhttp.Handler())
 
+	// shorthand — all dashboard routes use the session-aware middleware
+	sm := SessionMiddleware(s.sessions)
+
 	// Auth (public)
 	s.mux.HandleFunc("POST /auth/register", s.handleRegister)
 	s.mux.HandleFunc("POST /auth/login", s.handleLogin)
+	s.mux.HandleFunc("POST /auth/logout", s.handleLogout)
 
-	// Auth (protected by JWT)
-	s.mux.HandleFunc("GET /auth/me", JWTMiddleware(s.handleMe))
+	// Auth (session or JWT)
+	s.mux.HandleFunc("GET /auth/me", sm(s.handleMe))
 
-	// API keys (protected by JWT)
-	s.mux.HandleFunc("GET /api-keys", JWTMiddleware(s.handleListAPIKeys))
-	s.mux.HandleFunc("POST /api-keys", JWTMiddleware(s.handleCreateAPIKey))
-	s.mux.HandleFunc("DELETE /api-keys/{id}", JWTMiddleware(s.handleDeleteAPIKey))
+	// API keys
+	s.mux.HandleFunc("GET /api-keys", sm(s.handleListAPIKeys))
+	s.mux.HandleFunc("POST /api-keys", sm(s.handleCreateAPIKey))
+	s.mux.HandleFunc("DELETE /api-keys/{id}", sm(s.handleDeleteAPIKey))
 
-	// Jobs (protected by JWT or API key)
+	// Jobs (session, JWT, or API key)
 	s.mux.HandleFunc("POST /jobs", s.limiter.Middleware(AnyAuthMiddleware(s.tenants, s.handlePushJob)))
 	s.mux.HandleFunc("GET /jobs/{id}", AnyAuthMiddleware(s.tenants, s.handleGetJob))
 	s.mux.HandleFunc("GET /jobs/{id}/logs", AnyAuthMiddleware(s.tenants, s.handleGetJobLogs))
@@ -69,28 +80,32 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("GET /usage", AnyAuthMiddleware(s.tenants, s.handleUsage))
 
 	// Team
-	s.mux.HandleFunc("GET /org/members", JWTMiddleware(s.handleListMembers))
-	s.mux.HandleFunc("DELETE /org/members/{id}", JWTMiddleware(s.handleRemoveMember))
-	s.mux.HandleFunc("POST /org/invite", JWTMiddleware(s.handleInvite))
+	s.mux.HandleFunc("GET /org/members", sm(s.handleListMembers))
+	s.mux.HandleFunc("DELETE /org/members/{id}", sm(s.handleRemoveMember))
+	s.mux.HandleFunc("POST /org/invite", sm(s.handleInvite))
 
 	// Invite accept (public)
 	s.mux.HandleFunc("GET /invite", s.handleGetInvite)
 	s.mux.HandleFunc("POST /invite/accept", s.handleAcceptInvite)
 
-	// Deployments (JWT)
-	s.mux.HandleFunc("GET /deployments", JWTMiddleware(s.handleListDeployments))
-	s.mux.HandleFunc("POST /deployments", JWTMiddleware(s.handleCreateDeployment))
-	s.mux.HandleFunc("GET /deployments/{id}", JWTMiddleware(s.handleGetDeployment))
-	s.mux.HandleFunc("DELETE /deployments/{id}", JWTMiddleware(s.handleDeleteDeployment))
+	// Deployments
+	s.mux.HandleFunc("GET /deployments", sm(s.handleListDeployments))
+	s.mux.HandleFunc("POST /deployments", sm(s.handleCreateDeployment))
+	s.mux.HandleFunc("GET /deployments/{id}", sm(s.handleGetDeployment))
+	s.mux.HandleFunc("DELETE /deployments/{id}", sm(s.handleDeleteDeployment))
 
-	// Deployment env vars (JWT)
-	s.mux.HandleFunc("GET /deployments/{id}/env-vars", JWTMiddleware(s.handleGetDeploymentEnvVars))
-	s.mux.HandleFunc("PUT /deployments/{id}/env-vars", JWTMiddleware(s.handleSetDeploymentEnvVars))
+	// Deployment env vars
+	s.mux.HandleFunc("GET /deployments/{id}/env-vars", sm(s.handleGetDeploymentEnvVars))
+	s.mux.HandleFunc("PUT /deployments/{id}/env-vars", sm(s.handleSetDeploymentEnvVars))
 
-	// Integrations (JWT)
-	s.mux.HandleFunc("GET /integrations", JWTMiddleware(s.handleListIntegrations))
-	s.mux.HandleFunc("POST /integrations", JWTMiddleware(s.handleUpsertIntegration))
-	s.mux.HandleFunc("DELETE /integrations/{id}", JWTMiddleware(s.handleDeleteIntegration))
+	// Integrations
+	s.mux.HandleFunc("GET /integrations", sm(s.handleListIntegrations))
+	s.mux.HandleFunc("POST /integrations", sm(s.handleUpsertIntegration))
+	s.mux.HandleFunc("DELETE /integrations/{id}", sm(s.handleDeleteIntegration))
+
+	// MCP server (API-key auth)
+	s.mux.HandleFunc("POST /mcp", AnyAuthMiddleware(s.tenants, s.handleMCP))
+	s.mux.HandleFunc("GET /mcp/sse", AnyAuthMiddleware(s.tenants, s.handleMCPSSE))
 }
 
 // RegisterHub mounts the WebSocket endpoint on GET /ws.
@@ -152,6 +167,9 @@ func (s *Server) handleRegister(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, "token error")
 		return
 	}
+	if sid, err := s.sessions.Create(r.Context(), user); err == nil {
+		s.sessions.SetCookie(w, sid)
+	}
 	writeJSON(w, http.StatusCreated, map[string]any{"token": token, "user": user, "org": org})
 }
 
@@ -180,7 +198,20 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, "token error")
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"token": token, "user": user})
+	if sid, err := s.sessions.Create(r.Context(), user); err == nil {
+		s.sessions.SetCookie(w, sid)
+	}
+	org, _ := s.tenants.GetOrgByID(user.OrgID)
+	writeJSON(w, http.StatusOK, map[string]any{"token": token, "user": user, "org": org})
+}
+
+// POST /auth/logout — invalidates the Redis session and clears the cookie.
+func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) {
+	if sid := sidFromRequest(r); sid != "" {
+		_ = s.sessions.Delete(r.Context(), sid)
+	}
+	s.sessions.ClearCookie(w)
+	w.WriteHeader(http.StatusNoContent)
 }
 
 // GET /auth/me

@@ -28,6 +28,66 @@ const (
 	ProjectUnknown ProjectType = "unknown"
 )
 
+// FrameworkType is a more granular classification used by the static deploy pipeline.
+type FrameworkType string
+
+const (
+	FrameworkVite    FrameworkType = "vite"    // Vite / React+Vite / Vue / Svelte+Vite
+	FrameworkNext    FrameworkType = "next"    // Next.js (static-export mode)
+	FrameworkNextSSR FrameworkType = "next-ssr" // Next.js (server-side — container needed)
+	FrameworkCRA     FrameworkType = "cra"     // Create React App (react-scripts)
+	FrameworkPython  FrameworkType = "python"  // Flask / FastAPI / Django
+	FrameworkGo      FrameworkType = "go"      // Go HTTP service
+	FrameworkUnknown FrameworkType = "unknown"
+)
+
+// detectFramework inspects the cloned directory and returns the most specific
+// framework type, used to choose build command and output directory.
+func detectFramework(dir string) FrameworkType {
+	pkgJSON := filepath.Join(dir, "package.json")
+	if raw, err := os.ReadFile(pkgJSON); err == nil {
+		s := string(raw)
+		switch {
+		case strings.Contains(s, `"next"`):
+			if isNextStaticExport(dir) {
+				return FrameworkNext
+			}
+			return FrameworkNextSSR
+		case strings.Contains(s, `"react-scripts"`):
+			return FrameworkCRA
+		default:
+			return FrameworkVite // also covers Vue, Svelte, Solid via Vite
+		}
+	}
+	if fileExists(filepath.Join(dir, "go.mod")) {
+		return FrameworkGo
+	}
+	if fileExists(filepath.Join(dir, "requirements.txt")) ||
+		fileExists(filepath.Join(dir, "pyproject.toml")) {
+		return FrameworkPython
+	}
+	return FrameworkUnknown
+}
+
+// isNextStaticExport returns true when next.config.* contains output:'export'
+// which means `next build` will produce a fully static `out/` directory.
+func isNextStaticExport(dir string) bool {
+	for _, name := range []string{
+		"next.config.js", "next.config.ts",
+		"next.config.mjs", "next.config.cjs",
+	} {
+		raw, err := os.ReadFile(filepath.Join(dir, name))
+		if err != nil {
+			continue
+		}
+		s := string(raw)
+		if strings.Contains(s, `output`) && strings.Contains(s, `export`) {
+			return true
+		}
+	}
+	return false
+}
+
 // DeployResult is written back to Postgres after a successful deployment.
 type DeployResult struct {
 	Status string `json:"status"`
@@ -318,19 +378,20 @@ func NewViteDeployHandler(pg *PostgresStore) HandlerFunc {
 		shaOut, _ := runCapture(dir, "git", "rev-parse", "HEAD")
 		commitSHA := strings.TrimSpace(shaOut)
 
-		// 2. Verify it's a Vite project
-		isVite := fileExists(filepath.Join(dir, "vite.config.ts")) ||
-			fileExists(filepath.Join(dir, "vite.config.js")) ||
-			fileExists(filepath.Join(dir, "vite.config.mts")) ||
-			fileExists(filepath.Join(dir, "vite.config.mjs"))
-		if !isVite {
-			if raw, err := os.ReadFile(filepath.Join(dir, "package.json")); err == nil {
-				isVite = strings.Contains(string(raw), `"vite"`)
-			}
+		// 2. Detect framework
+		fw := detectFramework(dir)
+		logf(fmt.Sprintf("Detected framework: %s", fw))
+
+		// Python and Go use container-based deployment (different pipeline)
+		if fw == FrameworkPython || fw == FrameworkGo {
+			return deployContainer(dp, dir, fw, pg, logf, fail)
 		}
-		if !isVite {
-			logf("ERROR: no vite.config.* found — not a Vite project")
-			return fail(fmt.Errorf("not a Vite project"))
+
+		// Next.js SSR also needs a container — not yet supported as static
+		if fw == FrameworkNextSSR {
+			logf("ERROR: Next.js SSR (server mode) requires container deployment.")
+			logf("Add `output: 'export'` to your next.config.js to deploy as a static site.")
+			return fail(fmt.Errorf("next.js SSR not yet supported — use output:'export' for static sites"))
 		}
 
 		// 3. Collect env vars (base OS env + per-deployment vars + Supabase integration)
@@ -431,7 +492,22 @@ func NewViteDeployHandler(pg *PostgresStore) HandlerFunc {
 			return nil
 		}
 
-		// Local npm build (default)
+		// Choose build command and output directory based on framework
+		var buildCmd []string
+		var outputDir string
+		switch fw {
+		case FrameworkNext:
+			buildCmd = []string{"npx", "next", "build"}
+			outputDir = filepath.Join(dir, "out")
+		case FrameworkCRA:
+			buildCmd = []string{"npm", "run", "build"}
+			outputDir = filepath.Join(dir, "build")
+		default: // Vite and anything else
+			buildCmd = []string{"npm", "run", "build"}
+			outputDir = filepath.Join(dir, "dist")
+		}
+
+		// Local npm install
 		logf("Running npm install ...")
 		ciOut, err := runCaptureEnv(dir, env, "npm", "install", "--legacy-peer-deps")
 		logf(ciOut)
@@ -439,20 +515,20 @@ func NewViteDeployHandler(pg *PostgresStore) HandlerFunc {
 			return fail(fmt.Errorf("npm install: %w", err))
 		}
 
-		// 5. npm run build
-		logf("Running npm run build ...")
-		buildOut, err := runCaptureEnv(dir, env, "npm", "run", "build")
+		// Build
+		logf(fmt.Sprintf("Running %s ...", strings.Join(buildCmd, " ")))
+		buildOut, err := runCaptureEnv(dir, env, buildCmd[0], buildCmd[1:]...)
 		logf(buildOut)
 		if err != nil {
-			// OOM-killer may send SIGKILL after a successful build; if dist/index.html
-			// already exists the build succeeded — proceed instead of failing.
-			if !fileExists(filepath.Join(dir, "dist", "index.html")) {
-				return fail(fmt.Errorf("npm run build: %w", err))
+			// OOM-killer may send SIGKILL after a successful build; if index.html
+			// already exists in the output dir proceed instead of failing.
+			if !fileExists(filepath.Join(outputDir, "index.html")) {
+				return fail(fmt.Errorf("%s: %w", strings.Join(buildCmd, " "), err))
 			}
-			logf("WARNING: build process was killed but dist/index.html exists — continuing")
+			logf("WARNING: build process was killed but index.html exists — continuing")
 		}
 
-		// 6. Copy dist/ → /var/deployments/{slug}.savannahcloud.com/
+		// 6. Copy output/ → /var/deployments/{slug}.savannahcloud.com/
 		slug := dp.Slug
 		if slug == "" {
 			parts := strings.Split(dp.Repo, "/")
@@ -465,7 +541,7 @@ func NewViteDeployHandler(pg *PostgresStore) HandlerFunc {
 		if err := os.MkdirAll(destDir, 0o755); err != nil {
 			return fail(fmt.Errorf("mkdir %s: %w", destDir, err))
 		}
-		srcDist := filepath.Join(dir, "dist") + "/."
+		srcDist := outputDir + "/."
 		cpOut, err := runCapture("", "cp", "-r", srcDist, destDir)
 		if err != nil {
 			logf(cpOut)
@@ -533,6 +609,69 @@ func injectSavannahBadge(indexPath string) {
 		modified = append(raw, []byte(badge)...)
 	}
 	_ = os.WriteFile(indexPath, modified, 0o644)
+}
+
+// deployContainer handles Python and Go services by building a Docker image,
+// finding a free port, and running the container with a stable name so it can
+// be restarted on redeploy without manual cleanup.
+func deployContainer(
+	dp DeployPayload,
+	dir string,
+	fw FrameworkType,
+	pg *PostgresStore,
+	logf func(string),
+	fail func(error) error,
+) error {
+	pt := ProjectGo
+	if fw == FrameworkPython {
+		pt = ProjectPython
+	}
+	if err := ensureDockerfile(dir, pt); err != nil {
+		return fail(fmt.Errorf("dockerfile: %w", err))
+	}
+
+	slug := dp.Slug
+	if slug == "" {
+		parts := strings.Split(dp.Repo, "/")
+		slug = strings.ToLower(parts[len(parts)-1])
+	}
+	containerName := "sc-svc-" + slug
+	repoSlug := strings.ToLower(strings.ReplaceAll(dp.Repo, "/", "-"))
+	imageName := fmt.Sprintf("sc-%s", repoSlug)
+
+	logf(fmt.Sprintf("Building Docker image %s ...", imageName))
+	buildOut, err := runCapture(dir, "docker", "build", "-t", imageName, ".")
+	logf(buildOut)
+	if err != nil {
+		return fail(fmt.Errorf("docker build: %w", err))
+	}
+
+	// Stop + remove existing container if any (redeploy path)
+	_, _ = runCapture("", "docker", "rm", "-f", containerName)
+
+	port, err := findFreePort(9100, 9999)
+	if err != nil {
+		return fail(fmt.Errorf("find port: %w", err))
+	}
+
+	logf(fmt.Sprintf("Starting container %s on port %d ...", containerName, port))
+	runOut, err := runCapture("", "docker", "run", "-d",
+		"-p", fmt.Sprintf("%d:8080", port),
+		"--name", containerName,
+		"--restart", "unless-stopped",
+		imageName,
+	)
+	logf(runOut)
+	if err != nil {
+		return fail(fmt.Errorf("docker run: %w", err))
+	}
+
+	deployURL := fmt.Sprintf("http://%s.savannahcloud.com", slug)
+	if pg != nil && dp.DeploymentID != "" {
+		_ = pg.UpdateDeploymentStatus(dp.DeploymentID, "live", deployURL, "")
+	}
+	logf(fmt.Sprintf("Container live at %s (→ VPS port %d)", deployURL, port))
+	return nil
 }
 
 // runCapture runs a command and returns combined stdout+stderr as a string.

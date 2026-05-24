@@ -20,6 +20,7 @@ async function req<T>(method: string, path: string, body?: unknown): Promise<T> 
   const res = await fetch(`${BASE}${path}`, {
     method,
     headers: headers(),
+    credentials: 'include', // send HttpOnly session cookie on every request
     body: body !== undefined ? JSON.stringify(body) : undefined,
   })
   const data = await res.json().catch(() => null)
@@ -38,6 +39,11 @@ export const api = {
     req<AuthResponse>('POST', '/auth/register', { org_name: orgName, email, password }),
   login: (email: string, password: string) =>
     req<AuthResponse>('POST', '/auth/login', { email, password }),
+  logout: async () => {
+    try { await fetch(`${BASE}/auth/logout`, { method: 'POST', credentials: 'include' }) } catch {}
+    localStorage.removeItem('sc_token')
+    window.location.href = '/login'
+  },
   me: () =>
     req<{ user: User; org: Org }>('GET', '/auth/me'),
 
