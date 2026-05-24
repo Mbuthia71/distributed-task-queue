@@ -19,30 +19,32 @@ type GitHubBuildResult struct {
 	DistDir string
 }
 
-// GitHubActionsBuilder offloads Vite builds to GitHub Actions and downloads
-// the resulting artifact instead of building locally.
+// GitHubActionsBuilder offloads Node.js builds to GitHub Actions and downloads
+// the resulting artifact instead of building locally (keeps VPS RAM negligible).
 type GitHubActionsBuilder struct {
-	token  string
-	owner  string
-	repo   string
-	branch string // source branch to build from
-	envVars map[string]string
-	logf   func(string)
+	token     string
+	owner     string
+	repo      string
+	branch    string // source branch to build from
+	framework FrameworkType
+	envVars   map[string]string
+	logf      func(string)
 }
 
 // NewGitHubActionsBuilder constructs a builder from a "owner/repo" string.
-func NewGitHubActionsBuilder(token, ownerRepo, branch string, envVars map[string]string, logf func(string)) (*GitHubActionsBuilder, error) {
+func NewGitHubActionsBuilder(token, ownerRepo, branch string, fw FrameworkType, envVars map[string]string, logf func(string)) (*GitHubActionsBuilder, error) {
 	parts := strings.SplitN(ownerRepo, "/", 2)
 	if len(parts) != 2 {
 		return nil, fmt.Errorf("invalid repo format: %s", ownerRepo)
 	}
 	return &GitHubActionsBuilder{
-		token:   token,
-		owner:   parts[0],
-		repo:    parts[1],
-		branch:  branch,
-		envVars: envVars,
-		logf:    logf,
+		token:     token,
+		owner:     parts[0],
+		repo:      parts[1],
+		branch:    branch,
+		framework: fw,
+		envVars:   envVars,
+		logf:      logf,
 	}, nil
 }
 
@@ -106,6 +108,30 @@ func (b *GitHubActionsBuilder) Build() (string, error) {
 	return destDir, nil
 }
 
+// buildCommand returns the shell command used to build this framework.
+func (b *GitHubActionsBuilder) buildCommand() string {
+	switch b.framework {
+	case FrameworkNext:
+		return "npx next build"
+	default:
+		return "npm run build"
+	}
+}
+
+// artifactPath returns the directory that should be uploaded as the build artifact.
+func (b *GitHubActionsBuilder) artifactPath() string {
+	switch b.framework {
+	case FrameworkNext:
+		return "out/"
+	case FrameworkCRA:
+		return "build/"
+	case FrameworkTanStackStart:
+		return ".output/public/"
+	default: // Vite, TanStack Router, etc.
+		return "dist/"
+	}
+}
+
 func (b *GitHubActionsBuilder) buildWorkflow() string {
 	var envBlock strings.Builder
 	for k, v := range b.envVars {
@@ -125,18 +151,18 @@ jobs:
       - name: Install dependencies
         run: npm install --legacy-peer-deps
         env:
-          NODE_OPTIONS: "--max-old-space-size=4096"
+          NODE_OPTIONS: "--max-old-space-size=6144"
       - name: Build
-        run: npm run build
+        run: %s
         env:
-          NODE_OPTIONS: "--max-old-space-size=4096"
+          NODE_OPTIONS: "--max-old-space-size=6144"
 %s      - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
           name: dist
-          path: dist/
+          path: %s
           retention-days: 1
-`, envBlock.String())
+`, b.buildCommand(), envBlock.String(), b.artifactPath())
 }
 
 func (b *GitHubActionsBuilder) getBranchSHA(branch string) (string, error) {

@@ -32,13 +32,14 @@ const (
 type FrameworkType string
 
 const (
-	FrameworkVite    FrameworkType = "vite"    // Vite / React+Vite / Vue / Svelte+Vite
-	FrameworkNext    FrameworkType = "next"    // Next.js (static-export mode)
-	FrameworkNextSSR FrameworkType = "next-ssr" // Next.js (server-side — container needed)
-	FrameworkCRA     FrameworkType = "cra"     // Create React App (react-scripts)
-	FrameworkPython  FrameworkType = "python"  // Flask / FastAPI / Django
-	FrameworkGo      FrameworkType = "go"      // Go HTTP service
-	FrameworkUnknown FrameworkType = "unknown"
+	FrameworkVite         FrameworkType = "vite"         // Vite / React+Vite / Vue / Svelte+Vite
+	FrameworkNext         FrameworkType = "next"         // Next.js (static-export mode)
+	FrameworkNextSSR      FrameworkType = "next-ssr"     // Next.js (server-side — container needed)
+	FrameworkCRA          FrameworkType = "cra"          // Create React App (react-scripts)
+	FrameworkTanStackStart FrameworkType = "tanstack-start" // TanStack Start (vinxi) → .output/public/
+	FrameworkPython       FrameworkType = "python"       // Flask / FastAPI / Django
+	FrameworkGo           FrameworkType = "go"           // Go HTTP service
+	FrameworkUnknown      FrameworkType = "unknown"
 )
 
 // detectFramework inspects the cloned directory and returns the most specific
@@ -48,6 +49,9 @@ func detectFramework(dir string) FrameworkType {
 	if raw, err := os.ReadFile(pkgJSON); err == nil {
 		s := string(raw)
 		switch {
+		// TanStack Start uses vinxi as its build tool — check before generic vite
+		case strings.Contains(s, `"vinxi"`) || strings.Contains(s, `"@tanstack/start"`):
+			return FrameworkTanStackStart
 		case strings.Contains(s, `"next"`):
 			if isNextStaticExport(dir) {
 				return FrameworkNext
@@ -56,7 +60,7 @@ func detectFramework(dir string) FrameworkType {
 		case strings.Contains(s, `"react-scripts"`):
 			return FrameworkCRA
 		default:
-			return FrameworkVite // also covers Vue, Svelte, Solid via Vite
+			return FrameworkVite // covers Vite, TanStack Router (pure), Vue, Svelte, Solid
 		}
 	}
 	if fileExists(filepath.Join(dir, "go.mod")) {
@@ -423,9 +427,11 @@ func NewViteDeployHandler(pg *PostgresStore) HandlerFunc {
 			}
 		}
 
-		// 4 & 5. Build — GitHub Actions mode OR local npm
+		// 4 & 5. Build — GitHub Actions is the DEFAULT when GITHUB_TOKEN is set.
+		// Set BUILD_MODE=local to force an on-VPS npm build (not recommended for heavy frameworks).
 		buildMode := os.Getenv("BUILD_MODE")
-		if buildMode == "github" && token != "" {
+		useGitHub := token != "" && buildMode != "local"
+		if useGitHub {
 			// Collect plain env vars for injection into the workflow YAML
 			plainVars := map[string]string{}
 			if pg != nil && dp.DeploymentID != "" {
@@ -446,7 +452,7 @@ func NewViteDeployHandler(pg *PostgresStore) HandlerFunc {
 					}
 				}
 			}
-			builder, err := NewGitHubActionsBuilder(token, dp.Repo, branch, plainVars, logf)
+			builder, err := NewGitHubActionsBuilder(token, dp.Repo, branch, fw, plainVars, logf)
 			if err != nil {
 				return fail(fmt.Errorf("github builder: %w", err))
 			}
@@ -502,7 +508,10 @@ func NewViteDeployHandler(pg *PostgresStore) HandlerFunc {
 		case FrameworkCRA:
 			buildCmd = []string{"npm", "run", "build"}
 			outputDir = filepath.Join(dir, "build")
-		default: // Vite and anything else
+		case FrameworkTanStackStart:
+			buildCmd = []string{"npm", "run", "build"}
+			outputDir = filepath.Join(dir, ".output", "public")
+		default: // Vite, TanStack Router, and anything else
 			buildCmd = []string{"npm", "run", "build"}
 			outputDir = filepath.Join(dir, "dist")
 		}
