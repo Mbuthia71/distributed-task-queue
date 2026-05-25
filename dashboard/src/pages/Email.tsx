@@ -1,89 +1,323 @@
-import { useState, FormEvent } from 'react'
-import { Mail, Send, CheckCircle } from 'lucide-react'
+import { useState, useEffect, FormEvent } from 'react'
+import {
+  Mail, Send, FileText, Trash2, Plus, Search, Reply,
+  Forward, Trash, Settings, FolderPlus, Star, X, Inbox as InboxIcon,
+} from 'lucide-react'
 import { api } from '../lib/api'
-import Button from '../components/ui/Button'
-import Input from '../components/ui/Input'
-import Badge from '../components/ui/Badge'
 import { useToast } from '../components/ui/Toast'
+
+type Folder = 'inbox' | 'sent' | 'drafts' | 'deleted'
+type EmailFilter = 'all' | 'read' | 'unread'
+
+interface EmailItem {
+  id: string
+  from: string
+  to: string
+  subject: string
+  preview: string
+  body: string
+  date: Date
+  read: boolean
+  folder: Folder
+}
+
+const AV_COLORS = ['#6366f1','#8b5cf6','#ec4899','#f59e0b','#10b981','#3b82f6','#ef4444','#14b8a6']
+const avatarBg = (s: string) => { let h = 0; for (const c of s) h = c.charCodeAt(0) + ((h << 5) - h); return AV_COLORS[Math.abs(h) % AV_COLORS.length] }
+const initials = (s: string) => (s.split('@')[0] || s).slice(0, 2).toUpperCase()
+const timeAgo = (d: Date) => {
+  const ms = Date.now() - d.getTime()
+  if (ms < 3600000) return `${Math.max(1, Math.floor(ms / 60000))}m`
+  if (ms < 86400000) return `${Math.floor(ms / 3600000)}h`
+  return d.toLocaleDateString('en', { month: 'short', day: 'numeric' })
+}
 
 export default function Email() {
   const { toast } = useToast()
+  const [folder, setFolder] = useState<Folder>('inbox')
+  const [filter, setFilter] = useState<EmailFilter>('all')
+  const [emails, setEmails] = useState<EmailItem[]>([])
+  const [selected, setSelected] = useState<EmailItem | null>(null)
+  const [search, setSearch] = useState('')
+  const [composing, setComposing] = useState(false)
   const [form, setForm] = useState({ to: '', subject: '', body: '' })
+  const [sending, setSending] = useState(false)
   const [loading, setLoading] = useState(false)
+
+  useEffect(() => {
+    setLoading(true)
+    api.listJobs('completed')
+      .then(jobs => {
+        const sent: EmailItem[] = (jobs ?? [])
+          .filter(j => j.type === 'send_email')
+          .map(j => {
+            let p: Record<string, string> = {}
+            try { p = typeof j.payload === 'string' ? JSON.parse(j.payload) : (j.payload as any) ?? {} } catch {}
+            return {
+              id: j.id,
+              from: 'noreply@savannahcloud.io',
+              to: p.to ?? '—',
+              subject: p.subject ?? '(no subject)',
+              preview: (p.body ?? '').slice(0, 90),
+              body: p.body ?? p.html ?? '',
+              date: new Date((j as any).created_at ?? Date.now()),
+              read: true,
+              folder: 'sent' as Folder,
+            }
+          })
+        setEmails(sent)
+      })
+      .catch(() => {})
+      .finally(() => setLoading(false))
+  }, [])
 
   async function handleSend(e: FormEvent) {
     e.preventDefault()
-    setLoading(true)
+    setSending(true)
     try {
       await api.pushJob({ type: 'send_email', payload: { to: form.to, subject: form.subject, body: form.body } })
       toast(`Email queued to ${form.to}`, 'success')
+      const sent: EmailItem = {
+        id: `opt-${Date.now()}`, from: 'noreply@savannahcloud.io',
+        to: form.to, subject: form.subject,
+        preview: form.body.slice(0, 90), body: form.body,
+        date: new Date(), read: true, folder: 'sent',
+      }
+      setEmails(prev => [sent, ...prev])
       setForm({ to: '', subject: '', body: '' })
+      setComposing(false)
+      setFolder('sent')
+      setSelected(sent)
     } catch (err) {
       toast((err as Error).message, 'error')
     } finally {
-      setLoading(false)
+      setSending(false)
     }
   }
 
+  const navFolders = [
+    { key: 'inbox' as Folder, icon: InboxIcon, label: 'Inbox',   count: emails.filter(e => e.folder === 'inbox' && !e.read).length },
+    { key: 'sent'  as Folder, icon: Send,      label: 'Sent',    count: 0 },
+    { key: 'drafts' as Folder, icon: FileText, label: 'Drafts',  count: 0 },
+    { key: 'deleted' as Folder, icon: Trash2,  label: 'Deleted', count: 0 },
+  ]
+
+  const listEmails = emails
+    .filter(e => e.folder === folder)
+    .filter(e => filter === 'read' ? e.read : filter === 'unread' ? !e.read : true)
+    .filter(e => !search || [e.subject, e.to, e.from].some(f => f.toLowerCase().includes(search.toLowerCase())))
+
   return (
-    <div className="max-w-4xl">
-      <div className="mb-8">
-        <h1 className="text-ink text-4xl font-black tracking-tight">Email</h1>
-        <p className="text-ink-tertiary text-sm mt-1.5">Send transactional emails via Resend</p>
-      </div>
+    <div className="relative flex overflow-hidden rounded-xl border border-border shadow-card"
+      style={{ height: 'calc(100vh - 110px)' }}>
 
-      {/* Stats */}
-      <div className="grid grid-cols-3 gap-4 mb-8">
-        {[{ label: 'Sent this month', value: '0' }, { label: 'Delivered', value: '0' }, { label: 'Bounced', value: '0' }].map(s => (
-          <div key={s.label} className="bg-surface rounded-card shadow-card border border-border p-5">
-            <p className="text-ink-tertiary text-xs font-semibold uppercase tracking-wider mb-3">{s.label}</p>
-            <p className="text-ink text-3xl font-black tracking-tight">{s.value}</p>
+      {/* ── LEFT SIDEBAR ──────────────────────────────────── */}
+      <div className="w-52 flex-shrink-0 flex flex-col bg-zinc-900 rounded-l-xl">
+        <div className="px-4 pt-5 pb-4 flex items-center gap-2.5">
+          <div className="w-7 h-7 rounded-lg bg-accent flex items-center justify-center">
+            <Mail className="w-3.5 h-3.5 text-white" />
           </div>
-        ))}
+          <span className="text-white font-black text-base tracking-tight">Mail</span>
+        </div>
+
+        <div className="px-3 mb-4">
+          <button onClick={() => { setComposing(true); setSelected(null) }}
+            className="w-full flex items-center justify-center gap-2 bg-accent text-white rounded-xl py-2 text-sm font-semibold hover:bg-accent/90 transition-colors">
+            <Plus className="w-3.5 h-3.5" /> Compose
+          </button>
+        </div>
+
+        <nav className="flex-1 px-2 space-y-0.5 overflow-y-auto">
+          {navFolders.map(f => (
+            <button key={f.key} onClick={() => { setFolder(f.key); setSelected(null) }}
+              className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-sm font-medium transition-colors ${
+                folder === f.key ? 'bg-white/10 text-white' : 'text-zinc-400 hover:text-white hover:bg-white/5'
+              }`}>
+              <f.icon className="w-4 h-4 flex-shrink-0" />
+              <span className="flex-1 text-left">{f.label}</span>
+              {f.count > 0 && (
+                <span className="bg-accent text-white text-xs font-bold rounded-full px-1.5 py-0.5 leading-none">
+                  {f.count}
+                </span>
+              )}
+            </button>
+          ))}
+        </nav>
+
+        <div className="px-3 pb-2 mt-2 border-t border-white/5 pt-3">
+          <div className="flex items-center justify-between px-1 mb-1.5">
+            <span className="text-zinc-500 text-xs font-bold uppercase tracking-wider">Folders</span>
+            <button className="text-zinc-500 hover:text-zinc-300 transition-colors"><Settings className="w-3 h-3" /></button>
+          </div>
+          <button className="w-full flex items-center gap-2 px-3 py-1.5 text-zinc-500 hover:text-zinc-300 text-xs rounded-xl hover:bg-white/5 transition-colors">
+            <FolderPlus className="w-3.5 h-3.5" /> Add Folder
+          </button>
+        </div>
+
+        <div className="p-3 border-t border-white/5">
+          <button className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-sm text-zinc-400 hover:text-white hover:bg-white/5 transition-colors">
+            <Settings className="w-4 h-4" /><span>Settings</span>
+          </button>
+        </div>
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-5 gap-5">
-        {/* Send form */}
-        <div className="lg:col-span-3 bg-surface rounded-card shadow-card border border-border p-6">
-          <h2 className="text-ink font-bold text-base mb-5">Send Email</h2>
-          <form onSubmit={handleSend} className="space-y-4">
-            <Input label="To" type="email" value={form.to} onChange={e => setForm(f => ({ ...f, to: e.target.value }))}
-              required placeholder="recipient@example.com" icon={<Mail className="w-4 h-4" />} />
-            <Input label="Subject" value={form.subject} onChange={e => setForm(f => ({ ...f, subject: e.target.value }))}
-              required placeholder="Email subject" />
-            <div>
-              <label className="block text-ink text-sm font-semibold mb-1.5">Body</label>
+      {/* ── EMAIL LIST ─────────────────────────────────────── */}
+      <div className="w-72 flex-shrink-0 flex flex-col border-r border-border bg-surface overflow-hidden">
+        <div className="px-4 pt-4 pb-3 flex items-center justify-between border-b border-border">
+          <h2 className="text-ink font-black text-lg">{navFolders.find(f => f.key === folder)?.label}</h2>
+          <button onClick={() => { setComposing(true); setSelected(null) }}
+            className="w-7 h-7 rounded-full bg-accent text-white flex items-center justify-center hover:bg-accent/90 transition-colors">
+            <Plus className="w-3.5 h-3.5" />
+          </button>
+        </div>
+
+        <div className="px-3 py-2.5 border-b border-border">
+          <div className="flex items-center gap-2 bg-canvas rounded-xl px-3 py-1.5 border border-border">
+            <Search className="w-3.5 h-3.5 text-ink-disabled flex-shrink-0" />
+            <input value={search} onChange={e => setSearch(e.target.value)} placeholder="Search"
+              className="flex-1 bg-transparent text-sm text-ink placeholder:text-ink-disabled outline-none" />
+          </div>
+        </div>
+
+        <div className="flex border-b border-border px-3">
+          {(['all', 'read', 'unread'] as EmailFilter[]).map(f => (
+            <button key={f} onClick={() => setFilter(f)}
+              className={`py-2 px-3 text-xs font-semibold capitalize transition-colors border-b-2 -mb-px ${
+                filter === f ? 'border-accent text-accent' : 'border-transparent text-ink-tertiary hover:text-ink'
+              }`}>
+              {f}
+            </button>
+          ))}
+        </div>
+
+        <div className="flex-1 overflow-y-auto">
+          {loading ? (
+            <div className="flex items-center justify-center h-32 text-ink-tertiary text-sm">Loading…</div>
+          ) : listEmails.length === 0 ? (
+            <div className="flex flex-col items-center justify-center h-40 text-center px-4 gap-2">
+              <InboxIcon className="w-8 h-8 text-ink-disabled" />
+              <p className="text-ink-tertiary text-sm">
+                {folder === 'inbox' ? 'No incoming emails yet' : `Nothing in ${navFolders.find(f => f.key === folder)?.label.toLowerCase()}`}
+              </p>
+            </div>
+          ) : (
+            listEmails.map(email => (
+              <button key={email.id}
+                onClick={() => { setSelected(email); setComposing(false); setEmails(prev => prev.map(e => e.id === email.id ? { ...e, read: true } : e)) }}
+                className={`w-full text-left flex gap-3 px-4 py-3.5 hover:bg-canvas transition-colors border-b border-border/40 ${
+                  selected?.id === email.id ? 'bg-accent/5 border-l-2 border-l-accent' : ''
+                }`}>
+                <div className="w-8 h-8 rounded-full flex items-center justify-center text-white text-xs font-bold flex-shrink-0 mt-0.5"
+                  style={{ background: avatarBg(folder === 'sent' ? email.to : email.from) }}>
+                  {initials(folder === 'sent' ? email.to : email.from)}
+                </div>
+                <div className="flex-1 min-w-0">
+                  <div className="flex items-baseline justify-between mb-0.5 gap-1">
+                    <span className={`text-sm truncate ${!email.read ? 'font-bold text-ink' : 'font-medium text-ink-secondary'}`}>
+                      {folder === 'sent' ? email.to : email.from}
+                    </span>
+                    <span className="text-xs text-ink-disabled flex-shrink-0">{timeAgo(email.date)}</span>
+                  </div>
+                  <p className={`text-xs truncate mb-0.5 ${!email.read ? 'font-semibold text-ink' : 'text-ink-secondary'}`}>
+                    {email.subject}
+                  </p>
+                  <p className="text-xs text-ink-tertiary truncate">{email.preview || '(empty)'}</p>
+                </div>
+                {!email.read && <div className="w-2 h-2 rounded-full bg-accent mt-2 flex-shrink-0" />}
+              </button>
+            ))
+          )}
+        </div>
+      </div>
+
+      {/* ── DETAIL / COMPOSE ──────────────────────────────── */}
+      <div className="flex-1 flex flex-col bg-surface overflow-hidden">
+        {composing ? (
+          <>
+            <div className="flex items-center justify-between px-5 py-3 border-b border-border bg-zinc-900">
+              <span className="text-white font-semibold text-sm">New Message</span>
+              <button onClick={() => setComposing(false)} className="text-zinc-400 hover:text-white transition-colors">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <form onSubmit={handleSend} className="flex flex-col flex-1 overflow-hidden">
+              <input value={form.to} onChange={e => setForm(f => ({ ...f, to: e.target.value }))}
+                required type="email" placeholder="To"
+                className="px-5 py-3 text-sm border-b border-border bg-transparent text-ink placeholder:text-ink-disabled outline-none" />
+              <input value={form.subject} onChange={e => setForm(f => ({ ...f, subject: e.target.value }))}
+                required placeholder="Subject"
+                className="px-5 py-3 text-sm border-b border-border bg-transparent text-ink placeholder:text-ink-disabled outline-none" />
               <textarea value={form.body} onChange={e => setForm(f => ({ ...f, body: e.target.value }))}
-                required placeholder="Plain text or HTML body" rows={6}
-                className="w-full rounded-card border border-border bg-surface text-ink text-sm px-4 py-3 placeholder:text-ink-disabled focus:outline-none focus:border-border-strong focus:ring-2 focus:ring-ink/8 resize-none transition-all" />
-            </div>
-            <Button type="submit" loading={loading} icon={<Send className="w-3.5 h-3.5" />} size="md">
-              Send email
-            </Button>
-          </form>
-        </div>
-
-        {/* Config */}
-        <div className="lg:col-span-2 bg-surface rounded-card shadow-card border border-border p-6">
-          <h2 className="text-ink font-bold text-base mb-5">Configuration</h2>
-          <div className="space-y-4">
-            <div className="flex items-center justify-between p-3 bg-accent-bg rounded-card">
-              <div className="flex items-center gap-2">
-                <CheckCircle className="w-4 h-4 text-accent" />
-                <span className="text-sm text-accent font-semibold">Resend connected</span>
+                required placeholder="Write your message here…"
+                className="flex-1 px-5 py-4 text-sm bg-transparent text-ink placeholder:text-ink-disabled outline-none resize-none" />
+              <div className="flex items-center justify-between px-5 py-3 border-t border-border">
+                <button type="submit" disabled={sending}
+                  className="flex items-center gap-2 bg-accent text-white px-5 py-2 rounded-xl text-sm font-semibold hover:bg-accent/90 transition-colors disabled:opacity-60">
+                  {sending ? 'Sending…' : <><Send className="w-3.5 h-3.5" /> Send</>}
+                </button>
+                <button type="button" onClick={() => setComposing(false)}
+                  className="text-ink-tertiary hover:text-red-400 transition-colors p-2">
+                  <Trash2 className="w-4 h-4" />
+                </button>
               </div>
-              <Badge variant="active">Active</Badge>
+            </form>
+          </>
+        ) : !selected ? (
+          <div className="flex flex-col items-center justify-center h-full text-center gap-3">
+            <div className="w-16 h-16 bg-canvas rounded-2xl flex items-center justify-center">
+              <Mail className="w-8 h-8 text-ink-disabled" />
             </div>
             <div>
-              <p className="text-ink-tertiary text-xs font-bold uppercase tracking-wider mb-2">Sender address</p>
-              <p className="text-ink text-sm font-mono bg-canvas rounded-card px-3 py-2 border border-border">noreply@savannahcloud.io</p>
+              <p className="text-ink font-bold">Select an email</p>
+              <p className="text-ink-tertiary text-sm mt-0.5">Choose a message from the list to read it here</p>
             </div>
-            <div>
-              <p className="text-ink-tertiary text-xs font-bold uppercase tracking-wider mb-2">Delivery</p>
-              <p className="text-ink-secondary text-sm">Via jobs queue — async with automatic retry on failure.</p>
-            </div>
+            <button onClick={() => setComposing(true)}
+              className="mt-2 flex items-center gap-2 border border-border text-ink-secondary px-4 py-2 rounded-xl text-sm font-medium hover:bg-canvas transition-colors">
+              <Plus className="w-3.5 h-3.5" /> Compose new email
+            </button>
           </div>
-        </div>
+        ) : (
+          <>
+            <div className="flex items-center gap-1 px-4 py-3 border-b border-border flex-wrap">
+              <button className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-sm text-ink-secondary hover:bg-canvas hover:text-ink transition-colors">
+                <Reply className="w-3.5 h-3.5" /> Reply
+              </button>
+              <button className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-sm text-ink-secondary hover:bg-canvas hover:text-ink transition-colors">
+                <Reply className="w-3.5 h-3.5 -scale-x-100" /> Reply all
+              </button>
+              <button className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-sm text-ink-secondary hover:bg-canvas hover:text-ink transition-colors">
+                <Forward className="w-3.5 h-3.5" /> Forward
+              </button>
+              <div className="flex-1" />
+              <button onClick={() => { setEmails(prev => prev.filter(e => e.id !== selected.id)); setSelected(null) }}
+                className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-sm text-ink-secondary hover:bg-red-50 hover:text-red-500 transition-colors">
+                <Trash className="w-3.5 h-3.5" /> Delete
+              </button>
+              <button className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-sm text-ink-secondary hover:bg-amber-50 hover:text-amber-500 transition-colors">
+                <Star className="w-3.5 h-3.5" /> Star
+              </button>
+            </div>
+
+            <div className="flex-1 overflow-y-auto px-6 py-5">
+              <h1 className="text-xl font-black text-ink mb-5">{selected.subject}</h1>
+              <div className="flex items-start gap-3 pb-5 border-b border-border">
+                <div className="w-10 h-10 rounded-full flex items-center justify-center text-white text-sm font-bold flex-shrink-0"
+                  style={{ background: avatarBg(selected.from) }}>
+                  {initials(selected.from)}
+                </div>
+                <div>
+                  <p className="text-sm font-bold text-ink">{selected.from}</p>
+                  <p className="text-xs text-ink-tertiary mt-0.5">
+                    To: <span className="text-ink-secondary">{selected.to}</span>
+                    &nbsp;·&nbsp;{selected.date.toLocaleString('en', { dateStyle: 'medium', timeStyle: 'short' })}
+                  </p>
+                </div>
+              </div>
+              <div className="mt-5 text-sm text-ink leading-relaxed whitespace-pre-wrap">
+                {selected.body || '(empty body)'}
+              </div>
+            </div>
+          </>
+        )}
       </div>
     </div>
   )

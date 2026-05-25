@@ -110,6 +110,10 @@ export const api = {
   deleteDNSRecord: (hostname: string, name: string, type: string) =>
     req<void>('DELETE', `/dns/zones/${encodeURIComponent(hostname)}/records`, { name, type }),
 
+  // SMS
+  sendSMS: (to: string, message: string, from?: string) =>
+    req<{ status: string }>('POST', '/sms/send', { to, message, from }),
+
   // Billing
   getBillingPlans: () => req<BillingPlan[]>('GET', '/billing/plans'),
   getSubscription: () =>

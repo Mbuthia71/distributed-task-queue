@@ -74,6 +74,7 @@ func main() {
 	// --- Worker pool --------------------------------------------------------
 	pool := taskqueue.NewWorkerPool(pq, workerCount)
 	pool.Register("send_email", taskqueue.SendEmailHandler)
+	pool.Register("send_sms", taskqueue.SendSMSHandler)
 	pool.Register("webhook", taskqueue.WebhookHandler)
 	pool.Register("generate_pdf", taskqueue.GeneratePDFHandler)
 	pool.Register("git_deploy", taskqueue.NewViteDeployHandler(pg))
@@ -83,6 +84,13 @@ func main() {
 	} else {
 		slog.Warn("RESEND_API_KEY not set — send_email jobs will fail")
 	}
+	if os.Getenv("AT_API_KEY") != "" {
+		slog.Info("africa's talking SMS enabled")
+	} else {
+		slog.Warn("AT_API_KEY not set — send_sms jobs will fail")
+	}
+
+	srv.StartDomainVerifier()
 
 	// Root context — cancelling it drains all workers.
 	ctx, cancel := context.WithCancel(context.Background())

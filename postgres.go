@@ -596,6 +596,25 @@ func (s *PostgresStore) UpdateCustomDomain(orgID, hostname string, delegated, ve
 	return err
 }
 
+func (s *PostgresStore) ListAllCustomDomains() ([]CustomDomain, error) {
+	rows, err := s.db.Query(`
+		SELECT id, org_id, hostname, zone, type, dns_delegated, verified, created_at
+		FROM custom_domains ORDER BY created_at DESC`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []CustomDomain
+	for rows.Next() {
+		var d CustomDomain
+		if err := rows.Scan(&d.ID, &d.OrgID, &d.Hostname, &d.Zone, &d.Type, &d.DNSDelegated, &d.Verified, &d.CreatedAt); err != nil {
+			return nil, err
+		}
+		out = append(out, d)
+	}
+	return out, rows.Err()
+}
+
 func (s *PostgresStore) DeleteCustomDomain(orgID, hostname string) error {
 	_, err := s.db.Exec(`DELETE FROM custom_domains WHERE org_id=$1 AND hostname=$2`, orgID, hostname)
 	return err

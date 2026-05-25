@@ -1,6 +1,6 @@
 import { NavLink } from 'react-router-dom'
 import {
-  LayoutDashboard, Rocket, GitBranch, Globe, Mail,
+  LayoutDashboard, Rocket, GitBranch, Globe, Mail, MessageSquare,
   Users, CreditCard, Key, Settings, LogOut
 } from 'lucide-react'
 import { useAuth } from '../context/AuthContext'
@@ -12,6 +12,7 @@ const navItems = [
   { to: '/pipelines',   icon: GitBranch,        label: 'Pipelines' },
   { to: '/domains',     icon: Globe,            label: 'Domains' },
   { to: '/email',       icon: Mail,             label: 'Email' },
+  { to: '/sms',         icon: MessageSquare,    label: 'SMS' },
   { to: '/team',        icon: Users,            label: 'Team' },
   { to: '/billing',     icon: CreditCard,       label: 'Billing' },
   { to: '/api-keys',    icon: Key,              label: 'API Keys' },

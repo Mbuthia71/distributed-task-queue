@@ -2,8 +2,11 @@ package taskqueue
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
+	"log/slog"
+	"net"
 	"net/http"
 	"os"
 	"strings"
@@ -396,6 +399,60 @@ func (s *Server) handleDeleteDNSRecord(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]string{"status": "deleted"})
+}
+
+// ---------------------------------------------------------------------------
+// Background domain verifier
+// ---------------------------------------------------------------------------
+
+// StartDomainVerifier launches a goroutine that checks each custom domain's
+// A record every 5 minutes and flips verified=true once it resolves to the VPS.
+func (s *Server) StartDomainVerifier() {
+	go func() {
+		s.runDomainVerification()
+		t := time.NewTicker(5 * time.Minute)
+		defer t.Stop()
+		for range t.C {
+			s.runDomainVerification()
+		}
+	}()
+}
+
+func (s *Server) runDomainVerification() {
+	pg, ok := s.tenants.(*PostgresStore)
+	if !ok {
+		return
+	}
+	domains, err := pg.ListAllCustomDomains()
+	if err != nil || len(domains) == 0 {
+		return
+	}
+	// Use Google's public DNS so we see real propagation, not local resolver cache.
+	r := &net.Resolver{
+		PreferGo: true,
+		Dial: func(ctx context.Context, network, _ string) (net.Conn, error) {
+			d := net.Dialer{Timeout: 5 * time.Second}
+			return d.DialContext(ctx, "udp", "8.8.8.8:53")
+		},
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	for _, d := range domains {
+		addrs, err := r.LookupHost(ctx, d.Hostname)
+		verified := false
+		if err == nil {
+			for _, addr := range addrs {
+				if addr == NS1IP {
+					verified = true
+					break
+				}
+			}
+		}
+		if verified != d.Verified {
+			slog.Info("domain verification updated", "hostname", d.Hostname, "verified", verified)
+			_ = pg.UpdateCustomDomain(d.OrgID, d.Hostname, d.DNSDelegated, verified)
+		}
+	}
 }
 
 // twoLevelTLDs is the set of known 2-level ccTLD suffixes that must be

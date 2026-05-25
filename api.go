@@ -120,6 +120,9 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("POST /dns/zones/{hostname}/records", sm(s.handleUpsertDNSRecord))
 	s.mux.HandleFunc("DELETE /dns/zones/{hostname}/records", sm(s.handleDeleteDNSRecord))
 
+	// SMS
+	s.mux.HandleFunc("POST /sms/send", sm(s.handleSendSMS))
+
 	// Billing
 	s.mux.HandleFunc("GET /billing/plans", s.handleGetBillingPlans)
 	s.mux.HandleFunc("GET /billing/subscription", sm(s.handleGetSubscription))
