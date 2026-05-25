@@ -114,7 +114,7 @@ export default function Billing() {
               Renews {subscription.current_period_end ? fmtDate(subscription.current_period_end) : '—'}
             </span>
           )}
-          <Badge variant={subscription?.status === 'active' ? 'success' : 'danger'}>
+          <Badge variant={subscription?.status === 'active' ? 'active' : subscription?.status === 'cancelled' ? 'failed' : 'pending'}>
             {subscription?.status ?? 'active'}
           </Badge>
         </div>
@@ -197,7 +197,7 @@ export default function Billing() {
                   <td className="px-5 py-3 text-ink font-semibold capitalize">{tx.plan_id}</td>
                   <td className="px-5 py-3 text-ink">{fmtAmount(tx.amount, tx.currency)}</td>
                   <td className="px-5 py-3">
-                    <Badge variant={tx.status === 'success' ? 'success' : tx.status === 'failed' ? 'danger' : 'neutral'}>
+                    <Badge variant={tx.status === 'success' ? 'active' : tx.status === 'failed' ? 'failed' : 'pending'}>
                       {tx.status}
                     </Badge>
                   </td>
