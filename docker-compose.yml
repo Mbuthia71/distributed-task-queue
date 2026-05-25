@@ -14,7 +14,7 @@ services:
       GITHUB_WEBHOOK_SECRET: "${GITHUB_WEBHOOK_SECRET:-}"
       GITHUB_TOKEN: "${GITHUB_TOKEN:-}"
       RESEND_API_KEY: "${RESEND_API_KEY:-}"
-      EMAIL_FROM: "${EMAIL_FROM:-Savannah Cloud <onboarding@resend.dev>}"
+      EMAIL_FROM: "${EMAIL_FROM:-Savannah Cloud <noreply@mail.savannahcloud.com>}"
       APP_URL: "${APP_URL:-https://api.savannahcloud.com}"
       R2_ENDPOINT: "${R2_ENDPOINT:-}"
       R2_ACCESS_KEY_ID: "${R2_ACCESS_KEY_ID:-}"

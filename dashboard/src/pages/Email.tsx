@@ -39,9 +39,22 @@ export default function Email() {
   const [selected, setSelected] = useState<EmailItem | null>(null)
   const [search, setSearch] = useState('')
   const [composing, setComposing] = useState(false)
-  const [form, setForm] = useState({ to: '', subject: '', body: '' })
+  const [form, setForm] = useState({ to: '', from: 'Savannah Cloud <noreply@mail.savannahcloud.com>', subject: '', body: '' })
+  const [senderOptions, setSenderOptions] = useState<string[]>(['Savannah Cloud <noreply@mail.savannahcloud.com>'])
   const [sending, setSending] = useState(false)
   const [loading, setLoading] = useState(false)
+
+  useEffect(() => {
+    api.listDomains()
+      .then(domains => {
+        const verified = domains.filter(d => d.verified)
+        if (verified.length > 0) {
+          const extras = verified.map(d => `Savannah Cloud <noreply@${d.hostname}>`)
+          setSenderOptions(['Savannah Cloud <noreply@mail.savannahcloud.com>', ...extras])
+        }
+      })
+      .catch(() => {})
+  }, [])
 
   useEffect(() => {
     setLoading(true)
@@ -74,16 +87,16 @@ export default function Email() {
     e.preventDefault()
     setSending(true)
     try {
-      await api.pushJob({ type: 'send_email', payload: { to: form.to, subject: form.subject, body: form.body } })
+      await api.pushJob({ type: 'send_email', payload: { to: form.to, from: form.from, subject: form.subject, body: form.body } })
       toast(`Email queued to ${form.to}`, 'success')
       const sent: EmailItem = {
-        id: `opt-${Date.now()}`, from: 'noreply@savannahcloud.io',
+        id: `opt-${Date.now()}`, from: form.from,
         to: form.to, subject: form.subject,
         preview: form.body.slice(0, 90), body: form.body,
         date: new Date(), read: true, folder: 'sent',
       }
       setEmails(prev => [sent, ...prev])
-      setForm({ to: '', subject: '', body: '' })
+      setForm(f => ({ ...f, to: '', subject: '', body: '' }))
       setComposing(false)
       setFolder('sent')
       setSelected(sent)
@@ -240,6 +253,10 @@ export default function Email() {
               </button>
             </div>
             <form onSubmit={handleSend} className="flex flex-col flex-1 overflow-hidden">
+              <select value={form.from} onChange={e => setForm(f => ({ ...f, from: e.target.value }))}
+                className="px-5 py-3 text-sm border-b border-border bg-transparent text-ink outline-none cursor-pointer">
+                {senderOptions.map(o => <option key={o} value={o}>{o}</option>)}
+              </select>
               <input value={form.to} onChange={e => setForm(f => ({ ...f, to: e.target.value }))}
                 required type="email" placeholder="To"
                 className="px-5 py-3 text-sm border-b border-border bg-transparent text-ink placeholder:text-ink-disabled outline-none" />
