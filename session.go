@@ -89,6 +89,11 @@ func (sm *SessionManager) Delete(ctx context.Context, sid string) error {
 	return sm.rdb.Del(ctx, sessionKeyPrefix+sid).Err()
 }
 
+// Ping checks Redis connectivity.
+func (sm *SessionManager) Ping(ctx context.Context) error {
+	return sm.rdb.Ping(ctx).Err()
+}
+
 // SetCookie writes the HttpOnly session cookie to the response.
 // On subsequent requests the browser re-sends this cookie automatically,
 // so the JS bundle never touches the session ID.

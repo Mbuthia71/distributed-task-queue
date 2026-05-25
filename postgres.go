@@ -1,6 +1,7 @@
 package taskqueue
 
 import (
+	"context"
 	"database/sql"
 	"fmt"
 	"time"
@@ -209,6 +210,7 @@ func NewPostgresStore(dsn string) (*PostgresStore, error) {
 }
 
 func (s *PostgresStore) Close() error { return s.db.Close() }
+func (s *PostgresStore) Ping(ctx context.Context) error   { return s.db.PingContext(ctx) }
 
 // Save inserts a new job row. Duplicate IDs are silently ignored so that
 // callers can safely retry without risking double-inserts.
