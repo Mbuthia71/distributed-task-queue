@@ -26,24 +26,11 @@ type EmailPayload struct {
 	From    string `json:"from"`
 }
 
-// SendEmailHandler sends a transactional email via the Resend REST API.
-// Required env var: RESEND_API_KEY
-// Optional env var: EMAIL_FROM  (defaults to "Savannah Cloud <onboarding@resend.dev>")
-//
-// Job payload example:
-//
-//	{
-//	  "to":      "user@example.com",
-//	  "subject": "Your job completed",
-//	  "html":    "<p>Hello from Savannah Cloud!</p>",
-//	  "body":    "Hello from Savannah Cloud!"   ← plain-text fallback
-//	}
+// SendEmailHandler sends a transactional email.
+// Primary:  Cloudflare Worker + MailChannels (WORKER_EMAIL_URL + WORKER_SECRET)
+// Fallback: Resend REST API (RESEND_API_KEY)
+// Optional: EMAIL_FROM  (defaults to "Savannah Cloud <noreply@savannahcloud.com>")
 func SendEmailHandler(payload []byte) error {
-	apiKey := os.Getenv("RESEND_API_KEY")
-	if apiKey == "" {
-		return fmt.Errorf("send_email: RESEND_API_KEY not set")
-	}
-
 	var ep EmailPayload
 	if err := json.Unmarshal(payload, &ep); err != nil {
 		return fmt.Errorf("send_email: invalid payload: %w", err)
@@ -60,7 +47,7 @@ func SendEmailHandler(payload []byte) error {
 		from = os.Getenv("EMAIL_FROM")
 	}
 	if from == "" {
-		from = "Savannah Cloud <onboarding@resend.dev>"
+		from = "noreply@savannahcloud.com"
 	}
 
 	html := ep.HTML
@@ -68,30 +55,63 @@ func SendEmailHandler(payload []byte) error {
 		html = "<p>" + strings.ReplaceAll(ep.Body, "\n", "</p><p>") + "</p>"
 	}
 
-	reqBody, _ := json.Marshal(map[string]any{
-		"from":    from,
-		"to":      []string{ep.To},
-		"subject": ep.Subject,
-		"html":    html,
-		"text":    ep.Body,
-	})
+	if workerURL := os.Getenv("WORKER_EMAIL_URL"); workerURL != "" {
+		if err := sendViaWorker(workerURL, ep.To, from, ep.Subject, html, ep.Body); err == nil {
+			return nil
+		}
+	}
 
-	req, err := http.NewRequest("POST", "https://api.resend.com/emails", bytes.NewReader(reqBody))
+	return sendViaResend(ep.To, from, ep.Subject, html, ep.Body)
+}
+
+func sendViaWorker(workerURL, to, from, subject, html, text string) error {
+	secret := os.Getenv("WORKER_SECRET")
+	if secret == "" {
+		return fmt.Errorf("WORKER_SECRET not set")
+	}
+	body, _ := json.Marshal(map[string]string{
+		"to": to, "from": from, "subject": subject, "html": html, "text": text,
+	})
+	req, err := http.NewRequest("POST", workerURL, bytes.NewReader(body))
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Authorization", "Bearer "+secret)
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := httpClient.Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode >= 400 {
+		b, _ := io.ReadAll(resp.Body)
+		return fmt.Errorf("worker %d: %s", resp.StatusCode, b)
+	}
+	return nil
+}
+
+func sendViaResend(to, from, subject, html, text string) error {
+	apiKey := os.Getenv("RESEND_API_KEY")
+	if apiKey == "" {
+		return fmt.Errorf("send_email: RESEND_API_KEY not set")
+	}
+	body, _ := json.Marshal(map[string]any{
+		"from": from, "to": []string{to}, "subject": subject, "html": html, "text": text,
+	})
+	req, err := http.NewRequest("POST", "https://api.resend.com/emails", bytes.NewReader(body))
 	if err != nil {
 		return fmt.Errorf("send_email: build request: %w", err)
 	}
 	req.Header.Set("Authorization", "Bearer "+apiKey)
 	req.Header.Set("Content-Type", "application/json")
-
 	resp, err := httpClient.Do(req)
 	if err != nil {
 		return fmt.Errorf("send_email: http error: %w", err)
 	}
 	defer resp.Body.Close()
-	respBytes, _ := io.ReadAll(resp.Body)
-
+	b, _ := io.ReadAll(resp.Body)
 	if resp.StatusCode >= 400 {
-		return fmt.Errorf("send_email: resend API error %d: %s", resp.StatusCode, string(respBytes))
+		return fmt.Errorf("send_email: resend %d: %s", resp.StatusCode, b)
 	}
 	return nil
 }

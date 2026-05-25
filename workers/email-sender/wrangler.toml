@@ -1,0 +1,7 @@
+name = "savannah-email"
+main = "index.js"
+compatibility_date = "2024-01-01"
+account_id = "06b7f4ec4f231ca86960e587a5f5fed1"
+
+[vars]
+# WORKER_SECRET is set as a secret via: wrangler secret put WORKER_SECRET

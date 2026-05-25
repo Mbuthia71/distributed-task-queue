@@ -27,6 +27,8 @@ services:
       PAYSTACK_PUBLIC_KEY: "${PAYSTACK_PUBLIC_KEY:-pk_live_7884c617aedbd05dea2f29a4b2cc49cabc97cfc6}"
       AT_API_KEY: "${AT_API_KEY:-}"
       AT_USERNAME: "${AT_USERNAME:-sandbox}"
+      WORKER_EMAIL_URL: "${WORKER_EMAIL_URL:-https://savannah-email.allan-mbuthia-nganga.workers.dev}"
+      WORKER_SECRET: "${WORKER_SECRET:-}"
     depends_on:
       redis:
         condition: service_healthy
