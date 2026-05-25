@@ -13,6 +13,19 @@ import type { CustomDomain, DNSRecord, Nameserver } from '../types'
 
 type Tab = 'domains' | 'records' | 'nameservers'
 
+/** Normalise a PowerDNS FQDN record name relative to the zone root.
+ *  "campusluku.co.ke."  + zone "campusluku.co.ke" → "@"
+ *  "www.campusluku.co.ke." + zone "campusluku.co.ke" → "www"
+ *  "_dmarc.campusluku.co.ke." → "_dmarc"
+ */
+function displayRecordName(rawName: string, zone: string): string {
+  const name = rawName.endsWith('.') ? rawName.slice(0, -1) : rawName
+  const z    = zone.endsWith('.')   ? zone.slice(0, -1)    : zone
+  if (name === z)                    return '@'
+  if (name.endsWith('.' + z))        return name.slice(0, name.length - z.length - 1)
+  return name
+}
+
 function CopyBtn({ text }: { text: string }) {
   const [copied, setCopied] = useState(false)
   return (
@@ -384,7 +397,7 @@ export default function Domains() {
                   <div className="divide-y divide-border">
                     {records.map((rec, i) => (
                       <div key={i} className="grid grid-cols-[2fr_70px_70px_2fr_40px] items-center px-5 py-3.5">
-                        <p className="text-ink text-sm font-mono truncate">{rec.name}</p>
+                        <p className="text-ink text-sm font-mono truncate">{displayRecordName(rec.name, selectedDomain?.zone ?? '')}</p>
                         <Badge variant="neutral" className="w-fit text-xs font-mono">{rec.type}</Badge>
                         <p className="text-ink-tertiary text-xs">{rec.ttl}s</p>
                         <div className="min-w-0 space-y-0.5">

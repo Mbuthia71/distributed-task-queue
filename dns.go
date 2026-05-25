@@ -398,12 +398,48 @@ func (s *Server) handleDeleteDNSRecord(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]string{"status": "deleted"})
 }
 
-// rootZone extracts the registrable zone from a hostname.
-// "sub.example.com" → "example.com"
+// twoLevelTLDs is the set of known 2-level ccTLD suffixes that must be
+// treated as a single TLD unit (e.g. "co.ke" is not itself a registrable zone).
+var twoLevelTLDs = map[string]bool{
+	// Kenya
+	"co.ke": true, "or.ke": true, "ac.ke": true, "ne.ke": true, "go.ke": true,
+	// Tanzania
+	"co.tz": true, "or.tz": true, "ac.tz": true, "ne.tz": true, "go.tz": true,
+	// Uganda
+	"co.ug": true, "or.ug": true, "ac.ug": true, "ne.ug": true, "go.ug": true,
+	// Rwanda
+	"co.rw": true, "or.rw": true, "ac.rw": true,
+	// South Africa
+	"co.za": true, "org.za": true, "net.za": true, "ac.za": true,
+	// UK
+	"co.uk": true, "org.uk": true, "me.uk": true, "net.uk": true,
+	// Australia
+	"com.au": true, "net.au": true, "org.au": true,
+	// New Zealand
+	"co.nz": true, "org.nz": true, "net.nz": true,
+	// India
+	"co.in": true, "net.in": true, "org.in": true,
+	// Japan
+	"co.jp": true, "or.jp": true, "ne.jp": true,
+	// Brazil
+	"com.br": true, "net.br": true, "org.br": true,
+}
+
+// rootZone extracts the registrable zone from a hostname, correctly handling
+// 2-level ccTLDs (e.g. "sub.campusluku.co.ke" → "campusluku.co.ke").
 func rootZone(hostname string) string {
 	parts := strings.Split(hostname, ".")
-	if len(parts) <= 2 {
+	n := len(parts)
+	if n <= 2 {
 		return hostname
 	}
-	return strings.Join(parts[len(parts)-2:], ".")
+	// Check if the last two labels form a known 2-level ccTLD suffix.
+	if n >= 3 {
+		suffix2 := strings.Join(parts[n-2:], ".")
+		if twoLevelTLDs[suffix2] {
+			// The zone root is the label immediately before the 2-level TLD.
+			return strings.Join(parts[n-3:], ".")
+		}
+	}
+	return strings.Join(parts[n-2:], ".")
 }
