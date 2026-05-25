@@ -23,6 +23,8 @@ services:
       ENCRYPTION_KEY: "${ENCRYPTION_KEY:-}"
       PDNS_API_URL: "http://pdns:8081"
       PDNS_API_KEY: "${PDNS_API_KEY:-sc_pdns_key_change_in_prod}"
+      PAYSTACK_SECRET_KEY: "${PAYSTACK_SECRET_KEY:-sk_live_09d6c13d46910bdc5bb3d6e63950d11427519633}"
+      PAYSTACK_PUBLIC_KEY: "${PAYSTACK_PUBLIC_KEY:-pk_live_7884c617aedbd05dea2f29a4b2cc49cabc97cfc6}"
     depends_on:
       redis:
         condition: service_healthy

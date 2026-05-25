@@ -1,0 +1,331 @@
+package taskqueue
+
+import (
+	"bytes"
+	"crypto/hmac"
+	"crypto/sha512"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"os"
+	"time"
+)
+
+const paystackBase = "https://api.paystack.co"
+
+// ---------------------------------------------------------------------------
+// Plan definitions
+// ---------------------------------------------------------------------------
+
+type BillingPlan struct {
+	ID       string   `json:"id"`
+	Name     string   `json:"name"`
+	Amount   int      `json:"amount"`
+	Currency string   `json:"currency"`
+	Interval string   `json:"interval"`
+	Features []string `json:"features"`
+}
+
+var billingPlans = []BillingPlan{
+	{
+		ID: "starter", Name: "Starter", Amount: 0, Currency: "KES", Interval: "monthly",
+		Features: []string{"5 deployments/mo", "1 GB bandwidth", "100 emails/mo", "1 team member", "Community support"},
+	},
+	{
+		ID: "pro", Name: "Pro", Amount: 3000, Currency: "KES", Interval: "monthly",
+		Features: []string{"Unlimited deployments", "50 GB bandwidth", "10,000 emails/mo", "10 team members", "Custom domains", "Email support"},
+	},
+	{
+		ID: "business", Name: "Business", Amount: 9000, Currency: "KES", Interval: "monthly",
+		Features: []string{"Everything in Pro", "5 custom domains", "Priority support", "SLA guarantee", "Advanced analytics", "Audit logs"},
+	},
+}
+
+func getPlan(id string) *BillingPlan {
+	for i := range billingPlans {
+		if billingPlans[i].ID == id {
+			return &billingPlans[i]
+		}
+	}
+	return nil
+}
+
+// ---------------------------------------------------------------------------
+// Paystack HTTP client
+// ---------------------------------------------------------------------------
+
+type PaystackClient struct {
+	secretKey string
+	http      *http.Client
+}
+
+func NewPaystackClient() *PaystackClient {
+	return &PaystackClient{
+		secretKey: os.Getenv("PAYSTACK_SECRET_KEY"),
+		http:      &http.Client{Timeout: 30 * time.Second},
+	}
+}
+
+func (c *PaystackClient) available() bool { return c.secretKey != "" }
+
+func (c *PaystackClient) do(method, path string, body interface{}) ([]byte, int, error) {
+	var buf bytes.Buffer
+	if body != nil {
+		_ = json.NewEncoder(&buf).Encode(body)
+	}
+	req, err := http.NewRequest(method, paystackBase+path, &buf)
+	if err != nil {
+		return nil, 0, err
+	}
+	req.Header.Set("Authorization", "Bearer "+c.secretKey)
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := c.http.Do(req)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer resp.Body.Close()
+	b, _ := io.ReadAll(resp.Body)
+	return b, resp.StatusCode, nil
+}
+
+type psInitResponse struct {
+	Status bool `json:"status"`
+	Data   struct {
+		AuthorizationURL string `json:"authorization_url"`
+		AccessCode       string `json:"access_code"`
+		Reference        string `json:"reference"`
+	} `json:"data"`
+	Message string `json:"message"`
+}
+
+func (c *PaystackClient) InitializeTransaction(email string, amountKES int, reference, callbackURL, planID string) (*psInitResponse, error) {
+	payload := map[string]interface{}{
+		"email":        email,
+		"amount":       amountKES * 100, // Paystack uses kobo/cents; KES has no subunit but API still multiplies by 100
+		"currency":     "KES",
+		"reference":    reference,
+		"callback_url": callbackURL,
+		"metadata": map[string]string{
+			"plan_id": planID,
+		},
+	}
+	b, status, err := c.do("POST", "/transaction/initialize", payload)
+	if err != nil {
+		return nil, err
+	}
+	if status >= 400 {
+		return nil, fmt.Errorf("paystack initialize: status %d: %s", status, string(b))
+	}
+	var r psInitResponse
+	return &r, json.Unmarshal(b, &r)
+}
+
+type psVerifyResponse struct {
+	Status bool `json:"status"`
+	Data   struct {
+		Status    string `json:"status"`
+		Reference string `json:"reference"`
+		Amount    int    `json:"amount"`
+		Currency  string `json:"currency"`
+		Customer  struct {
+			Email        string `json:"email"`
+			CustomerCode string `json:"customer_code"`
+		} `json:"customer"`
+		Metadata map[string]string `json:"metadata"`
+	} `json:"data"`
+}
+
+func (c *PaystackClient) VerifyTransaction(reference string) (*psVerifyResponse, error) {
+	b, status, err := c.do("GET", "/transaction/verify/"+reference, nil)
+	if err != nil {
+		return nil, err
+	}
+	if status >= 400 {
+		return nil, fmt.Errorf("paystack verify: status %d", status)
+	}
+	var r psVerifyResponse
+	return &r, json.Unmarshal(b, &r)
+}
+
+func verifyPaystackWebhookSig(secret, body string, sig string) bool {
+	mac := hmac.New(sha512.New, []byte(secret))
+	mac.Write([]byte(body))
+	return hex.EncodeToString(mac.Sum(nil)) == sig
+}
+
+// ---------------------------------------------------------------------------
+// Billing HTTP handlers
+// ---------------------------------------------------------------------------
+
+// GET /billing/plans  — public
+func (s *Server) handleGetBillingPlans(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, billingPlans)
+}
+
+// GET /billing/subscription  — current org plan
+func (s *Server) handleGetSubscription(w http.ResponseWriter, r *http.Request) {
+	orgID, ok := dnsOrgID(r, w)
+	if !ok {
+		return
+	}
+	pg, _ := s.tenants.(*PostgresStore)
+	sub, err := pg.GetSubscription(orgID)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	if sub == nil {
+		sub = &Subscription{OrgID: orgID, PlanID: "starter", Status: "active"}
+	}
+	plan := getPlan(sub.PlanID)
+	writeJSON(w, http.StatusOK, map[string]interface{}{"subscription": sub, "plan": plan})
+}
+
+// POST /billing/initialize  — start Paystack checkout
+// Body: { "plan_id": "pro" }
+func (s *Server) handleInitializeBilling(w http.ResponseWriter, r *http.Request) {
+	orgID, ok := dnsOrgID(r, w)
+	if !ok {
+		return
+	}
+	var body struct {
+		PlanID string `json:"plan_id"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil || body.PlanID == "" {
+		writeErr(w, http.StatusBadRequest, "plan_id required")
+		return
+	}
+	plan := getPlan(body.PlanID)
+	if plan == nil {
+		writeErr(w, http.StatusBadRequest, "unknown plan")
+		return
+	}
+	if plan.Amount == 0 {
+		pg, _ := s.tenants.(*PostgresStore)
+		_ = pg.UpsertSubscription(Subscription{
+			ID: GenerateID(), OrgID: orgID, PlanID: "starter", Status: "active",
+			CreatedAt: time.Now(), UpdatedAt: time.Now(),
+		})
+		writeJSON(w, http.StatusOK, map[string]string{"status": "ok", "plan": "starter"})
+		return
+	}
+	if !s.paystack.available() {
+		writeErr(w, http.StatusServiceUnavailable, "billing not configured")
+		return
+	}
+	claims, _ := ClaimsFromCtx(r.Context())
+	email := claims.UserID
+	pg, _ := s.tenants.(*PostgresStore)
+	user, err := pg.GetUserByID(claims.UserID)
+	if err == nil {
+		email = user.Email
+	}
+
+	reference := "sc_" + GenerateID()
+	callbackURL := os.Getenv("APP_URL") + "/billing/callback"
+
+	_ = pg.CreateTransaction(BillingTransaction{
+		ID: GenerateID(), OrgID: orgID, PlanID: body.PlanID,
+		Amount: plan.Amount, Currency: "KES", Status: "pending",
+		PSReference: reference, CreatedAt: time.Now(),
+	})
+
+	res, err := s.paystack.InitializeTransaction(email, plan.Amount, reference, callbackURL, body.PlanID)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{
+		"authorization_url": res.Data.AuthorizationURL,
+		"reference":         reference,
+	})
+}
+
+// GET /billing/callback?reference=xxx  — Paystack redirects here after payment
+func (s *Server) handleBillingCallback(w http.ResponseWriter, r *http.Request) {
+	reference := r.URL.Query().Get("reference")
+	if reference == "" || !s.paystack.available() {
+		http.Redirect(w, r, "https://console.savannahcloud.com/billing?status=error", http.StatusFound)
+		return
+	}
+	res, err := s.paystack.VerifyTransaction(reference)
+	if err != nil || res.Data.Status != "success" {
+		http.Redirect(w, r, "https://console.savannahcloud.com/billing?status=failed", http.StatusFound)
+		return
+	}
+	pg, _ := s.tenants.(*PostgresStore)
+	tx, _ := pg.GetTransactionByReference(reference)
+	if tx != nil {
+		_ = pg.UpdateTransactionStatus(reference, "success")
+		_ = pg.UpsertSubscription(Subscription{
+			ID: GenerateID(), OrgID: tx.OrgID, PlanID: tx.PlanID, Status: "active",
+			CurrentPeriodEnd: time.Now().AddDate(0, 1, 0),
+			CreatedAt: time.Now(), UpdatedAt: time.Now(),
+		})
+	}
+	http.Redirect(w, r, "https://console.savannahcloud.com/billing?status=success", http.StatusFound)
+}
+
+// POST /billing/webhook  — Paystack sends events here
+func (s *Server) handleBillingWebhook(w http.ResponseWriter, r *http.Request) {
+	sig := r.Header.Get("X-Paystack-Signature")
+	bodyBytes, err := io.ReadAll(r.Body)
+	if err != nil {
+		w.WriteHeader(http.StatusBadRequest)
+		return
+	}
+	if s.paystack.available() && !verifyPaystackWebhookSig(s.paystack.secretKey, string(bodyBytes), sig) {
+		w.WriteHeader(http.StatusUnauthorized)
+		return
+	}
+	var event struct {
+		Event string          `json:"event"`
+		Data  json.RawMessage `json:"data"`
+	}
+	if err := json.Unmarshal(bodyBytes, &event); err != nil {
+		w.WriteHeader(http.StatusBadRequest)
+		return
+	}
+	pg, _ := s.tenants.(*PostgresStore)
+	switch event.Event {
+	case "charge.success":
+		var d struct {
+			Reference string `json:"reference"`
+		}
+		if json.Unmarshal(event.Data, &d) == nil && d.Reference != "" {
+			_ = pg.UpdateTransactionStatus(d.Reference, "success")
+			if tx, err := pg.GetTransactionByReference(d.Reference); err == nil && tx != nil {
+				_ = pg.UpsertSubscription(Subscription{
+					ID: GenerateID(), OrgID: tx.OrgID, PlanID: tx.PlanID, Status: "active",
+					CurrentPeriodEnd: time.Now().AddDate(0, 1, 0),
+					CreatedAt: time.Now(), UpdatedAt: time.Now(),
+				})
+			}
+		}
+	case "subscription.disable":
+		var d struct {
+			CustomerCode string `json:"customer_code"`
+		}
+		if json.Unmarshal(event.Data, &d) == nil {
+			_ = pg.DisableSubscriptionByCustomer(d.CustomerCode)
+		}
+	}
+	w.WriteHeader(http.StatusOK)
+}
+
+// GET /billing/transactions
+func (s *Server) handleGetTransactions(w http.ResponseWriter, r *http.Request) {
+	orgID, ok := dnsOrgID(r, w)
+	if !ok {
+		return
+	}
+	pg, _ := s.tenants.(*PostgresStore)
+	txns, err := pg.ListTransactions(orgID)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, txns)
+}

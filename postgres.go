@@ -111,6 +111,31 @@ CREATE TABLE IF NOT EXISTS custom_domains (
     created_at    TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     UNIQUE (org_id, hostname)
 );
+
+CREATE TABLE IF NOT EXISTS billing_subscriptions (
+    id                   TEXT PRIMARY KEY,
+    org_id               TEXT NOT NULL REFERENCES orgs(id),
+    plan_id              TEXT NOT NULL DEFAULT 'starter',
+    status               TEXT NOT NULL DEFAULT 'active',
+    ps_customer_code     TEXT,
+    ps_subscription_code TEXT,
+    current_period_end   TIMESTAMPTZ,
+    created_at           TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at           TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    UNIQUE (org_id)
+);
+
+CREATE TABLE IF NOT EXISTS billing_transactions (
+    id                TEXT PRIMARY KEY,
+    org_id            TEXT NOT NULL REFERENCES orgs(id),
+    plan_id           TEXT NOT NULL,
+    amount            INTEGER NOT NULL,
+    currency          TEXT NOT NULL DEFAULT 'KES',
+    status            TEXT NOT NULL DEFAULT 'pending',
+    ps_reference      TEXT UNIQUE,
+    ps_transaction_id TEXT,
+    created_at        TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
 `
 
 // rlsSchema enables Row-Level Security on all tenant-scoped tables.
@@ -574,6 +599,116 @@ func (s *PostgresStore) UpdateCustomDomain(orgID, hostname string, delegated, ve
 func (s *PostgresStore) DeleteCustomDomain(orgID, hostname string) error {
 	_, err := s.db.Exec(`DELETE FROM custom_domains WHERE org_id=$1 AND hostname=$2`, orgID, hostname)
 	return err
+}
+
+// ---------------------------------------------------------------------------
+// Billing
+// ---------------------------------------------------------------------------
+
+type Subscription struct {
+	ID                  string    `json:"id"`
+	OrgID               string    `json:"org_id"`
+	PlanID              string    `json:"plan_id"`
+	Status              string    `json:"status"`
+	PSCustomerCode      string    `json:"ps_customer_code,omitempty"`
+	PSSubscriptionCode  string    `json:"ps_subscription_code,omitempty"`
+	CurrentPeriodEnd    time.Time `json:"current_period_end,omitempty"`
+	CreatedAt           time.Time `json:"created_at"`
+	UpdatedAt           time.Time `json:"updated_at"`
+}
+
+type BillingTransaction struct {
+	ID            string    `json:"id"`
+	OrgID         string    `json:"org_id"`
+	PlanID        string    `json:"plan_id"`
+	Amount        int       `json:"amount"`
+	Currency      string    `json:"currency"`
+	Status        string    `json:"status"`
+	PSReference   string    `json:"ps_reference"`
+	CreatedAt     time.Time `json:"created_at"`
+}
+
+func (s *PostgresStore) GetSubscription(orgID string) (*Subscription, error) {
+	var sub Subscription
+	var cpe sql.NullTime
+	err := s.db.QueryRow(`
+		SELECT id, org_id, plan_id, status, COALESCE(ps_customer_code,''), COALESCE(ps_subscription_code,''),
+		       current_period_end, created_at, updated_at
+		FROM billing_subscriptions WHERE org_id=$1`, orgID,
+	).Scan(&sub.ID, &sub.OrgID, &sub.PlanID, &sub.Status,
+		&sub.PSCustomerCode, &sub.PSSubscriptionCode, &cpe, &sub.CreatedAt, &sub.UpdatedAt)
+	if err == sql.ErrNoRows {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	if cpe.Valid {
+		sub.CurrentPeriodEnd = cpe.Time
+	}
+	return &sub, nil
+}
+
+func (s *PostgresStore) UpsertSubscription(sub Subscription) error {
+	_, err := s.db.Exec(`
+		INSERT INTO billing_subscriptions (id, org_id, plan_id, status, current_period_end, created_at, updated_at)
+		VALUES ($1,$2,$3,$4,$5,$6,$7)
+		ON CONFLICT (org_id) DO UPDATE
+		  SET plan_id=$3, status=$4, current_period_end=$5, updated_at=$7`,
+		sub.ID, sub.OrgID, sub.PlanID, sub.Status, sub.CurrentPeriodEnd, sub.CreatedAt, sub.UpdatedAt)
+	return err
+}
+
+func (s *PostgresStore) DisableSubscriptionByCustomer(psCustomerCode string) error {
+	_, err := s.db.Exec(`UPDATE billing_subscriptions SET status='cancelled', updated_at=NOW() WHERE ps_customer_code=$1`, psCustomerCode)
+	return err
+}
+
+func (s *PostgresStore) CreateTransaction(tx BillingTransaction) error {
+	_, err := s.db.Exec(`
+		INSERT INTO billing_transactions (id, org_id, plan_id, amount, currency, status, ps_reference, created_at)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
+		tx.ID, tx.OrgID, tx.PlanID, tx.Amount, tx.Currency, tx.Status, tx.PSReference, tx.CreatedAt)
+	return err
+}
+
+func (s *PostgresStore) GetTransactionByReference(ref string) (*BillingTransaction, error) {
+	var tx BillingTransaction
+	err := s.db.QueryRow(`
+		SELECT id, org_id, plan_id, amount, currency, status, COALESCE(ps_reference,''), created_at
+		FROM billing_transactions WHERE ps_reference=$1`, ref,
+	).Scan(&tx.ID, &tx.OrgID, &tx.PlanID, &tx.Amount, &tx.Currency, &tx.Status, &tx.PSReference, &tx.CreatedAt)
+	if err == sql.ErrNoRows {
+		return nil, nil
+	}
+	return &tx, err
+}
+
+func (s *PostgresStore) UpdateTransactionStatus(ref, status string) error {
+	_, err := s.db.Exec(`UPDATE billing_transactions SET status=$2 WHERE ps_reference=$1`, ref, status)
+	return err
+}
+
+func (s *PostgresStore) ListTransactions(orgID string) ([]BillingTransaction, error) {
+	rows, err := s.db.Query(`
+		SELECT id, org_id, plan_id, amount, currency, status, COALESCE(ps_reference,''), created_at
+		FROM billing_transactions WHERE org_id=$1 ORDER BY created_at DESC LIMIT 50`, orgID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []BillingTransaction
+	for rows.Next() {
+		var tx BillingTransaction
+		if err := rows.Scan(&tx.ID, &tx.OrgID, &tx.PlanID, &tx.Amount, &tx.Currency, &tx.Status, &tx.PSReference, &tx.CreatedAt); err != nil {
+			return nil, err
+		}
+		out = append(out, tx)
+	}
+	if out == nil {
+		out = []BillingTransaction{}
+	}
+	return out, rows.Err()
 }
 
 func (s *PostgresStore) GetUsageStats(orgID string) (UsageStats, error) {

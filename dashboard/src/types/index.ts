@@ -112,3 +112,33 @@ export interface DNSRecord {
   ttl: number
   records: { content: string; disabled: boolean }[]
 }
+
+export interface BillingPlan {
+  id: string
+  name: string
+  amount: number
+  currency: string
+  interval: string
+  features: string[]
+}
+
+export interface Subscription {
+  id: string
+  org_id: string
+  plan_id: string
+  status: 'active' | 'cancelled' | 'past_due'
+  current_period_end?: string
+  created_at: string
+  updated_at: string
+}
+
+export interface BillingTransaction {
+  id: string
+  org_id: string
+  plan_id: string
+  amount: number
+  currency: string
+  status: 'pending' | 'success' | 'failed'
+  ps_reference: string
+  created_at: string
+}

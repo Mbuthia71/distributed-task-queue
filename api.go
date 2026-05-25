@@ -18,6 +18,7 @@ type Server struct {
 	tenants  TenantStore
 	sessions *SessionManager
 	pdns     *PowerDNSClient
+	paystack *PaystackClient
 	mux      *http.ServeMux
 	limiter  *rateLimiter
 }
@@ -29,6 +30,7 @@ func NewServer(queue Queue, store JobStore, tenants TenantStore, sessions *Sessi
 		tenants:  tenants,
 		sessions: sessions,
 		pdns:     NewPowerDNSClient(),
+		paystack: NewPaystackClient(),
 		mux:      http.NewServeMux(),
 		limiter:  newRateLimiter(100, time.Minute),
 	}
@@ -117,6 +119,14 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("GET /dns/zones/{hostname}/records", sm(s.handleListDNSRecords))
 	s.mux.HandleFunc("POST /dns/zones/{hostname}/records", sm(s.handleUpsertDNSRecord))
 	s.mux.HandleFunc("DELETE /dns/zones/{hostname}/records", sm(s.handleDeleteDNSRecord))
+
+	// Billing
+	s.mux.HandleFunc("GET /billing/plans", s.handleGetBillingPlans)
+	s.mux.HandleFunc("GET /billing/subscription", sm(s.handleGetSubscription))
+	s.mux.HandleFunc("POST /billing/initialize", sm(s.handleInitializeBilling))
+	s.mux.HandleFunc("GET /billing/callback", s.handleBillingCallback)
+	s.mux.HandleFunc("POST /billing/webhook", s.handleBillingWebhook)
+	s.mux.HandleFunc("GET /billing/transactions", sm(s.handleGetTransactions))
 }
 
 // RegisterHub mounts the WebSocket endpoint on GET /ws.

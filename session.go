@@ -13,7 +13,7 @@ import (
 )
 
 const (
-	sessionTTL        = 30 * time.Minute
+	sessionTTL        = 24 * time.Hour
 	sessionCookieName = "sc_session"
 	sessionKeyPrefix  = "sess:"
 )

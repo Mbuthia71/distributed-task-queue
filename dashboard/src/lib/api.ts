@@ -1,4 +1,4 @@
-import type { Job, APIKey, Member, UsageData, User, Org, Deployment, Integration, CustomDomain, DNSRecord, Nameserver } from '../types'
+import type { Job, APIKey, Member, UsageData, User, Org, Deployment, Integration, CustomDomain, DNSRecord, Nameserver, BillingPlan, Subscription, BillingTransaction } from '../types'
 
 type AuthResponse = { token: string; user: User; org: Org }
 
@@ -109,4 +109,12 @@ export const api = {
     req<void>('POST', `/dns/zones/${encodeURIComponent(hostname)}/records`, record),
   deleteDNSRecord: (hostname: string, name: string, type: string) =>
     req<void>('DELETE', `/dns/zones/${encodeURIComponent(hostname)}/records`, { name, type }),
+
+  // Billing
+  getBillingPlans: () => req<BillingPlan[]>('GET', '/billing/plans'),
+  getSubscription: () =>
+    req<{ subscription: Subscription | null; plan: BillingPlan | null }>('GET', '/billing/subscription'),
+  initializeBilling: (plan_id: string) =>
+    req<{ authorization_url: string; reference: string }>('POST', '/billing/initialize', { plan_id }),
+  getTransactions: () => req<BillingTransaction[]>('GET', '/billing/transactions'),
 }

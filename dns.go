@@ -101,6 +101,12 @@ func (c *PowerDNSClient) CreateZone(name string) error {
 	}
 	return c.patchZone(fqdn(name), []PDNSRRSet{
 		{
+			Name: fqdn(name), Type: "SOA", TTL: 3600, ChangeType: "REPLACE",
+			Records: []PDNSRecord{{
+				Content: fmt.Sprintf("%s hostmaster.%s 1 10800 3600 604800 300", fqdn(NS1Host), fqdn(name)),
+			}},
+		},
+		{
 			Name: fqdn(name), Type: "NS", TTL: 3600, ChangeType: "REPLACE",
 			Records: []PDNSRecord{{Content: fqdn(NS1Host)}, {Content: fqdn(NS2Host)}},
 		},
