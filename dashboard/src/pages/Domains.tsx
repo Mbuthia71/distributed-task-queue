@@ -246,7 +246,7 @@ export default function Domains() {
               </div>
             ) : (
               <>
-                <div className="grid grid-cols-[2fr_100px_120px_40px] items-center px-5 py-3 border-b border-border">
+                <div className="grid grid-cols-[2fr_100px_120px_76px] items-center px-5 py-3 border-b border-border">
                   {['Domain', 'Delegated', 'Status', ''].map((h, i) => (
                     <p key={i} className="text-ink-tertiary text-xs font-bold uppercase tracking-wider">{h}</p>
                   ))}
@@ -255,7 +255,7 @@ export default function Domains() {
                   {domains.map(d => (
                     <div
                       key={d.id}
-                      className="grid grid-cols-[2fr_100px_120px_40px] items-center px-5 py-4 hover:bg-canvas/60 transition-colors cursor-pointer"
+                      className="grid grid-cols-[2fr_100px_120px_76px] items-center px-5 py-4 hover:bg-canvas/60 transition-colors cursor-pointer"
                       onClick={() => loadRecords(d)}
                     >
                       <div className="flex items-center gap-2.5 min-w-0">
@@ -273,22 +273,28 @@ export default function Domains() {
                           {d.verified ? 'Verified' : 'Pending'}
                         </Badge>
                       </div>
-                      <DropdownMenu
-                        trigger={
-                          <button
-                            className="w-7 h-7 flex items-center justify-center rounded-lg hover:bg-canvas text-ink-tertiary hover:text-ink"
-                            onClick={e => e.stopPropagation()}
-                          >
-                            <MoreHorizontal className="w-4 h-4" />
-                          </button>
-                        }
-                        items={[
-                          { label: 'View DNS records', onClick: () => loadRecords(d) },
-                          { label: 'Copy hostname', onClick: () => { navigator.clipboard.writeText(d.hostname); toast('Copied!', 'success') } },
-                          { separator: true },
-                          { label: 'Remove domain', variant: 'danger', onClick: () => handleDeleteDomain(d.hostname) },
-                        ]}
-                      />
+                      <div className="flex items-center gap-0.5" onClick={e => e.stopPropagation()}>
+                        <button
+                          onClick={() => handleDeleteDomain(d.hostname)}
+                          title="Remove domain"
+                          className="w-7 h-7 flex items-center justify-center rounded-lg hover:bg-danger/10 text-ink-tertiary hover:text-danger transition-colors"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                        <DropdownMenu
+                          trigger={
+                            <button
+                              className="w-7 h-7 flex items-center justify-center rounded-lg hover:bg-canvas text-ink-tertiary hover:text-ink"
+                            >
+                              <MoreHorizontal className="w-4 h-4" />
+                            </button>
+                          }
+                          items={[
+                            { label: 'View DNS records', onClick: () => loadRecords(d) },
+                            { label: 'Copy hostname', onClick: () => { navigator.clipboard.writeText(d.hostname); toast('Copied!', 'success') } },
+                          ]}
+                        />
+                      </div>
                     </div>
                   ))}
                 </div>

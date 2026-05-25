@@ -1,10 +1,10 @@
 import { useState, useEffect } from 'react'
-import { Activity, CheckCircle, XCircle, Clock, Zap, MoreHorizontal, Rocket, Globe, Mail, Key } from 'lucide-react'
+import { Activity, Zap, MoreHorizontal, Rocket, Globe, Mail, Key, ExternalLink } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { api } from '../lib/api'
 import { useWebSocket } from '../hooks/useWebSocket'
 import { useAuth } from '../context/AuthContext'
-import type { Job, UsageData } from '../types'
+import type { Job, UsageData, Deployment } from '../types'
 import Badge from '../components/ui/Badge'
 import Button from '../components/ui/Button'
 import DropdownMenu from '../components/ui/DropdownMenu'
@@ -38,12 +38,13 @@ export default function Dashboard() {
   const { user, org } = useAuth()
   const { events, connected } = useWebSocket()
   const [jobs, setJobs] = useState<Job[]>([])
+  const [deployments, setDeployments] = useState<Deployment[]>([])
   const [usage, setUsage] = useState<UsageData | null>(null)
   const [loading, setLoading] = useState(true)
 
   useEffect(() => {
-    Promise.all([api.listJobs(), api.usage()])
-      .then(([j, u]) => { setJobs(j ?? []); setUsage(u) })
+    Promise.all([api.listJobs(), api.usage(), api.listDeployments()])
+      .then(([j, u, d]) => { setJobs(j ?? []); setUsage(u); setDeployments(d ?? []) })
       .catch(() => {})
       .finally(() => setLoading(false))
   }, [])
@@ -78,8 +79,9 @@ export default function Dashboard() {
       </div>
 
       {/* Stats */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 mb-8">
-        <StatCard label="Active" value={active} sub="jobs running" loading={loading} />
+      <div className="grid grid-cols-2 lg:grid-cols-5 gap-4 mb-8">
+        <StatCard label="Live Deployments" value={deployments.filter(d => d.status === 'live').length} sub="running now" loading={loading} />
+        <StatCard label="Active Jobs" value={active} sub="in queue" loading={loading} />
         <StatCard label="Completed" value={completed} sub="all time" loading={loading} />
         <StatCard label="Failed" value={failed} sub="needs attention" loading={loading} />
         <StatCard label="Emails sent" value={usage?.emails_sent ?? 0} sub="this month" loading={loading} />
@@ -106,13 +108,35 @@ export default function Dashboard() {
                 </div>
               ))}
             </div>
-          ) : jobs.length === 0 ? (
+          ) : jobs.length === 0 && deployments.length === 0 ? (
             <div className="flex flex-col items-center justify-center py-16 text-center">
               <div className="w-12 h-12 bg-canvas rounded-xl flex items-center justify-center mb-3">
-                <Zap className="w-5 h-5 text-ink-disabled" />
+                <Rocket className="w-5 h-5 text-ink-disabled" />
               </div>
-              <p className="text-ink-secondary font-semibold text-sm">No jobs yet</p>
+              <p className="text-ink-secondary font-semibold text-sm">Nothing yet</p>
               <p className="text-ink-tertiary text-xs mt-1">Deploy a project to get started</p>
+            </div>
+          ) : jobs.length === 0 ? (
+            <div className="divide-y divide-border">
+              {deployments.slice(0, 8).map(d => (
+                <div key={d.id} className="flex items-center gap-3 px-5 py-3.5 hover:bg-canvas/50 transition-colors">
+                  <div className="w-8 h-8 bg-canvas rounded-lg flex items-center justify-center flex-shrink-0">
+                    <Rocket className="w-3.5 h-3.5 text-ink-tertiary" />
+                  </div>
+                  <div className="flex-1 min-w-0">
+                    <p className="text-ink text-sm font-semibold truncate">{d.name || d.repo}</p>
+                    <p className="text-ink-tertiary text-xs font-mono">{d.url || d.slug}</p>
+                  </div>
+                  <Badge variant={d.status === 'live' ? 'active' : d.status === 'failed' ? 'failed' : d.status === 'building' ? 'building' : 'pending'}>
+                    {d.status}
+                  </Badge>
+                  {d.url && (
+                    <a href={d.url} target="_blank" rel="noopener" className="w-7 h-7 flex items-center justify-center rounded-lg hover:bg-canvas text-ink-tertiary hover:text-ink transition-colors">
+                      <ExternalLink className="w-3.5 h-3.5" />
+                    </a>
+                  )}
+                </div>
+              ))}
             </div>
           ) : (
             <div className="divide-y divide-border">
