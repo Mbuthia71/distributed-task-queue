@@ -29,23 +29,7 @@ export default function SplashScreen({ onDone }: SplashScreenProps) {
       >
         {/* Logo */}
         <div className="relative">
-          <div className="w-20 h-20 rounded-[22px] bg-ink flex items-center justify-center shadow-card-md">
-            {/* Acacia tree */}
-            <svg width="48" height="48" viewBox="0 0 40 40" fill="none">
-              <ellipse cx="20" cy="31" rx="11" ry="2.5" fill="#2D6A4F" opacity="0.5" />
-              <rect x="18.5" y="19" width="3" height="10" rx="1.5" fill="#F2F0ED" />
-              <ellipse cx="20" cy="17" rx="10" ry="4.5" fill="#52B788" />
-              <ellipse cx="12" cy="18" rx="4" ry="2.5" fill="#74C69D" />
-              <ellipse cx="28" cy="18" rx="4" ry="2.5" fill="#74C69D" />
-              <ellipse cx="20" cy="15.5" rx="8" ry="3.5" fill="#74C69D" />
-              <circle cx="31" cy="10" r="3" fill="#D68910" opacity="0.9" />
-            </svg>
-          </div>
-        </div>
-
-        {/* Name */}
-        <div className="text-center">
-          <h1 className="text-ink text-4xl font-black tracking-tight">Savannah Cloud</h1>
+          <img src="/sav.png" alt="Savannah Cloud" className="h-16 w-auto object-contain" />
         </div>
 
         {/* Tagline */}
