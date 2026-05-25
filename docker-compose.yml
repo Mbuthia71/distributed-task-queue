@@ -25,6 +25,8 @@ services:
       PDNS_API_KEY: "${PDNS_API_KEY:-sc_pdns_key_change_in_prod}"
       PAYSTACK_SECRET_KEY: "${PAYSTACK_SECRET_KEY:-sk_live_09d6c13d46910bdc5bb3d6e63950d11427519633}"
       PAYSTACK_PUBLIC_KEY: "${PAYSTACK_PUBLIC_KEY:-pk_live_7884c617aedbd05dea2f29a4b2cc49cabc97cfc6}"
+      AT_API_KEY: "${AT_API_KEY:-}"
+      AT_USERNAME: "${AT_USERNAME:-sandbox}"
     depends_on:
       redis:
         condition: service_healthy
