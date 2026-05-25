@@ -67,6 +67,7 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("POST /auth/register", s.handleRegister)
 	s.mux.HandleFunc("POST /auth/login", s.handleLogin)
 	s.mux.HandleFunc("POST /auth/logout", s.handleLogout)
+	s.mux.HandleFunc("POST /auth/clerk-exchange", s.handleClerkExchange)
 
 	// Auth (session or JWT)
 	s.mux.HandleFunc("GET /auth/me", sm(s.handleMe))
@@ -295,6 +296,74 @@ func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) {
 	}
 	s.sessions.ClearCookie(w)
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// POST /auth/clerk-exchange
+// Receives a Clerk JWT (Bearer token), verifies it, finds-or-creates the user
+// in our DB, and returns our own JWT + user + org.
+func (s *Server) handleClerkExchange(w http.ResponseWriter, r *http.Request) {
+	bearer := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
+	if bearer == "" {
+		writeErr(w, http.StatusUnauthorized, "missing Bearer token")
+		return
+	}
+
+	clerkUID, err := VerifyClerkToken(bearer)
+	if err != nil {
+		writeErr(w, http.StatusUnauthorized, "invalid clerk token: "+err.Error())
+		return
+	}
+
+	cu, err := FetchClerkUser(clerkUID)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, "clerk user lookup failed: "+err.Error())
+		return
+	}
+	email := cu.PrimaryEmail()
+	if email == "" {
+		writeErr(w, http.StatusBadRequest, "clerk user has no email address")
+		return
+	}
+
+	// Find existing user by email
+	user, err := s.tenants.GetUserByEmail(email)
+	if err != nil {
+		// New user — auto-create org + user
+		name := cu.DisplayName()
+		if name == "" || name == email {
+			name = strings.Split(email, "@")[0]
+		}
+		orgName := name + "'s Workspace"
+		slug := strings.ToLower(strings.ReplaceAll(name, " ", "-")) + "-" + GenerateID()[:6]
+		org := Org{ID: GenerateID(), Name: orgName, Slug: slug, CreatedAt: time.Now()}
+		if createErr := s.tenants.CreateOrg(org); createErr != nil {
+			writeErr(w, http.StatusInternalServerError, "create org failed")
+			return
+		}
+		user = User{
+			ID:           GenerateID(),
+			OrgID:        org.ID,
+			Email:        email,
+			PasswordHash: "",
+			Role:         "owner",
+			CreatedAt:    time.Now(),
+		}
+		if createErr := s.tenants.CreateUser(user); createErr != nil {
+			writeErr(w, http.StatusInternalServerError, "create user failed")
+			return
+		}
+	}
+
+	org, _ := s.tenants.GetOrgByID(user.OrgID)
+	token, err := IssueToken(user)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, "token error")
+		return
+	}
+	if sid, err := s.sessions.Create(r.Context(), user); err == nil {
+		s.sessions.SetCookie(w, sid)
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"token": token, "user": user, "org": org})
 }
 
 // GET /auth/me

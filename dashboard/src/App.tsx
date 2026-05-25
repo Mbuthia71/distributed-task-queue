@@ -1,9 +1,11 @@
 import { useState, useEffect } from 'react'
 import { Routes, Route, Navigate, useLocation } from 'react-router-dom'
+import { ClerkProvider } from '@clerk/clerk-react'
 import Sidebar from './components/Sidebar'
 import ProtectedRoute from './components/ProtectedRoute'
 import SplashScreen from './components/SplashScreen'
 import Login from './pages/Login'
+import ClerkCallback from './pages/ClerkCallback'
 import Join from './pages/Join'
 import Dashboard from './pages/Dashboard'
 import Deployments from './pages/Deployments'
@@ -46,6 +48,8 @@ function Shell({ page }: { page: React.ReactNode }) {
   )
 }
 
+const CLERK_KEY = import.meta.env.VITE_CLERK_PUBLISHABLE_KEY as string
+
 export default function App() {
   const [showSplash, setShowSplash] = useState(() => {
     return !sessionStorage.getItem('sc_splash_shown')
@@ -56,12 +60,13 @@ export default function App() {
   }, [showSplash])
 
   return (
-    <>
+    <ClerkProvider publishableKey={CLERK_KEY} afterSignInUrl="/auth/callback" afterSignUpUrl="/auth/callback">
       {showSplash && <SplashScreen onDone={() => setShowSplash(false)} />}
       {!showSplash && (
         <Routes>
-          <Route path="/login" element={<Login />} />
-          <Route path="/join" element={<Join />} />
+          <Route path="/login"          element={<Login />} />
+          <Route path="/auth/callback"  element={<ClerkCallback />} />
+          <Route path="/join"           element={<Join />} />
           <Route path="/" element={<Navigate to="/dashboard" replace />} />
           <Route path="/dashboard"   element={<Shell page={<Dashboard />} />} />
           <Route path="/deployments" element={<Shell page={<Deployments />} />} />
@@ -75,6 +80,6 @@ export default function App() {
           <Route path="/settings"    element={<Shell page={<Settings />} />} />
         </Routes>
       )}
-    </>
+    </ClerkProvider>
   )
 }
