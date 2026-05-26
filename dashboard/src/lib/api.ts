@@ -51,7 +51,8 @@ export const api = {
   listJobs: (status?: string) =>
     req<Job[]>('GET', `/jobs${status ? `?status=${status}` : ''}`),
   getJob: (id: string) => req<Job>('GET', `/jobs/${id}`),
-  pushJob: (job: { type: string; payload: unknown }) => req<Job>('POST', '/jobs', job),
+  pushJob: (job: { type: string; payload: unknown }) =>
+    req<Job>('POST', '/jobs', { id: crypto.randomUUID(), ...job }),
   getJobLogs: (id: string) => req<{ logs: string[] }>('GET', `/jobs/${id}/logs`),
 
   // API Keys
