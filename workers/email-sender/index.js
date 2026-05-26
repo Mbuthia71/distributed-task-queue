@@ -31,20 +31,27 @@ export default {
       return new Response('Missing required fields: to, from, subject', { status: 400 })
     }
 
-    const payload = {
-      personalizations: [{ to: [{ email: to }] }],
-      from: { email: from, name: 'Savannah Cloud' },
-      subject,
-      content: [
-        ...(html ? [{ type: 'text/html', value: html }] : []),
-        ...(text ? [{ type: 'text/plain', value: text }] : []),
-        ...(!html && !text ? [{ type: 'text/plain', value: subject }] : []),
-      ],
+    if (!env.RESEND_API_KEY) {
+      return new Response(JSON.stringify({ error: 'RESEND_API_KEY not configured' }), {
+        status: 500,
+        headers: { 'Content-Type': 'application/json' },
+      })
     }
 
-    const mc = await fetch('https://api.mailchannels.net/tx/v1/send', {
+    const payload = {
+      from,
+      to: [to],
+      subject,
+      ...(html ? { html } : {}),
+      ...(text ? { text } : {}),
+    }
+
+    const mc = await fetch('https://api.resend.com/emails', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': `Bearer ${env.RESEND_API_KEY}`,
+      },
       body: JSON.stringify(payload),
     })
 
