@@ -35,12 +35,15 @@ export default function Email() {
   const { toast } = useToast()
   const [folder, setFolder] = useState<Folder>('inbox')
   const [filter, setFilter] = useState<EmailFilter>('all')
-  const [emails, setEmails] = useState<EmailItem[]>([])
+  const [emails, setEmails] = useState<EmailItem[]>(() => {
+    try { return JSON.parse(sessionStorage.getItem('sc_sent_emails') ?? '[]') }
+    catch { return [] }
+  })
   const [selected, setSelected] = useState<EmailItem | null>(null)
   const [search, setSearch] = useState('')
   const [composing, setComposing] = useState(false)
-  const [form, setForm] = useState({ to: '', from: 'Savannah Cloud <noreply@mail.savannahcloud.com>', subject: '', body: '' })
-  const [senderOptions, setSenderOptions] = useState<string[]>(['Savannah Cloud <noreply@mail.savannahcloud.com>'])
+  const [form, setForm] = useState({ to: '', from: 'Savannah Cloud <noreply@savannahcloud.com>', subject: '', body: '' })
+  const [senderOptions, setSenderOptions] = useState<string[]>(['Savannah Cloud <noreply@savannahcloud.com>'])
   const [sending, setSending] = useState(false)
   const [loading, setLoading] = useState(false)
 
@@ -50,7 +53,7 @@ export default function Email() {
         const verified = domains.filter(d => d.verified)
         if (verified.length > 0) {
           const extras = verified.map(d => `Savannah Cloud <noreply@${d.hostname}>`)
-          setSenderOptions(['Savannah Cloud <noreply@mail.savannahcloud.com>', ...extras])
+          setSenderOptions(['Savannah Cloud <noreply@savannahcloud.com>', ...extras])
         }
       })
       .catch(() => {})
@@ -77,7 +80,14 @@ export default function Email() {
               folder: 'sent' as Folder,
             }
           })
-        setEmails(sent)
+        setEmails(prev => {
+          // merge fetched with any optimistic entries, dedupe by id
+          const ids = new Set(sent.map(e => e.id))
+          const optimistic = prev.filter(e => !ids.has(e.id))
+          const merged = [...sent, ...optimistic]
+          try { sessionStorage.setItem('sc_sent_emails', JSON.stringify(merged)) } catch {}
+          return merged
+        })
       })
       .catch(() => {})
       .finally(() => setLoading(false))
@@ -95,7 +105,11 @@ export default function Email() {
         preview: form.body.slice(0, 90), body: form.body,
         date: new Date(), read: true, folder: 'sent',
       }
-      setEmails(prev => [sent, ...prev])
+      setEmails(prev => {
+        const next = [sent, ...prev]
+        try { sessionStorage.setItem('sc_sent_emails', JSON.stringify(next)) } catch {}
+        return next
+      })
       setForm(f => ({ ...f, to: '', subject: '', body: '' }))
       setComposing(false)
       setFolder('sent')
