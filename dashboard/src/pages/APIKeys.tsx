@@ -8,13 +8,16 @@ import DropdownMenu from '../components/ui/DropdownMenu'
 import { useToast } from '../components/ui/Toast'
 import { SkeletonRow } from '../components/ui/Skeleton'
 
+const ALL_SCOPES = ['email', 'sms', 'deployments', 'dns', 'jobs']
+
 export default function APIKeys() {
   const { toast } = useToast()
   const [keys, setKeys] = useState<APIKey[]>([])
   const [loading, setLoading] = useState(true)
   const [name, setName] = useState('')
+  const [scopes, setScopes] = useState<string[]>(['*'])
   const [creating, setCreating] = useState(false)
-  const [newKey, setNewKey] = useState<APIKey | null>(null)
+  const [newKey, setNewKey] = useState<{ key: APIKey; raw_key: string } | null>(null)
   const [showKey, setShowKey] = useState(false)
   const [showCreate, setShowCreate] = useState(false)
 
@@ -22,14 +25,22 @@ export default function APIKeys() {
     api.listAPIKeys().then(setKeys).catch(() => {}).finally(() => setLoading(false))
   }, [])
 
+  function toggleScope(s: string) {
+    if (s === '*') { setScopes(['*']); return }
+    setScopes(prev => {
+      const without = prev.filter(x => x !== '*')
+      return without.includes(s) ? without.filter(x => x !== s) || ['*'] : [...without, s]
+    })
+  }
+
   async function handleCreate(e: FormEvent) {
     e.preventDefault()
     setCreating(true)
     try {
-      const k = await api.createAPIKey(name)
-      setNewKey(k)
-      setKeys(prev => [k, ...prev])
-      setName(''); setShowCreate(false)
+      const res = await api.createAPIKey(name, scopes)
+      setNewKey(res)
+      setKeys(prev => [res.key, ...prev])
+      setName(''); setScopes(['*']); setShowCreate(false)
       toast('API key created — copy it now!', 'success')
     } catch (err) {
       toast((err as Error).message, 'error')
@@ -47,16 +58,16 @@ export default function APIKeys() {
 
   return (
     <div className="max-w-4xl">
-      <div className="flex items-center justify-between mb-8">
+      <div className="flex items-center justify-between mb-6 sm:mb-8 gap-3">
         <div>
-          <h1 className="text-ink text-4xl font-black tracking-tight">API Keys</h1>
-          <p className="text-ink-tertiary text-sm mt-1.5">Programmatic access to the Savannah Cloud API</p>
+          <h1 className="text-ink text-2xl sm:text-4xl font-black tracking-tight">API Keys</h1>
+          <p className="text-ink-tertiary text-xs sm:text-sm mt-1">Programmatic access to the Savannah Cloud API</p>
         </div>
-        <Button icon={<Plus className="w-3.5 h-3.5" />} onClick={() => setShowCreate(true)}>Create key +</Button>
+        <Button icon={<Plus className="w-3.5 h-3.5" />} onClick={() => setShowCreate(true)}><span className="hidden sm:inline">Create key</span><span className="sm:hidden">New</span></Button>
       </div>
 
       {/* New key reveal banner */}
-      {newKey?.key && (
+      {newKey?.raw_key && (
         <div className="bg-accent-bg border border-accent/20 rounded-card p-4 mb-5">
           <div className="flex items-center gap-2 mb-3">
             <CheckCircle className="w-4 h-4 text-accent" />
@@ -64,12 +75,12 @@ export default function APIKeys() {
           </div>
           <div className="flex items-center gap-2">
             <code className="flex-1 bg-surface border border-border rounded-card px-3 py-2 text-xs font-mono text-ink overflow-auto">
-              {showKey ? newKey.key : '•'.repeat(40)}
+              {showKey ? newKey.raw_key : '•'.repeat(40)}
             </code>
             <button onClick={() => setShowKey(s => !s)} className="w-8 h-8 flex items-center justify-center rounded-lg hover:bg-border text-ink-tertiary hover:text-ink transition-colors">
               {showKey ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
             </button>
-            <button onClick={() => { navigator.clipboard.writeText(newKey.key!); toast('Copied!', 'success') }}
+            <button onClick={() => { navigator.clipboard.writeText(newKey.raw_key!); toast('Copied!', 'success') }}
               className="w-8 h-8 flex items-center justify-center rounded-lg hover:bg-border text-ink-tertiary hover:text-ink transition-colors">
               <Copy className="w-4 h-4" />
             </button>
@@ -86,20 +97,35 @@ export default function APIKeys() {
             <form onSubmit={handleCreate} className="space-y-4">
               <Input label="Key name" value={name} onChange={e => setName(e.target.value)}
                 required placeholder="e.g. Production CI" icon={<Key className="w-4 h-4" />} />
+              <div>
+                <p className="text-ink text-xs font-semibold mb-2">Scopes</p>
+                <div className="flex flex-wrap gap-2 mb-1">
+                  <button type="button" onClick={() => setScopes(['*'])}
+                    className={`px-2.5 py-1 rounded-full text-xs font-semibold border transition-colors ${
+                      scopes.includes('*') ? 'bg-ink text-surface border-ink' : 'border-border text-ink-tertiary hover:border-ink'
+                    }`}>Full access</button>
+                  {ALL_SCOPES.map(s => (
+                    <button key={s} type="button" onClick={() => toggleScope(s)}
+                      className={`px-2.5 py-1 rounded-full text-xs font-semibold border transition-colors ${
+                        !scopes.includes('*') && scopes.includes(s) ? 'bg-ink text-surface border-ink' : 'border-border text-ink-tertiary hover:border-ink'
+                      }`}>{s}</button>
+                  ))}
+                </div>
+              </div>
               <div className="flex gap-2.5 pt-1">
                 <Button type="submit" loading={creating} className="flex-1">Create key</Button>
                 <Button type="button" variant="secondary" onClick={() => setShowCreate(false)} className="flex-1">Cancel</Button>
               </div>
             </form>
-            <p className="text-ink-tertiary text-xs mt-4 p-3 bg-canvas rounded-card">Keys provide full access to your API. Store them securely — never expose in client-side code.</p>
+            <p className="text-ink-tertiary text-xs mt-4 p-3 bg-canvas rounded-card">Store keys securely — never expose in client-side code.</p>
           </div>
         </div>
       )}
 
       {/* Keys table */}
       <div className="bg-surface rounded-card shadow-card border border-border overflow-hidden">
-        <div className="grid grid-cols-[2fr_1fr_1fr_40px] items-center px-5 py-3 border-b border-border">
-          {['Name', 'Created', 'Last used', ''].map((h, i) => (
+        <div className="hidden sm:grid grid-cols-[2fr_1fr_1fr_1fr_40px] items-center px-5 py-3 border-b border-border">
+          {['Name', 'Scopes', 'Created', 'Last used', ''].map((h, i) => (
             <p key={i} className="text-ink-tertiary text-xs font-bold uppercase tracking-wider">{h}</p>
           ))}
         </div>
@@ -114,15 +140,23 @@ export default function APIKeys() {
         ) : (
           <div className="divide-y divide-border">
             {keys.map(k => (
-              <div key={k.id} className="grid grid-cols-[2fr_1fr_1fr_40px] items-center px-5 py-4 hover:bg-canvas/60 transition-colors">
-                <div className="flex items-center gap-3 min-w-0">
+              <div key={k.id} className="flex sm:grid sm:grid-cols-[2fr_1fr_1fr_1fr_40px] items-center gap-3 sm:gap-0 px-5 py-4 hover:bg-canvas/60 transition-colors">
+                <div className="flex items-center gap-3 min-w-0 flex-1 sm:flex-none">
                   <div className="w-8 h-8 bg-canvas rounded-lg flex items-center justify-center flex-shrink-0">
                     <Key className="w-3.5 h-3.5 text-ink-tertiary" />
                   </div>
-                  <p className="text-ink text-sm font-semibold truncate">{k.name}</p>
+                  <div className="min-w-0">
+                    <p className="text-ink text-sm font-semibold truncate">{k.name}</p>
+                    <p className="text-ink-tertiary text-xs sm:hidden">{new Date(k.created_at).toLocaleDateString('en', { month: 'short', day: 'numeric', year: '2-digit' })}</p>
+                  </div>
                 </div>
-                <p className="text-ink-tertiary text-xs">{new Date(k.created_at).toLocaleDateString('en', { month: 'short', day: 'numeric', year: '2-digit' })}</p>
-                <p className="text-ink-tertiary text-xs">{k.last_used_at ? new Date(k.last_used_at).toLocaleDateString('en', { month: 'short', day: 'numeric' }) : 'Never'}</p>
+                <div className="hidden sm:flex flex-wrap gap-1">
+                  {(k.scopes ?? ['*']).map(s => (
+                    <span key={s} className="px-1.5 py-0.5 bg-canvas border border-border rounded text-[10px] font-mono text-ink-tertiary">{s}</span>
+                  ))}
+                </div>
+                <p className="hidden sm:block text-ink-tertiary text-xs">{new Date(k.created_at).toLocaleDateString('en', { month: 'short', day: 'numeric', year: '2-digit' })}</p>
+                <p className="hidden sm:block text-ink-tertiary text-xs">{k.last_used_at ? new Date(k.last_used_at).toLocaleDateString('en', { month: 'short', day: 'numeric' }) : 'Never'}</p>
                 <DropdownMenu
                   trigger={<button className="w-7 h-7 flex items-center justify-center rounded-lg hover:bg-canvas text-ink-tertiary hover:text-ink"><MoreHorizontal className="w-4 h-4" /></button>}
                   items={[

@@ -180,10 +180,10 @@ export default function Domains() {
   return (
     <div className="max-w-4xl">
       {/* Header */}
-      <div className="flex items-center justify-between mb-6">
+      <div className="flex items-center justify-between mb-6 gap-3">
         <div>
-          <h1 className="text-ink text-4xl font-black tracking-tight">Domains</h1>
-          <p className="text-ink-tertiary text-sm mt-1.5">Custom domains, nameservers and DNS records</p>
+          <h1 className="text-ink text-2xl sm:text-4xl font-black tracking-tight">Domains</h1>
+          <p className="text-ink-tertiary text-xs sm:text-sm mt-1">Custom domains, nameservers and DNS records</p>
         </div>
         {tab === 'domains' && (
           <Button icon={<Plus className="w-3.5 h-3.5" />} onClick={() => setShowAdd(true)}>

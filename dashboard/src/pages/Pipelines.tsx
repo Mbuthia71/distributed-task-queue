@@ -4,15 +4,15 @@ import Button from '../components/ui/Button'
 export default function Pipelines() {
   return (
     <div className="max-w-4xl">
-      <div className="flex items-center justify-between mb-8">
+      <div className="flex items-center justify-between mb-6 sm:mb-8 gap-3">
         <div>
-          <h1 className="text-ink text-4xl font-black tracking-tight">Pipelines</h1>
-          <p className="text-ink-tertiary text-sm mt-1.5">Automate build, test, and deploy workflows</p>
+          <h1 className="text-ink text-2xl sm:text-4xl font-black tracking-tight">Pipelines</h1>
+          <p className="text-ink-tertiary text-xs sm:text-sm mt-1">Automate build, test, and deploy workflows</p>
         </div>
-        <Button icon={<Plus className="w-3.5 h-3.5" />}>New pipeline +</Button>
+        <Button icon={<Plus className="w-3.5 h-3.5" />}><span className="hidden sm:inline">New pipeline</span><span className="sm:hidden">New</span></Button>
       </div>
 
-      <div className="grid grid-cols-3 gap-4 mb-8">
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-6 sm:mb-8">
         {[
           { label: 'Total runs', value: '0' },
           { label: 'Passing', value: '0' },

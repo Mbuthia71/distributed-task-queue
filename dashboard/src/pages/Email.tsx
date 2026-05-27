@@ -1,7 +1,7 @@
 import { useState, useEffect, FormEvent } from 'react'
 import {
   Mail, Send, FileText, Trash2, Plus, Search, Reply,
-  Forward, Trash, Settings, FolderPlus, Star, X, Inbox as InboxIcon,
+  Forward, Trash, Settings, FolderPlus, Star, X, Inbox as InboxIcon, ChevronLeft,
 } from 'lucide-react'
 import { api } from '../lib/api'
 import { useToast } from '../components/ui/Toast'
@@ -31,13 +31,18 @@ const timeAgo = (d: Date) => {
   return d.toLocaleDateString('en', { month: 'short', day: 'numeric' })
 }
 
+type MobileView = 'folders' | 'list' | 'detail'
+
 export default function Email() {
   const { toast } = useToast()
   const [folder, setFolder] = useState<Folder>('inbox')
   const [filter, setFilter] = useState<EmailFilter>('all')
+  const [mobileView, setMobileView] = useState<MobileView>('list')
   const [emails, setEmails] = useState<EmailItem[]>(() => {
-    try { return JSON.parse(sessionStorage.getItem('sc_sent_emails') ?? '[]') }
-    catch { return [] }
+    try {
+      const raw = JSON.parse(sessionStorage.getItem('sc_sent_emails') ?? '[]')
+      return raw.map((e: any) => ({ ...e, date: new Date(e.date) }))
+    } catch { return [] }
   })
   const [selected, setSelected] = useState<EmailItem | null>(null)
   const [search, setSearch] = useState('')
@@ -61,7 +66,7 @@ export default function Email() {
 
   useEffect(() => {
     setLoading(true)
-    api.listJobs('completed')
+    api.listJobs('done')
       .then(jobs => {
         const sent: EmailItem[] = (jobs ?? [])
           .filter(j => j.type === 'send_email')
@@ -70,12 +75,12 @@ export default function Email() {
             try { p = typeof j.payload === 'string' ? JSON.parse(j.payload) : (j.payload as any) ?? {} } catch {}
             return {
               id: j.id,
-              from: 'noreply@savannahcloud.io',
+              from: p.from ?? 'noreply@savannahcloud.com',
               to: p.to ?? '—',
               subject: p.subject ?? '(no subject)',
               preview: (p.body ?? '').slice(0, 90),
               body: p.body ?? p.html ?? '',
-              date: new Date((j as any).created_at ?? Date.now()),
+              date: new Date(j.created_at ?? Date.now()),
               read: true,
               folder: 'sent' as Folder,
             }
@@ -114,6 +119,7 @@ export default function Email() {
       setComposing(false)
       setFolder('sent')
       setSelected(sent)
+      setMobileView('detail')
     } catch (err) {
       toast((err as Error).message, 'error')
     } finally {
@@ -135,10 +141,13 @@ export default function Email() {
 
   return (
     <div className="relative flex overflow-hidden rounded-xl border border-border shadow-card"
-      style={{ height: 'calc(100vh - 110px)' }}>
+      style={{ height: 'calc(100vh - 160px)' }}
+      // on md+ use 110px offset, on mobile account for top+bottom bars
+    >
 
       {/* ── LEFT SIDEBAR ──────────────────────────────────── */}
-      <div className="w-52 flex-shrink-0 flex flex-col bg-zinc-900 rounded-l-xl">
+      <div className={`flex-shrink-0 flex flex-col bg-zinc-900 rounded-l-xl
+        ${mobileView === 'folders' ? 'flex w-full md:w-52' : 'hidden md:flex md:w-52'}`}>
         <div className="px-4 pt-5 pb-4 flex items-center gap-2.5">
           <div className="w-7 h-7 rounded-lg bg-accent flex items-center justify-center">
             <Mail className="w-3.5 h-3.5 text-white" />
@@ -155,7 +164,7 @@ export default function Email() {
 
         <nav className="flex-1 px-2 space-y-0.5 overflow-y-auto">
           {navFolders.map(f => (
-            <button key={f.key} onClick={() => { setFolder(f.key); setSelected(null) }}
+            <button key={f.key} onClick={() => { setFolder(f.key); setSelected(null); setMobileView('list') }}
               className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-sm font-medium transition-colors ${
                 folder === f.key ? 'bg-white/10 text-white' : 'text-zinc-400 hover:text-white hover:bg-white/5'
               }`}>
@@ -188,9 +197,15 @@ export default function Email() {
       </div>
 
       {/* ── EMAIL LIST ─────────────────────────────────────── */}
-      <div className="w-72 flex-shrink-0 flex flex-col border-r border-border bg-surface overflow-hidden">
-        <div className="px-4 pt-4 pb-3 flex items-center justify-between border-b border-border">
-          <h2 className="text-ink font-black text-lg">{navFolders.find(f => f.key === folder)?.label}</h2>
+      <div className={`flex-shrink-0 flex flex-col border-r border-border bg-surface overflow-hidden
+        ${mobileView === 'list' ? 'flex w-full md:w-72' : 'hidden md:flex md:w-72'}`}>
+        <div className="px-4 pt-4 pb-3 flex items-center gap-2 justify-between border-b border-border">
+          <div className="flex items-center gap-1">
+            <button onClick={() => setMobileView('folders')} className="md:hidden w-7 h-7 flex items-center justify-center rounded-lg hover:bg-canvas text-ink-tertiary">
+              <ChevronLeft className="w-4 h-4" />
+            </button>
+            <h2 className="text-ink font-black text-lg">{navFolders.find(f => f.key === folder)?.label}</h2>
+          </div>
           <button onClick={() => { setComposing(true); setSelected(null) }}
             className="w-7 h-7 rounded-full bg-accent text-white flex items-center justify-center hover:bg-accent/90 transition-colors">
             <Plus className="w-3.5 h-3.5" />
@@ -229,7 +244,7 @@ export default function Email() {
           ) : (
             listEmails.map(email => (
               <button key={email.id}
-                onClick={() => { setSelected(email); setComposing(false); setEmails(prev => prev.map(e => e.id === email.id ? { ...e, read: true } : e)) }}
+                onClick={() => { setSelected(email); setComposing(false); setMobileView('detail'); setEmails(prev => prev.map(e => e.id === email.id ? { ...e, read: true } : e)) }}
                 className={`w-full text-left flex gap-3 px-4 py-3.5 hover:bg-canvas transition-colors border-b border-border/40 ${
                   selected?.id === email.id ? 'bg-accent/5 border-l-2 border-l-accent' : ''
                 }`}>
@@ -257,12 +272,18 @@ export default function Email() {
       </div>
 
       {/* ── DETAIL / COMPOSE ──────────────────────────────── */}
-      <div className="flex-1 flex flex-col bg-surface overflow-hidden">
+      <div className={`flex-col bg-surface overflow-hidden flex-1
+        ${mobileView === 'detail' || composing ? 'flex' : 'hidden md:flex'}`}>
         {composing ? (
           <>
             <div className="flex items-center justify-between px-5 py-3 border-b border-border bg-zinc-900">
-              <span className="text-white font-semibold text-sm">New Message</span>
-              <button onClick={() => setComposing(false)} className="text-zinc-400 hover:text-white transition-colors">
+              <div className="flex items-center gap-2">
+                <button onClick={() => { setComposing(false); setMobileView('list') }} className="md:hidden text-zinc-400 hover:text-white transition-colors">
+                  <ChevronLeft className="w-4 h-4" />
+                </button>
+                <span className="text-white font-semibold text-sm">New Message</span>
+              </div>
+              <button onClick={() => { setComposing(false); setMobileView('list') }} className="text-zinc-400 hover:text-white transition-colors">
                 <X className="w-4 h-4" />
               </button>
             </div>
@@ -309,6 +330,9 @@ export default function Email() {
         ) : (
           <>
             <div className="flex items-center gap-1 px-4 py-3 border-b border-border flex-wrap">
+              <button onClick={() => setMobileView('list')} className="md:hidden flex items-center gap-1 px-2 py-1.5 rounded-xl text-sm text-ink-tertiary hover:bg-canvas transition-colors mr-1">
+                <ChevronLeft className="w-4 h-4" />
+              </button>
               <button className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-sm text-ink-secondary hover:bg-canvas hover:text-ink transition-colors">
                 <Reply className="w-3.5 h-3.5" /> Reply
               </button>

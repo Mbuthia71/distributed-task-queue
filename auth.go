@@ -39,8 +39,19 @@ type APIKey struct {
 	Name        string     `json:"name"`
 	Prefix      string     `json:"prefix"`
 	KeyHash     string     `json:"-"`
+	Scopes      []string   `json:"scopes"` // e.g. ["email","sms","deployments","dns"] or ["*"]
 	CreatedAt   time.Time  `json:"created_at"`
 	LastUsedAt  *time.Time `json:"last_used_at,omitempty"`
+}
+
+// HasScope reports whether the key grants access to the given service.
+func (k APIKey) HasScope(service string) bool {
+	for _, s := range k.Scopes {
+		if s == "*" || s == service {
+			return true
+		}
+	}
+	return false
 }
 
 // Claims are embedded in JWT tokens.

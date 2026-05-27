@@ -123,12 +123,14 @@ export default function Deployments() {
 
   return (
     <div className="max-w-5xl">
-      <div className="flex items-start justify-between mb-8">
+      <div className="flex items-start justify-between mb-6 sm:mb-8 gap-3">
         <div>
-          <h1 className="text-ink text-4xl font-black tracking-tight">Deployments</h1>
-          <p className="text-ink-tertiary text-sm mt-1.5">Deploy Vite / React apps directly from GitHub</p>
+          <h1 className="text-ink text-2xl sm:text-4xl font-black tracking-tight">Deployments</h1>
+          <p className="text-ink-tertiary text-xs sm:text-sm mt-1">Deploy Vite / React apps directly from GitHub</p>
         </div>
-        <Button icon={<Plus className="w-4 h-4" />} onClick={() => setShowModal(true)}>New deployment</Button>
+        <Button icon={<Plus className="w-4 h-4" />} onClick={() => setShowModal(true)}>
+          <span className="hidden sm:inline">New deployment</span>
+        </Button>
       </div>
 
       {loading ? <SkeletonTable rows={3} cols={4} /> : deployments.length === 0 ? (
@@ -140,7 +142,35 @@ export default function Deployments() {
         </div>
       ) : (
         <div className="bg-surface rounded-card shadow-card border border-border overflow-hidden">
-          <table className="w-full text-sm">
+          {/* Mobile card list */}
+          <div className="sm:hidden divide-y divide-border">
+            {deployments.map(d => {
+              const isActive = d.status === 'building' || d.status === 'queued'
+              return (
+                <div key={d.id} onClick={() => setSelected(d)}
+                  className={`flex items-center gap-3 px-4 py-4 cursor-pointer hover:bg-canvas/50 transition-colors ${isActive ? 'bg-amber-500/5' : ''}`}>
+                  <div className={`w-9 h-9 rounded-lg flex items-center justify-center flex-shrink-0 ${
+                    isActive ? 'bg-amber-500/20' : d.status === 'live' ? 'bg-accent/20' : d.status === 'failed' ? 'bg-danger/20' : 'bg-ink'
+                  }`}>
+                    {isActive ? <Loader2 className="w-4 h-4 text-amber-500 animate-spin" />
+                      : d.status === 'live' ? <CheckCircle2 className="w-4 h-4 text-accent" />
+                      : d.status === 'failed' ? <XCircle className="w-4 h-4 text-danger" />
+                      : <GitBranch className="w-4 h-4 text-surface" />}
+                  </div>
+                  <div className="flex-1 min-w-0">
+                    <p className="text-ink text-sm font-semibold truncate">{d.name || d.repo}</p>
+                    <p className="text-ink-tertiary text-xs truncate">{d.repo} · {d.branch}</p>
+                  </div>
+                  <div className="flex flex-col items-end gap-1 flex-shrink-0">
+                    <Badge variant={statusVariant(d.status)}>{d.status}</Badge>
+                    <span className="text-ink-disabled text-[10px]">{fmtDate(d.created_at)}</span>
+                  </div>
+                </div>
+              )
+            })}
+          </div>
+          {/* Desktop table */}
+          <table className="hidden sm:table w-full text-sm">
             <thead>
               <tr className="border-b border-border">
                 <th className="text-left px-5 py-3 text-ink-tertiary font-semibold text-xs uppercase tracking-wide">Project</th>

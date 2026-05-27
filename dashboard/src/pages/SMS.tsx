@@ -52,12 +52,12 @@ export default function SMS() {
 
   return (
     <div className="max-w-4xl">
-      <div className="mb-8">
-        <h1 className="text-ink text-4xl font-black tracking-tight">SMS</h1>
-        <p className="text-ink-tertiary text-sm mt-1.5">Send SMS messages via Africa's Talking</p>
+      <div className="mb-6 sm:mb-8">
+        <h1 className="text-ink text-2xl sm:text-4xl font-black tracking-tight">SMS</h1>
+        <p className="text-ink-tertiary text-xs sm:text-sm mt-1">Send SMS messages via Africa's Talking</p>
       </div>
 
-      <div className="grid grid-cols-3 gap-4 mb-8">
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-6 sm:mb-8">
         {[
           { label: 'Sent today', value: String(history.filter(s => s.status === 'sent').length) },
           { label: 'Failed', value: String(history.filter(s => s.status === 'failed').length) },

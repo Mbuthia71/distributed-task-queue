@@ -52,12 +52,13 @@ export const api = {
     req<Job[]>('GET', `/jobs${status ? `?status=${status}` : ''}`),
   getJob: (id: string) => req<Job>('GET', `/jobs/${id}`),
   pushJob: (job: { type: string; payload: unknown }) =>
-    req<Job>('POST', '/jobs', { id: crypto.randomUUID(), ...job }),
+    req<Job>('POST', '/jobs', { id: (typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2)}`), ...job }),
   getJobLogs: (id: string) => req<{ logs: string[] }>('GET', `/jobs/${id}/logs`),
 
   // API Keys
   listAPIKeys: () => req<APIKey[]>('GET', '/api-keys'),
-  createAPIKey: (name: string) => req<APIKey>('POST', '/api-keys', { name }),
+  createAPIKey: (name: string, scopes: string[] = ['*']) =>
+    req<{ key: APIKey; raw_key: string }>('POST', '/api-keys', { name, scopes }),
   deleteAPIKey: (id: string) => req<void>('DELETE', `/api-keys/${id}`),
 
   // Usage

@@ -28,9 +28,9 @@ function StatCard({ label, value, sub, loading }: { label: string; value: string
 }
 
 const statusVariant: Record<string, 'active' | 'failed' | 'pending' | 'building' | 'inactive'> = {
-  completed: 'active',
+  done: 'active',
   failed: 'failed',
-  running: 'building',
+  processing: 'building',
   pending: 'pending',
 }
 
@@ -49,37 +49,37 @@ export default function Dashboard() {
       .finally(() => setLoading(false))
   }, [])
 
-  const completed = jobs.filter(j => j.status === 'completed').length
+  const completed = jobs.filter(j => j.status === 'done').length
   const failed = jobs.filter(j => j.status === 'failed').length
-  const active = jobs.filter(j => j.status === 'running' || j.status === 'pending').length
+  const active = jobs.filter(j => j.status === 'processing' || j.status === 'pending').length
 
   return (
     <div className="max-w-5xl">
       {/* Header */}
-      <div className="mb-8">
-        <div className="flex items-center justify-between">
+      <div className="mb-6 sm:mb-8">
+        <div className="flex items-start sm:items-center justify-between gap-3">
           <div>
-            <h1 className="text-ink text-4xl font-black tracking-tight">Dashboard</h1>
-            <p className="text-ink-tertiary text-sm mt-1.5">
+            <h1 className="text-ink text-2xl sm:text-4xl font-black tracking-tight">Dashboard</h1>
+            <p className="text-ink-tertiary text-xs sm:text-sm mt-1">
               {org?.name} · Welcome back, {user?.email?.split('@')[0]}
             </p>
           </div>
-          <div className="flex items-center gap-2.5">
-            <span className={`inline-flex items-center gap-1.5 text-xs font-semibold px-3 py-1.5 rounded-full ${
+          <div className="flex items-center gap-2 flex-shrink-0">
+            <span className={`inline-flex items-center gap-1.5 text-xs font-semibold px-2.5 py-1.5 rounded-full ${
               connected ? 'bg-accent-bg text-accent' : 'bg-surface text-ink-tertiary border border-border'
             }`}>
               <Activity className="w-3 h-3" />
-              {connected ? 'Live' : 'Offline'}
+              <span className="hidden sm:inline">{connected ? 'Live' : 'Offline'}</span>
             </span>
             <Button variant="primary" size="sm" icon={<Rocket className="w-3.5 h-3.5" />} onClick={() => {}}>
-              New deployment
+              <span className="hidden sm:inline">New deployment</span>
             </Button>
           </div>
         </div>
       </div>
 
       {/* Stats */}
-      <div className="grid grid-cols-2 lg:grid-cols-5 gap-4 mb-8">
+      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3 sm:gap-4 mb-6 sm:mb-8">
         <StatCard label="Live Deployments" value={deployments.filter(d => d.status === 'live').length} sub="running now" loading={loading} />
         <StatCard label="Active Jobs" value={active} sub="in queue" loading={loading} />
         <StatCard label="Completed" value={completed} sub="all time" loading={loading} />

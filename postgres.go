@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"strings"
 	"time"
 
 	_ "github.com/jackc/pgx/v5/stdlib"
@@ -51,6 +52,7 @@ CREATE TABLE IF NOT EXISTS jobs (
 
 ALTER TABLE jobs ADD COLUMN IF NOT EXISTS org_id TEXT;
 ALTER TABLE deployments ADD COLUMN IF NOT EXISTS env_vars TEXT NOT NULL DEFAULT '{}';
+ALTER TABLE api_keys ADD COLUMN IF NOT EXISTS scopes TEXT NOT NULL DEFAULT '*';
 
 CREATE TABLE IF NOT EXISTS invites (
     id          TEXT PRIMARY KEY,
@@ -292,6 +294,16 @@ type scanner interface {
 	Scan(dest ...any) error
 }
 
+// CountEmailJobsThisMonth returns how many send_email jobs the org has enqueued this calendar month.
+func (s *PostgresStore) CountEmailJobsThisMonth(orgID string) (int, error) {
+	var n int
+	err := s.db.QueryRow(
+		`SELECT COUNT(*) FROM jobs WHERE org_id=$1 AND type='send_email'
+		 AND created_at >= date_trunc('month', NOW())`, orgID,
+	).Scan(&n)
+	return n, err
+}
+
 func (s *PostgresStore) UpdatePayload(jobID string, payload []byte) error {
 	_, err := s.db.Exec(
 		`UPDATE jobs SET payload=$1, updated_at=$2 WHERE id=$3`,
@@ -365,9 +377,13 @@ func (s *PostgresStore) GetUserByID(id string) (User, error) {
 }
 
 func (s *PostgresStore) CreateAPIKey(key APIKey) error {
+	scopes := strings.Join(key.Scopes, ",")
+	if scopes == "" {
+		scopes = "*"
+	}
 	_, err := s.db.Exec(
-		`INSERT INTO api_keys (id, org_id, name, prefix, key_hash, created_at) VALUES ($1,$2,$3,$4,$5,$6)`,
-		key.ID, key.OrgID, key.Name, key.Prefix, key.KeyHash, key.CreatedAt,
+		`INSERT INTO api_keys (id, org_id, name, prefix, key_hash, scopes, created_at) VALUES ($1,$2,$3,$4,$5,$6,$7)`,
+		key.ID, key.OrgID, key.Name, key.Prefix, key.KeyHash, scopes, key.CreatedAt,
 	)
 	return err
 }
@@ -375,11 +391,17 @@ func (s *PostgresStore) CreateAPIKey(key APIKey) error {
 func (s *PostgresStore) GetAPIKeyByHash(hash string) (APIKey, error) {
 	var k APIKey
 	var lastUsed sql.NullTime
+	var scopes string
 	err := s.db.QueryRow(
-		`SELECT id, org_id, name, prefix, key_hash, created_at, last_used_at FROM api_keys WHERE key_hash=$1`, hash,
-	).Scan(&k.ID, &k.OrgID, &k.Name, &k.Prefix, &k.KeyHash, &k.CreatedAt, &lastUsed)
+		`SELECT id, org_id, name, prefix, key_hash, scopes, created_at, last_used_at FROM api_keys WHERE key_hash=$1`, hash,
+	).Scan(&k.ID, &k.OrgID, &k.Name, &k.Prefix, &k.KeyHash, &scopes, &k.CreatedAt, &lastUsed)
 	if err == sql.ErrNoRows {
 		return k, ErrJobNotFound
+	}
+	if scopes != "" && scopes != "*" {
+		k.Scopes = strings.Split(scopes, ",")
+	} else {
+		k.Scopes = []string{"*"}
 	}
 	if lastUsed.Valid {
 		k.LastUsedAt = &lastUsed.Time
@@ -389,7 +411,7 @@ func (s *PostgresStore) GetAPIKeyByHash(hash string) (APIKey, error) {
 
 func (s *PostgresStore) ListAPIKeys(orgID string) ([]APIKey, error) {
 	rows, err := s.db.Query(
-		`SELECT id, org_id, name, prefix, key_hash, created_at, last_used_at FROM api_keys WHERE org_id=$1 ORDER BY created_at DESC`, orgID,
+		`SELECT id, org_id, name, prefix, key_hash, scopes, created_at, last_used_at FROM api_keys WHERE org_id=$1 ORDER BY created_at DESC`, orgID,
 	)
 	if err != nil {
 		return nil, err
@@ -399,8 +421,14 @@ func (s *PostgresStore) ListAPIKeys(orgID string) ([]APIKey, error) {
 	for rows.Next() {
 		var k APIKey
 		var lastUsed sql.NullTime
-		if err := rows.Scan(&k.ID, &k.OrgID, &k.Name, &k.Prefix, &k.KeyHash, &k.CreatedAt, &lastUsed); err != nil {
+		var scopes string
+		if err := rows.Scan(&k.ID, &k.OrgID, &k.Name, &k.Prefix, &k.KeyHash, &scopes, &k.CreatedAt, &lastUsed); err != nil {
 			return nil, err
+		}
+		if scopes != "" && scopes != "*" {
+			k.Scopes = strings.Split(scopes, ",")
+		} else {
+			k.Scopes = []string{"*"}
 		}
 		if lastUsed.Valid {
 			k.LastUsedAt = &lastUsed.Time

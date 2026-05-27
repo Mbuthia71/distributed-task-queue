@@ -90,9 +90,9 @@ export default function Billing() {
 
   return (
     <div className="max-w-4xl">
-      <div className="mb-8">
-        <h1 className="text-ink text-4xl font-black tracking-tight">Billing & Usage</h1>
-        <p className="text-ink-tertiary text-sm mt-1.5">Manage your plan and view payment history</p>
+      <div className="mb-6 sm:mb-8">
+        <h1 className="text-ink text-2xl sm:text-4xl font-black tracking-tight">Billing & Usage</h1>
+        <p className="text-ink-tertiary text-xs sm:text-sm mt-1">Manage your plan and view payment history</p>
       </div>
 
       {/* Current plan banner */}

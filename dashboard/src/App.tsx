@@ -30,7 +30,7 @@ function AppShell({ children }: { children: React.ReactNode }) {
   return (
     <div className="min-h-screen bg-canvas flex">
       <Sidebar />
-      <main className="ml-56 flex-1 p-8 min-h-screen max-w-full">
+      <main className="flex-1 p-4 sm:p-6 md:p-8 md:ml-56 min-h-screen max-w-full pb-20 md:pb-8">
         {children}
       </main>
     </div>

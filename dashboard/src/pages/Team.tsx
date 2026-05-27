@@ -75,10 +75,10 @@ export default function Team() {
   return (
     <div className="max-w-4xl">
       {/* Header */}
-      <div className="flex items-center justify-between mb-8">
+      <div className="flex items-center justify-between mb-6 sm:mb-8 gap-3">
         <div>
-          <h1 className="text-ink text-4xl font-black tracking-tight">Team</h1>
-          <p className="text-ink-tertiary text-sm mt-1.5">Manage your organization members and roles</p>
+          <h1 className="text-ink text-2xl sm:text-4xl font-black tracking-tight">Team</h1>
+          <p className="text-ink-tertiary text-xs sm:text-sm mt-1">Manage your organization members and roles</p>
         </div>
         <Button icon={<UserPlus className="w-3.5 h-3.5" />} onClick={() => setShowInvite(true)}>
           Invite member +

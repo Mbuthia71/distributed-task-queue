@@ -393,15 +393,19 @@ func (s *Server) handleListAPIKeys(w http.ResponseWriter, r *http.Request) {
 }
 
 // POST /api-keys
-// Body: { "name":"CI pipeline key" }
+// Body: { "name":"CI pipeline key", "scopes":["email","sms"] }
 func (s *Server) handleCreateAPIKey(w http.ResponseWriter, r *http.Request) {
 	claims, _ := ClaimsFromCtx(r.Context())
 	var body struct {
-		Name string `json:"name"`
+		Name   string   `json:"name"`
+		Scopes []string `json:"scopes"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil || body.Name == "" {
 		writeErr(w, http.StatusBadRequest, "name is required")
 		return
+	}
+	if len(body.Scopes) == 0 {
+		body.Scopes = []string{"*"}
 	}
 	raw, hash, err := GenerateAPIKey()
 	if err != nil {
@@ -414,12 +418,14 @@ func (s *Server) handleCreateAPIKey(w http.ResponseWriter, r *http.Request) {
 		Name:      body.Name,
 		Prefix:    raw[:12],
 		KeyHash:   hash,
+		Scopes:    body.Scopes,
 		CreatedAt: time.Now(),
 	}
 	if err := s.tenants.CreateAPIKey(key); err != nil {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
+	key.KeyHash = ""
 	writeJSON(w, http.StatusCreated, map[string]any{"key": key, "raw_key": raw})
 }
 
@@ -433,6 +439,8 @@ func (s *Server) handleDeleteAPIKey(w http.ResponseWriter, r *http.Request) {
 	}
 	w.WriteHeader(http.StatusNoContent)
 }
+
+const emailMonthlyLimit = 100
 
 // POST /jobs
 func (s *Server) handlePushJob(w http.ResponseWriter, r *http.Request) {
@@ -449,6 +457,15 @@ func (s *Server) handlePushJob(w http.ResponseWriter, r *http.Request) {
 	if job.Type == "" {
 		writeErr(w, http.StatusBadRequest, "type is required")
 		return
+	}
+	if job.Type == "send_email" && orgID != "" {
+		if pg, ok := s.store.(*PostgresStore); ok {
+			count, err := pg.CountEmailJobsThisMonth(orgID)
+			if err == nil && count >= emailMonthlyLimit {
+				writeErr(w, http.StatusTooManyRequests, fmt.Sprintf("monthly email limit of %d reached — upgrade your plan", emailMonthlyLimit))
+				return
+			}
+		}
 	}
 	if job.MaxRetries == 0 {
 		job.MaxRetries = 3

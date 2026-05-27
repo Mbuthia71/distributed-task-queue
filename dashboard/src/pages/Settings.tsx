@@ -38,14 +38,29 @@ export default function Settings() {
 
   return (
     <div className="max-w-4xl">
-      <div className="mb-8">
-        <h1 className="text-ink text-4xl font-black tracking-tight">Settings</h1>
-        <p className="text-ink-tertiary text-sm mt-1.5">Manage your account and organization preferences</p>
+      <div className="mb-6 sm:mb-8">
+        <h1 className="text-ink text-2xl sm:text-4xl font-black tracking-tight">Settings</h1>
+        <p className="text-ink-tertiary text-xs sm:text-sm mt-1">Manage your account and organization preferences</p>
+      </div>
+
+      {/* Mobile: horizontal scroll tabs */}
+      <div className="sm:hidden flex gap-1 overflow-x-auto pb-2 mb-4 scrollbar-hide">
+        {tabs.map(t => {
+          const Icon = t.icon
+          return (
+            <button key={t.id} onClick={() => setTab(t.id)}
+              className={`flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-semibold whitespace-nowrap flex-shrink-0 transition-all ${
+                tab === t.id ? 'bg-surface shadow-card border border-border text-ink' : 'text-ink-tertiary hover:text-ink'
+              }`}>
+              <Icon className="w-3.5 h-3.5 flex-shrink-0" />{t.label}
+            </button>
+          )
+        })}
       </div>
 
       <div className="flex gap-5">
-        {/* Tabs nav */}
-        <nav className="w-40 flex-shrink-0">
+        {/* Desktop: vertical nav */}
+        <nav className="hidden sm:block w-40 flex-shrink-0">
           <ul className="space-y-0.5">
             {tabs.map(t => {
               const Icon = t.icon
@@ -66,7 +81,7 @@ export default function Settings() {
         </nav>
 
         {/* Content panel */}
-        <div className="flex-1 bg-surface rounded-card shadow-card border border-border p-6">
+        <div className="flex-1 bg-surface rounded-card shadow-card border border-border p-4 sm:p-6">
           {tab === 'profile' && (
             <form onSubmit={handleSave} className="space-y-5 max-w-sm">
               <div>

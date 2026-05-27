@@ -1,7 +1,7 @@
 import { useState, useRef, useEffect, ReactNode } from 'react'
 
 export interface MenuItem {
-  label: string
+  label?: string
   icon?: ReactNode
   variant?: 'default' | 'danger'
   onClick?: () => void

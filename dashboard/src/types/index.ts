@@ -22,11 +22,10 @@ export interface AuthState {
 export interface Job {
   id: string
   type: string
-  status: 'pending' | 'running' | 'completed' | 'failed'
-  payload: string
-  result?: string
-  error?: string
-  attempts: number
+  status: 'pending' | 'processing' | 'done' | 'failed'
+  payload: unknown
+  retries: number
+  max_retries: number
   created_at: string
   updated_at: string
 }
@@ -35,6 +34,8 @@ export interface APIKey {
   id: string
   name: string
   key?: string
+  scopes: string[]
+  prefix?: string
   created_at: string
   last_used_at?: string
 }
