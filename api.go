@@ -1114,13 +1114,6 @@ func (s *Server) handleMapboxProxy(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Validate the key against cloud_mapping_keys table
-	pg, ok := s.tenants.(*PostgresStore)
-	if !ok {
-		writeErr(w, http.StatusNotImplemented, "not supported")
-		return
-	}
-
 	// For now, accept any key starting with savannah_map_live_
 	// In production, validate against database
 	if !strings.HasPrefix(apiKey, "savannah_map_live_") {
@@ -1132,6 +1125,7 @@ func (s *Server) handleMapboxProxy(w http.ResponseWriter, r *http.Request) {
 	origin := r.Header.Get("Origin")
 	if origin != "" {
 		// TODO: Validate origin against key's allowed_domains
+		_ = origin
 	}
 
 	// Build Mapbox API URL
