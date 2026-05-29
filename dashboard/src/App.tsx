@@ -16,6 +16,7 @@ import Billing from './pages/Billing'
 import APIKeys from './pages/APIKeys'
 import Settings from './pages/Settings'
 import SMS from './pages/SMS'
+import Infrastructure from './pages/Infrastructure'
 
 function PageWrapper({ children }: { children: React.ReactNode }) {
   const { pathname } = useLocation()
@@ -68,9 +69,10 @@ export default function App() {
           <Route path="/dashboard"   element={<Shell page={<Dashboard />} />} />
           <Route path="/deployments" element={<Shell page={<Deployments />} />} />
           <Route path="/pipelines"   element={<Shell page={<Pipelines />} />} />
-          <Route path="/domains"     element={<Shell page={<Domains />} />} />
-          <Route path="/email"       element={<Shell page={<Email />} />} />
-          <Route path="/sms"         element={<Shell page={<SMS />} />} />
+          <Route path="/domains"        element={<Shell page={<Domains />} />} />
+          <Route path="/infrastructure" element={<Shell page={<Infrastructure />} />} />
+          <Route path="/email"          element={<Shell page={<Email />} />} />
+          <Route path="/sms"            element={<Shell page={<SMS />} />} />
           <Route path="/team"        element={<Shell page={<Team />} />} />
           <Route path="/billing"     element={<Shell page={<Billing />} />} />
           <Route path="/api-keys"    element={<Shell page={<APIKeys />} />} />

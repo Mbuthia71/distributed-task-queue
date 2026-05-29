@@ -28,6 +28,7 @@ services:
       AT_API_KEY: "${AT_API_KEY:-}"
       AT_USERNAME: "${AT_USERNAME:-sandbox}"
       WORKER_EMAIL_URL: "${WORKER_EMAIL_URL:-https://savannah-email.allan-mbuthia-nganga.workers.dev}"
+      MAPBOX_PUBLIC_KEY: "${MAPBOX_PUBLIC_KEY:-pk.eyJ1IjoibWJ1dGhzeTcxIiwiYSI6ImNtbDI4NXYweTBhZ2szcnM1d3pmaGNhY2UifQ.Rb0gO7wjrBqb2hWLSapWxg}"
       WORKER_SECRET: "${WORKER_SECRET:-}"
       CLERK_SECRET_KEY: "${CLERK_SECRET_KEY:-}"
       CLERK_PUBLISHABLE_KEY: "${CLERK_PUBLISHABLE_KEY:-}"

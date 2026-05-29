@@ -1,7 +1,7 @@
 import { useState, useEffect, FormEvent } from 'react'
 import { Key, Plus, Trash2, Copy, CheckCircle, Eye, EyeOff, MoreHorizontal } from 'lucide-react'
 import { api } from '../lib/api'
-import type { APIKey } from '../types'
+import type { APIKey } from '../types/index'
 import Button from '../components/ui/Button'
 import Input from '../components/ui/Input'
 import DropdownMenu from '../components/ui/DropdownMenu'
@@ -61,9 +61,41 @@ export default function APIKeys() {
       <div className="flex items-center justify-between mb-6 sm:mb-8 gap-3">
         <div>
           <h1 className="text-ink text-2xl sm:text-4xl font-black tracking-tight">API Keys</h1>
-          <p className="text-ink-tertiary text-xs sm:text-sm mt-1">Programmatic access to the Savannah Cloud API</p>
+          <p className="text-ink-tertiary text-xs sm:text-sm mt-1">Programmatic access to Savannah Cloud services</p>
         </div>
         <Button icon={<Plus className="w-3.5 h-3.5" />} onClick={() => setShowCreate(true)}><span className="hidden sm:inline">Create key</span><span className="sm:hidden">New</span></Button>
+      </div>
+
+      {/* API Usage Guide */}
+      <div className="bg-surface rounded-card shadow-card border border-border p-5 mb-6">
+        <h2 className="text-ink font-bold text-sm mb-3">How to use API keys</h2>
+        <div className="space-y-4">
+          <div>
+            <p className="text-ink text-xs font-semibold mb-1">SMS API (requires <code className="bg-canvas px-1.5 py-0.5 rounded text-[10px]">sms</code> scope)</p>
+            <code className="block bg-canvas border border-border rounded p-2 text-[10px] font-mono text-ink-tertiary overflow-x-auto">
+              POST https://api.savannahcloud.com/sms/send<br/>
+              Authorization: Bearer rtq_xxx<br/>
+              {{"to": "+254712345678", "message": "Hello"}}
+            </code>
+          </div>
+          <div>
+            <p className="text-ink text-xs font-semibold mb-1">Email API (requires <code className="bg-canvas px-1.5 py-0.5 rounded text-[10px]">email</code> scope)</p>
+            <code className="block bg-canvas border border-border rounded p-2 text-[10px] font-mono text-ink-tertiary overflow-x-auto">
+              POST https://api.savannahcloud.com/email/send<br/>
+              Authorization: Bearer rtq_xxx<br/>
+              {{"to": "user@example.com", "subject": "Hello", "body": "Hi there"}}
+            </code>
+          </div>
+          <div>
+            <p className="text-ink text-xs font-semibold mb-1">MCP Server (for Cursor/Claude/Windsurf)</p>
+            <code className="block bg-canvas border border-border rounded p-2 text-[10px] font-mono text-ink-tertiary overflow-x-auto">
+              Endpoint: https://api.savannahcloud.com/mcp<br/>
+              SSE: https://api.savannahcloud.com/mcp/sse<br/>
+              Auth: X-API-Key: rtq_xxx
+            </code>
+          </div>
+          <p className="text-ink-tertiary text-xs">Full docs at <a href="https://docs.savannahcloud.com" target="_blank" rel="noopener noreferrer" className="text-accent hover:underline">docs.savannahcloud.com</a></p>
+        </div>
       </div>
 
       {/* New key reveal banner */}

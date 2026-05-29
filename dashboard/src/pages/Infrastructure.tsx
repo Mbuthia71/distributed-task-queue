@@ -1,0 +1,374 @@
+import { useState, useEffect } from 'react'
+import { MessageSquare, Plus, Trash2, Copy, Check, BarChart3, Server, Globe, Mail, Map, KeyRound, Eye, EyeOff, RefreshCw } from 'lucide-react'
+import Button from '../components/ui/Button'
+import Input from '../components/ui/Input'
+import Badge from '../components/ui/Badge'
+import { useToast } from '../components/ui/Toast'
+
+interface CloudKey {
+  id: string
+  name: string
+  api_key: string
+  sender_id?: string
+  verified_sender_domain?: string
+  allowed_domains?: string[]
+  is_active: boolean
+  created_at: string
+}
+
+interface UsageStats {
+  sent_this_month: number
+  delivered: number
+  failed: number
+  credits_used: number
+}
+
+export default function Infrastructure() {
+  const { toast } = useToast()
+  const [activeTab, setActiveTab] = useState<'sms' | 'email' | 'mapping'>('sms')
+  const [showCreateModal, setShowCreateModal] = useState(false)
+  const [smsKeys, setSMSKeys] = useState<CloudKey[]>([])
+  const [emailKeys, setEmailKeys] = useState<CloudKey[]>([])
+  const [mappingKeys, setMappingKeys] = useState<CloudKey[]>([])
+  const [smsStats, setSMSStats] = useState<UsageStats>({ sent_this_month: 0, delivered: 0, failed: 0, credits_used: 0 })
+  const [emailStats, setEmailStats] = useState<UsageStats>({ sent_this_month: 0, delivered: 0, failed: 0, credits_used: 0 })
+  const [loading, setLoading] = useState(true)
+
+  useEffect(() => {
+    loadKeys()
+  }, [])
+
+  async function loadKeys() {
+    setLoading(true)
+    try {
+      // Mock data for demo - replace with actual API calls
+      setSMSKeys([
+        { id: '1', name: 'Production SMS', api_key: 'savannah_sms_live_abc123xyz', sender_id: 'SAVANNAH', is_active: true, created_at: '2024-01-15' },
+        { id: '2', name: 'Development SMS', api_key: 'savannah_sms_live_def456uvw', sender_id: 'TEST', is_active: false, created_at: '2024-02-20' },
+      ])
+      setEmailKeys([
+        { id: '1', name: 'App Transactional Emails', api_key: 'savannah_mail_live_ghi789rst', verified_sender_domain: 'myapp.com', is_active: true, created_at: '2024-01-10' },
+      ])
+      setMappingKeys([
+        { id: '1', name: 'Production Map', api_key: 'savannah_map_live_jkl012opq', allowed_domains: ['myapp.com', 'localhost:3000'], is_active: true, created_at: '2024-01-05' },
+      ])
+      setSMSStats({ sent_this_month: 15420, delivered: 15280, failed: 140, credits_used: 1542 })
+      setEmailStats({ sent_this_month: 8930, delivered: 8890, failed: 40, credits_used: 893 })
+    } catch (e) {
+      toast('Failed to load infrastructure keys', 'error')
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  function copyKey(key: string) {
+    navigator.clipboard.writeText(key)
+    toast('API key copied to clipboard', 'success')
+  }
+
+  return (
+    <div className="max-w-6xl">
+      <div className="mb-6 sm:mb-8">
+        <h1 className="text-ink text-2xl sm:text-4xl font-black tracking-tight">Cloud Infrastructure</h1>
+        <p className="text-ink-tertiary text-xs sm:text-sm mt-1">Unified API services for SMS, Email, and Mapping</p>
+      </div>
+
+      {/* Service Tabs */}
+      <div className="flex gap-2 mb-6">
+        {[
+          { key: 'sms', label: 'SMS Infrastructure', icon: <MessageSquare className="w-4 h-4" /> },
+          { key: 'email', label: 'Email Engine', icon: <Mail className="w-4 h-4" /> },
+          { key: 'mapping', label: 'Mapping Services', icon: <Map className="w-4 h-4" /> },
+        ].map(tab => (
+          <button
+            key={tab.key}
+            onClick={() => setActiveTab(tab.key as any)}
+            className={`flex items-center gap-2 px-4 py-2.5 rounded-lg text-sm font-semibold transition-all ${
+              activeTab === tab.key
+                ? 'bg-ink text-white shadow-lg'
+                : 'bg-surface text-ink-secondary hover:bg-canvas border border-border'
+            }`}
+          >
+            {tab.icon}{tab.label}
+          </button>
+        ))}
+      </div>
+
+      {loading ? (
+        <div className="bg-surface rounded-card border border-border p-12 text-center">
+          <RefreshCw className="w-8 h-8 text-ink-disabled mx-auto mb-3 animate-spin" />
+          <p className="text-ink-tertiary text-sm">Loading infrastructure...</p>
+        </div>
+      ) : (
+        <>
+          {activeTab === 'sms' && <SMSInfrastructure smsKeys={smsKeys} stats={smsStats} onCopy={copyKey} onRefresh={loadKeys} />}
+          {activeTab === 'email' && <EmailInfrastructure emailKeys={emailKeys} stats={emailStats} onCopy={copyKey} onRefresh={loadKeys} />}
+          {activeTab === 'mapping' && <MappingInfrastructure mappingKeys={mappingKeys} onCopy={copyKey} onRefresh={loadKeys} />}
+        </>
+      )}
+    </div>
+  )
+}
+
+function SMSInfrastructure({ smsKeys, stats, onCopy, onRefresh }: { smsKeys: CloudKey[]; stats: UsageStats; onCopy: (k: string) => void; onRefresh: () => void }) {
+  return (
+    <div className="space-y-6">
+      {/* Stats Grid */}
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
+        {[
+          { label: 'Sent This Month', value: stats.sent_this_month.toLocaleString(), icon: <MessageSquare className="w-4 h-4" /> },
+          { label: 'Delivered', value: stats.delivered.toLocaleString(), icon: <Check className="w-4 h-4" /> },
+          { label: 'Failed', value: stats.failed.toLocaleString(), icon: <Server className="w-4 h-4" /> },
+          { label: 'Credits Used', value: stats.credits_used.toLocaleString(), icon: <BarChart3 className="w-4 h-4" /> },
+        ].map(s => (
+          <div key={s.label} className="bg-surface rounded-card shadow-card border border-border p-4">
+            <div className="flex items-center gap-2 mb-2">
+              <div className="p-1.5 bg-accent/10 rounded-lg text-accent">{s.icon}</div>
+              <p className="text-ink-tertiary text-xs font-semibold uppercase tracking-wider">{s.label}</p>
+            </div>
+            <p className="text-ink text-xl font-black tracking-tight">{s.value}</p>
+          </div>
+        ))}
+      </div>
+
+      {/* Keys Table */}
+      <div className="bg-surface rounded-card shadow-card border border-border overflow-hidden">
+        <div className="px-6 py-4 border-b border-border flex items-center justify-between">
+          <h2 className="text-ink font-bold text-base">SMS API Keys</h2>
+          <Button size="sm" icon={<RefreshCw className="w-3.5 h-3.5" />} onClick={onRefresh}>Refresh</Button>
+        </div>
+        <div className="divide-y divide-border">
+          {smsKeys.map(key => (
+            <div key={key.id} className="px-6 py-4 flex items-center justify-between gap-4">
+              <div className="flex-1 min-w-0">
+                <div className="flex items-center gap-2 mb-1">
+                  <p className="text-ink font-semibold text-sm">{key.name}</p>
+                  {key.is_active ? <Badge variant="active">Active</Badge> : <Badge variant="pending">Inactive</Badge>}
+                </div>
+                <div className="flex items-center gap-2">
+                  <code className="text-xs font-mono text-ink-secondary bg-canvas px-2 py-1 rounded">{key.api_key}</code>
+                  <button onClick={() => onCopy(key.api_key)} className="text-ink-tertiary hover:text-accent">
+                    <Copy className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+                <p className="text-ink-tertiary text-xs mt-1">Sender ID: {key.sender_id}</p>
+              </div>
+              <div className="text-right">
+                <p className="text-ink-tertiary text-xs">Created {new Date(key.created_at).toLocaleDateString()}</p>
+              </div>
+            </div>
+          ))}
+        </div>
+      </div>
+
+      {/* API Documentation */}
+      <div className="bg-surface rounded-card shadow-card border border-border p-6">
+        <h2 className="text-ink font-bold text-base mb-4 flex items-center gap-2">
+          <KeyRound className="w-4 h-4" />API Documentation
+        </h2>
+        <div className="space-y-4">
+          <div>
+            <p className="text-ink-tertiary text-xs font-semibold mb-2">Endpoint</p>
+            <code className="block bg-canvas border border-border rounded p-3 text-xs font-mono text-ink">
+              POST https://api.savannahcloud.co.ke/v1/sms/send
+            </code>
+          </div>
+          <div>
+            <p className="text-ink-tertiary text-xs font-semibold mb-2">Headers</p>
+            <code className="block bg-canvas border border-border rounded p-3 text-xs font-mono text-ink">
+              Authorization: Bearer savannah_sms_live_...
+            </code>
+          </div>
+          <div>
+            <p className="text-ink-tertiary text-xs font-semibold mb-2">Payload</p>
+            <code className="block bg-canvas border border-border rounded p-3 text-xs font-mono text-ink">
+              {`{ "to": "+2547XXXXXXXX", "message": "Your verification code is 1234." }`}
+            </code>
+          </div>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+function EmailInfrastructure({ emailKeys, stats, onCopy, onRefresh }: { emailKeys: CloudKey[]; stats: UsageStats; onCopy: (k: string) => void; onRefresh: () => void }) {
+  return (
+    <div className="space-y-6">
+      {/* Stats Grid */}
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
+        {[
+          { label: 'Sent This Month', value: stats.sent_this_month.toLocaleString(), icon: <Mail className="w-4 h-4" /> },
+          { label: 'Delivered', value: stats.delivered.toLocaleString(), icon: <Check className="w-4 h-4" /> },
+          { label: 'Bounced', value: stats.failed.toLocaleString(), icon: <Server className="w-4 h-4" /> },
+          { label: 'Credits Used', value: stats.credits_used.toLocaleString(), icon: <BarChart3 className="w-4 h-4" /> },
+        ].map(s => (
+          <div key={s.label} className="bg-surface rounded-card shadow-card border border-border p-4">
+            <div className="flex items-center gap-2 mb-2">
+              <div className="p-1.5 bg-accent/10 rounded-lg text-accent">{s.icon}</div>
+              <p className="text-ink-tertiary text-xs font-semibold uppercase tracking-wider">{s.label}</p>
+            </div>
+            <p className="text-ink text-xl font-black tracking-tight">{s.value}</p>
+          </div>
+        ))}
+      </div>
+
+      {/* Keys Table */}
+      <div className="bg-surface rounded-card shadow-card border border-border overflow-hidden">
+        <div className="px-6 py-4 border-b border-border flex items-center justify-between">
+          <h2 className="text-ink font-bold text-base">Email API Keys</h2>
+          <Button size="sm" icon={<RefreshCw className="w-3.5 h-3.5" />} onClick={onRefresh}>Refresh</Button>
+        </div>
+        <div className="divide-y divide-border">
+          {emailKeys.map(key => (
+            <div key={key.id} className="px-6 py-4 flex items-center justify-between gap-4">
+              <div className="flex-1 min-w-0">
+                <div className="flex items-center gap-2 mb-1">
+                  <p className="text-ink font-semibold text-sm">{key.name}</p>
+                  {key.is_active ? <Badge variant="active">Active</Badge> : <Badge variant="pending">Inactive</Badge>}
+                </div>
+                <div className="flex items-center gap-2">
+                  <code className="text-xs font-mono text-ink-secondary bg-canvas px-2 py-1 rounded">{key.api_key}</code>
+                  <button onClick={() => onCopy(key.api_key)} className="text-ink-tertiary hover:text-accent">
+                    <Copy className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+                {key.verified_sender_domain && (
+                  <div className="flex items-center gap-2 mt-1">
+                    <Globe className="w-3 h-3 text-ink-tertiary" />
+                    <p className="text-ink-tertiary text-xs">Domain: {key.verified_sender_domain}</p>
+                    <Badge variant="active" size="sm">Verified</Badge>
+                  </div>
+                )}
+              </div>
+              <div className="text-right">
+                <p className="text-ink-tertiary text-xs">Created {new Date(key.created_at).toLocaleDateString()}</p>
+              </div>
+            </div>
+          ))}
+        </div>
+      </div>
+
+      {/* Domain Verification Instructions */}
+      <div className="bg-surface rounded-card shadow-card border border-border p-6">
+        <h2 className="text-ink font-bold text-base mb-4 flex items-center gap-2">
+          <Globe className="w-4 h-4" />Domain Verification
+        </h2>
+        <p className="text-ink-tertiary text-sm mb-4">Add these DNS records to your domain provider to verify your sender domain:</p>
+        <div className="space-y-3">
+          <div className="bg-canvas border border-border rounded p-3">
+            <p className="text-ink-tertiary text-xs font-semibold mb-1">SPF Record</p>
+            <code className="text-xs font-mono text-ink">v=spf1 include:savannahcloud.com ~all</code>
+          </div>
+          <div className="bg-canvas border border-border rounded p-3">
+            <p className="text-ink-tertiary text-xs font-semibold mb-1">DKIM Record</p>
+            <code className="text-xs font-mono text-ink">savannah._domainkey.yourdomain.com TXT "v=DKIM1; k=rsa; p=..."</code>
+          </div>
+          <div className="bg-canvas border border-border rounded p-3">
+            <p className="text-ink-tertiary text-xs font-semibold mb-1">DMARC Record</p>
+            <code className="text-xs font-mono text-ink">_dmarc.yourdomain.com TXT "v=DMARC1; p=none; rua=mailto:dmarc@yourdomain.com"</code>
+          </div>
+        </div>
+      </div>
+
+      {/* API Documentation */}
+      <div className="bg-surface rounded-card shadow-card border border-border p-6">
+        <h2 className="text-ink font-bold text-base mb-4 flex items-center gap-2">
+          <KeyRound className="w-4 h-4" />API Documentation
+        </h2>
+        <div className="space-y-4">
+          <div>
+            <p className="text-ink-tertiary text-xs font-semibold mb-2">Endpoint</p>
+            <code className="block bg-canvas border border-border rounded p-3 text-xs font-mono text-ink">
+              POST https://api.savannahcloud.co.ke/v1/email/send
+            </code>
+          </div>
+          <div>
+            <p className="text-ink-tertiary text-xs font-semibold mb-2">Headers</p>
+            <code className="block bg-canvas border border-border rounded p-3 text-xs font-mono text-ink">
+              Authorization: Bearer savannah_mail_live_...
+            </code>
+          </div>
+          <div>
+            <p className="text-ink-tertiary text-xs font-semibold mb-2">Payload</p>
+            <code className="block bg-canvas border border-border rounded p-3 text-xs font-mono text-ink">
+              {`{ "from": "no-reply@yourdomain.com", "to": "customer@example.com", "subject": "Your Order Receipt", "html": "<h1>Thank you for your purchase...</h1>" }`}
+            </code>
+          </div>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+function MappingInfrastructure({ mappingKeys, onCopy, onRefresh }: { mappingKeys: CloudKey[]; onCopy: (k: string) => void; onRefresh: () => void }) {
+  return (
+    <div className="space-y-6">
+      {/* Keys Table */}
+      <div className="bg-surface rounded-card shadow-card border border-border overflow-hidden">
+        <div className="px-6 py-4 border-b border-border flex items-center justify-between">
+          <h2 className="text-ink font-bold text-base">Mapping API Keys</h2>
+          <Button size="sm" icon={<RefreshCw className="w-3.5 h-3.5" />} onClick={onRefresh}>Refresh</Button>
+        </div>
+        <div className="divide-y divide-border">
+          {mappingKeys.map(key => (
+            <div key={key.id} className="px-6 py-4 flex items-center justify-between gap-4">
+              <div className="flex-1 min-w-0">
+                <div className="flex items-center gap-2 mb-1">
+                  <p className="text-ink font-semibold text-sm">{key.name}</p>
+                  {key.is_active ? <Badge variant="active">Active</Badge> : <Badge variant="pending">Inactive</Badge>}
+                </div>
+                <div className="flex items-center gap-2">
+                  <code className="text-xs font-mono text-ink-secondary bg-canvas px-2 py-1 rounded">{key.api_key}</code>
+                  <button onClick={() => onCopy(key.api_key)} className="text-ink-tertiary hover:text-accent">
+                    <Copy className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+                {key.allowed_domains && key.allowed_domains.length > 0 && (
+                  <div className="flex items-center gap-2 mt-1 flex-wrap">
+                    <Globe className="w-3 h-3 text-ink-tertiary" />
+                    {key.allowed_domains.map(d => (
+                      <span key={d} className="text-xs bg-canvas border border-border px-2 py-0.5 rounded text-ink-secondary">{d}</span>
+                    ))}
+                  </div>
+                )}
+              </div>
+              <div className="text-right">
+                <p className="text-ink-tertiary text-xs">Created {new Date(key.created_at).toLocaleDateString()}</p>
+              </div>
+            </div>
+          ))}
+        </div>
+      </div>
+
+      {/* API Documentation */}
+      <div className="bg-surface rounded-card shadow-card border border-border p-6">
+        <h2 className="text-ink font-bold text-base mb-4 flex items-center gap-2">
+          <KeyRound className="w-4 h-4" />API Documentation
+        </h2>
+        <div className="space-y-4">
+          <div>
+            <p className="text-ink-tertiary text-xs font-semibold mb-2">Tile URL Format</p>
+            <code className="block bg-canvas border border-border rounded p-3 text-xs font-mono text-ink break-all">
+              https://api.savannahcloud.co.ke/v1/maps/styles/v1/mapbox/streets-v11/tiles/{'{z}/{x}/{y}'}?key=YOUR_SAVANNAH_KEY
+            </code>
+          </div>
+          <div>
+            <p className="text-ink-tertiary text-xs font-semibold mb-2">Mapbox GL JS Initialization</p>
+            <code className="block bg-canvas border border-border rounded p-3 text-xs font-mono text-ink">
+              {`new mapboxgl.Map({
+  container: 'map',
+  style: 'https://api.savannahcloud.co.ke/v1/maps/styles/v1/mapbox/streets-v11?key=YOUR_SAVANNAH_KEY',
+  center: [36.8219, -1.2921],
+  zoom: 12
+})`}
+            </code>
+          </div>
+          <div className="bg-amber-500/8 border border-amber-500/20 rounded p-3">
+            <p className="text-amber-500 text-xs font-semibold mb-1">Security Note</p>
+            <p className="text-amber-500/80 text-xs">Your Mapbox keys are never exposed to the client. All requests are proxied through Savannah Cloud's secure backend.</p>
+          </div>
+        </div>
+      </div>
+    </div>
+  )
+}

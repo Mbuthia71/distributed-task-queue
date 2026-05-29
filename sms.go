@@ -103,3 +103,24 @@ func (s *Server) handleSendSMS(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, http.StatusOK, map[string]string{"status": "sent"})
 }
+
+// handleSendEmail  POST /email/send  — direct (non-queued) email send
+func (s *Server) handleSendEmail(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		To      string `json:"to"`
+		Subject string `json:"subject"`
+		Body    string `json:"body"`
+		HTML    string `json:"html"`
+		From    string `json:"from"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil || body.To == "" {
+		writeErr(w, http.StatusBadRequest, "to is required")
+		return
+	}
+	raw, _ := json.Marshal(EmailPayload{To: body.To, Subject: body.Subject, Body: body.Body, HTML: body.HTML, From: body.From})
+	if err := SendEmailHandler(raw); err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"status": "sent"})
+}

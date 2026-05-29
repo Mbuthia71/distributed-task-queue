@@ -70,6 +70,9 @@ export interface Deployment {
   job_id: string
   created_at: string
   updated_at: string
+  custom_domain?: string
+  custom_domain_verified?: boolean
+  custom_domain_ssl?: boolean
 }
 
 export interface Integration {

@@ -8,20 +8,23 @@ import (
 
 // Deployment tracks a single static-site deploy triggered from the console.
 type Deployment struct {
-	ID        string            `json:"id"`
-	OrgID     string            `json:"org_id"`
-	Name      string            `json:"name"`
-	Repo      string            `json:"repo"`
-	Branch    string            `json:"branch"`
-	Slug      string            `json:"slug"`
-	Status    string            `json:"status"`
-	URL       string            `json:"url"`
-	BuildLogs string            `json:"build_logs,omitempty"`
-	CommitSHA string            `json:"commit_sha"`
-	JobID     string            `json:"job_id"`
-	EnvVars   map[string]string `json:"env_vars,omitempty"`
-	CreatedAt time.Time         `json:"created_at"`
-	UpdatedAt time.Time         `json:"updated_at"`
+	ID                   string            `json:"id"`
+	OrgID                string            `json:"org_id"`
+	Name                 string            `json:"name"`
+	Repo                 string            `json:"repo"`
+	Branch               string            `json:"branch"`
+	Slug                 string            `json:"slug"`
+	Status               string            `json:"status"`
+	URL                  string            `json:"url"`
+	BuildLogs            string            `json:"build_logs,omitempty"`
+	CommitSHA            string            `json:"commit_sha"`
+	JobID                string            `json:"job_id"`
+	EnvVars              map[string]string `json:"env_vars,omitempty"`
+	CustomDomain         string            `json:"custom_domain,omitempty"`
+	CustomDomainVerified bool              `json:"custom_domain_verified"`
+	CustomDomainSSL      bool              `json:"custom_domain_ssl"`
+	CreatedAt            time.Time         `json:"created_at"`
+	UpdatedAt            time.Time         `json:"updated_at"`
 }
 
 // Integration stores third-party service credentials for an org.
@@ -44,10 +47,12 @@ func (s *PostgresStore) CreateDeployment(d Deployment) error {
 	}
 	_, err := s.db.Exec(`
 		INSERT INTO deployments
-			(id, org_id, name, repo, branch, slug, status, url, build_logs, commit_sha, job_id, env_vars, created_at, updated_at)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)`,
+			(id, org_id, name, repo, branch, slug, status, url, build_logs, commit_sha, job_id, env_vars, custom_domain, custom_domain_verified, custom_domain_ssl, created_at, updated_at)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17)`,
 		d.ID, d.OrgID, d.Name, d.Repo, d.Branch, d.Slug, d.Status,
-		d.URL, d.BuildLogs, d.CommitSHA, d.JobID, string(envJSON), d.CreatedAt, d.UpdatedAt,
+		d.URL, d.BuildLogs, d.CommitSHA, d.JobID, string(envJSON),
+		d.CustomDomain, d.CustomDomainVerified, d.CustomDomainSSL,
+		d.CreatedAt, d.UpdatedAt,
 	)
 	return err
 }
@@ -56,11 +61,12 @@ func (s *PostgresStore) GetDeployment(id, orgID string) (Deployment, error) {
 	var d Deployment
 	var envJSON string
 	err := s.db.QueryRow(`
-		SELECT id, org_id, name, repo, branch, slug, status, url, build_logs, commit_sha, job_id, env_vars, created_at, updated_at
+		SELECT id, org_id, name, repo, branch, slug, status, url, build_logs, commit_sha, job_id, env_vars, custom_domain, custom_domain_verified, custom_domain_ssl, created_at, updated_at
 		FROM deployments WHERE id=$1 AND org_id=$2`, id, orgID,
 	).Scan(&d.ID, &d.OrgID, &d.Name, &d.Repo, &d.Branch, &d.Slug,
 		&d.Status, &d.URL, &d.BuildLogs, &d.CommitSHA, &d.JobID,
-		&envJSON, &d.CreatedAt, &d.UpdatedAt)
+		&envJSON, &d.CustomDomain, &d.CustomDomainVerified, &d.CustomDomainSSL,
+		&d.CreatedAt, &d.UpdatedAt)
 	if err == sql.ErrNoRows {
 		return d, ErrJobNotFound
 	}
@@ -70,7 +76,7 @@ func (s *PostgresStore) GetDeployment(id, orgID string) (Deployment, error) {
 
 func (s *PostgresStore) ListDeployments(orgID string) ([]Deployment, error) {
 	rows, err := s.db.Query(`
-		SELECT id, org_id, name, repo, branch, slug, status, url, build_logs, commit_sha, job_id, env_vars, created_at, updated_at
+		SELECT id, org_id, name, repo, branch, slug, status, url, build_logs, commit_sha, job_id, env_vars, custom_domain, custom_domain_verified, custom_domain_ssl, created_at, updated_at
 		FROM deployments WHERE org_id=$1 ORDER BY created_at DESC`, orgID)
 	if err != nil {
 		return nil, err
@@ -82,7 +88,8 @@ func (s *PostgresStore) ListDeployments(orgID string) ([]Deployment, error) {
 		var envJSON string
 		if err := rows.Scan(&d.ID, &d.OrgID, &d.Name, &d.Repo, &d.Branch, &d.Slug,
 			&d.Status, &d.URL, &d.BuildLogs, &d.CommitSHA, &d.JobID,
-			&envJSON, &d.CreatedAt, &d.UpdatedAt); err != nil {
+			&envJSON, &d.CustomDomain, &d.CustomDomainVerified, &d.CustomDomainSSL,
+			&d.CreatedAt, &d.UpdatedAt); err != nil {
 			return nil, err
 		}
 		_ = json.Unmarshal([]byte(envJSON), &d.EnvVars)
@@ -135,6 +142,24 @@ func (s *PostgresStore) GetDeploymentEnvVars(id, orgID string) (map[string]strin
 		vars = map[string]string{}
 	}
 	return vars, nil
+}
+
+func (s *PostgresStore) SetDeploymentCustomDomain(id, orgID, domain string) error {
+	_, err := s.db.Exec(`UPDATE deployments SET custom_domain=$1, custom_domain_verified=false, custom_domain_ssl=false, updated_at=$2 WHERE id=$3 AND org_id=$4`,
+		domain, time.Now(), id, orgID)
+	return err
+}
+
+func (s *PostgresStore) VerifyDeploymentCustomDomain(id, orgID string, verified bool) error {
+	_, err := s.db.Exec(`UPDATE deployments SET custom_domain_verified=$1, updated_at=$2 WHERE id=$3 AND org_id=$4`,
+		verified, time.Now(), id, orgID)
+	return err
+}
+
+func (s *PostgresStore) SetDeploymentCustomDomainSSL(id, orgID string, ssl bool) error {
+	_, err := s.db.Exec(`UPDATE deployments SET custom_domain_ssl=$1, updated_at=$2 WHERE id=$3 AND org_id=$4`,
+		ssl, time.Now(), id, orgID)
+	return err
 }
 
 // --- Integrations ---------------------------------------------------------

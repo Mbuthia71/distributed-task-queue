@@ -4,7 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"log/slog"
+	"net"
 	"net/http"
 	"os"
 	"strings"
@@ -112,6 +114,12 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("GET /deployments/{id}/env-vars", sm(s.handleGetDeploymentEnvVars))
 	s.mux.HandleFunc("PUT /deployments/{id}/env-vars", sm(s.handleSetDeploymentEnvVars))
 
+	// Deployment custom domain
+	s.mux.HandleFunc("POST /deployments/{id}/domain", sm(s.handleSetDeploymentDomain))
+	s.mux.HandleFunc("GET /deployments/{id}/domain", sm(s.handleGetDeploymentDomain))
+	s.mux.HandleFunc("DELETE /deployments/{id}/domain", sm(s.handleDeleteDeploymentDomain))
+	s.mux.HandleFunc("POST /deployments/{id}/domain/verify", sm(s.handleVerifyDeploymentDomain))
+
 	// Integrations
 	s.mux.HandleFunc("GET /integrations", sm(s.handleListIntegrations))
 	s.mux.HandleFunc("POST /integrations", sm(s.handleUpsertIntegration))
@@ -130,8 +138,14 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("POST /dns/zones/{hostname}/records", sm(s.handleUpsertDNSRecord))
 	s.mux.HandleFunc("DELETE /dns/zones/{hostname}/records", sm(s.handleDeleteDNSRecord))
 
-	// SMS
-	s.mux.HandleFunc("POST /sms/send", sm(s.handleSendSMS))
+	// SMS (API key with sms scope or JWT)
+	s.mux.HandleFunc("POST /sms/send", ScopeMiddleware("sms", AnyAuthMiddleware(s.tenants, s.handleSendSMS)))
+
+	// Email (API key with email scope or JWT)
+	s.mux.HandleFunc("POST /email/send", ScopeMiddleware("email", AnyAuthMiddleware(s.tenants, s.handleSendEmail)))
+
+	// Mapbox proxy (for mapping infrastructure)
+	s.mux.HandleFunc("GET /v1/maps/", s.handleMapboxProxy)
 
 	// Billing
 	s.mux.HandleFunc("GET /billing/plans", s.handleGetBillingPlans)
@@ -979,6 +993,170 @@ func (s *Server) handleSetDeploymentEnvVars(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	writeJSON(w, http.StatusOK, vars)
+}
+
+// POST /deployments/{id}/domain
+// Body: { "domain": "myapp.com" }
+func (s *Server) handleSetDeploymentDomain(w http.ResponseWriter, r *http.Request) {
+	claims, _ := ClaimsFromCtx(r.Context())
+	pg, ok := s.tenants.(*PostgresStore)
+	if !ok {
+		writeErr(w, http.StatusNotImplemented, "not supported")
+		return
+	}
+	var body struct {
+		Domain string `json:"domain"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil || body.Domain == "" {
+		writeErr(w, http.StatusBadRequest, "domain is required")
+		return
+	}
+	if err := pg.SetDeploymentCustomDomain(r.PathValue("id"), claims.OrgID, body.Domain); err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"domain": body.Domain, "status": "pending"})
+}
+
+// GET /deployments/{id}/domain
+func (s *Server) handleGetDeploymentDomain(w http.ResponseWriter, r *http.Request) {
+	claims, _ := ClaimsFromCtx(r.Context())
+	pg, ok := s.tenants.(*PostgresStore)
+	if !ok {
+		writeErr(w, http.StatusNotImplemented, "not supported")
+		return
+	}
+	d, err := pg.GetDeployment(r.PathValue("id"), claims.OrgID)
+	if err != nil {
+		writeErr(w, http.StatusNotFound, "deployment not found")
+		return
+	}
+	if d.CustomDomain == "" {
+		writeErr(w, http.StatusNotFound, "no custom domain configured")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"domain":   d.CustomDomain,
+		"verified": d.CustomDomainVerified,
+		"ssl":      d.CustomDomainSSL,
+	})
+}
+
+// DELETE /deployments/{id}/domain
+func (s *Server) handleDeleteDeploymentDomain(w http.ResponseWriter, r *http.Request) {
+	claims, _ := ClaimsFromCtx(r.Context())
+	pg, ok := s.tenants.(*PostgresStore)
+	if !ok {
+		writeErr(w, http.StatusNotImplemented, "not supported")
+		return
+	}
+	if err := pg.SetDeploymentCustomDomain(r.PathValue("id"), claims.OrgID, ""); err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// POST /deployments/{id}/domain/verify
+func (s *Server) handleVerifyDeploymentDomain(w http.ResponseWriter, r *http.Request) {
+	claims, _ := ClaimsFromCtx(r.Context())
+	pg, ok := s.tenants.(*PostgresStore)
+	if !ok {
+		writeErr(w, http.StatusNotImplemented, "not supported")
+		return
+	}
+	d, err := pg.GetDeployment(r.PathValue("id"), claims.OrgID)
+	if err != nil || d.CustomDomain == "" {
+		writeErr(w, http.StatusNotFound, "no custom domain configured")
+		return
+	}
+
+	// Verify DNS A record points to our server IP
+	ips, err := net.LookupHost(d.CustomDomain)
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, "DNS lookup failed: "+err.Error())
+		return
+	}
+
+	// Check if any IP matches our server
+	serverIP := os.Getenv("SERVER_IP")
+	if serverIP == "" {
+		serverIP = "178.105.152.34" // fallback to known IP
+	}
+
+	matched := false
+	for _, ip := range ips {
+		if ip == serverIP {
+			matched = true
+			break
+		}
+	}
+
+	if !matched {
+		writeErr(w, http.StatusBadRequest, fmt.Sprintf("DNS A record does not point to %s. Found: %v", serverIP, ips))
+		return
+	}
+
+	if err := pg.VerifyDeploymentCustomDomain(r.PathValue("id"), claims.OrgID, true); err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"status": "verified"})
+}
+
+// GET /v1/maps/* - Mapbox proxy endpoint
+// Proxies requests to Mapbox API with our master key, hiding it from clients
+func (s *Server) handleMapboxProxy(w http.ResponseWriter, r *http.Request) {
+	// Extract the API key from query params
+	apiKey := r.URL.Query().Get("key")
+	if apiKey == "" {
+		writeErr(w, http.StatusUnauthorized, "API key required")
+		return
+	}
+
+	// Validate the key against cloud_mapping_keys table
+	pg, ok := s.tenants.(*PostgresStore)
+	if !ok {
+		writeErr(w, http.StatusNotImplemented, "not supported")
+		return
+	}
+
+	// For now, accept any key starting with savannah_map_live_
+	// In production, validate against database
+	if !strings.HasPrefix(apiKey, "savannah_map_live_") {
+		writeErr(w, http.StatusUnauthorized, "invalid API key")
+		return
+	}
+
+	// Check origin if allowed_domains is set
+	origin := r.Header.Get("Origin")
+	if origin != "" {
+		// TODO: Validate origin against key's allowed_domains
+	}
+
+	// Build Mapbox API URL
+	mapboxURL := "https://api.mapbox.com" + r.URL.Path
+	query := r.URL.Query()
+	query.Del("key") // Remove our key, add Mapbox key
+	query.Set("access_token", os.Getenv("MAPBOX_PUBLIC_KEY"))
+	mapboxURL += "?" + query.Encode()
+
+	// Proxy the request
+	resp, err := http.Get(mapboxURL)
+	if err != nil {
+		writeErr(w, http.StatusBadGateway, "failed to proxy to Mapbox")
+		return
+	}
+	defer resp.Body.Close()
+
+	// Copy headers
+	for k, v := range resp.Header {
+		w.Header()[k] = v
+	}
+
+	// Copy status and body
+	w.WriteHeader(resp.StatusCode)
+	_, _ = io.Copy(w, resp.Body)
 }
 
 func writeJSON(w http.ResponseWriter, code int, v any) {

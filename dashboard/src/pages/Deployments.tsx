@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef, FormEvent } from 'react'
 import {
   GitBranch, Plus, ExternalLink, RefreshCw, Trash2, X,
-  AlertCircle, Loader2, CheckCircle2, XCircle, Clock, Terminal, KeyRound,
+  AlertCircle, Loader2, CheckCircle2, XCircle, Clock, Terminal, KeyRound, Globe, Check,
 } from 'lucide-react'
 import Badge from '../components/ui/Badge'
 import Button from '../components/ui/Button'
@@ -10,7 +10,7 @@ import DropdownMenu from '../components/ui/DropdownMenu'
 import { SkeletonTable } from '../components/ui/Skeleton'
 import { useToast } from '../components/ui/Toast'
 import { api } from '../lib/api'
-import type { Deployment } from '../types'
+import type { Deployment } from '../types/index'
 
 type StepStatus = 'pending' | 'active' | 'done' | 'failed'
 interface BuildStep { key: string; label: string; status: StepStatus }
@@ -279,7 +279,7 @@ function DeploymentDetailPanel({
 }) {
   const { toast } = useToast()
   const [dep, setDep] = useState(initial)
-  const [tab, setTab] = useState<'build' | 'env'>('build')
+  const [tab, setTab] = useState<'build' | 'env' | 'domain'>('build')
   const logsEndRef = useRef<HTMLDivElement>(null)
   const pollRef = useRef<ReturnType<typeof setInterval> | null>(null)
 
@@ -350,6 +350,7 @@ function DeploymentDetailPanel({
         <div className="flex gap-0 px-6 border-b border-border flex-shrink-0">
           {([['build', <Terminal className="w-3.5 h-3.5" />, 'Build logs'] as const,
             ['env',   <KeyRound className="w-3.5 h-3.5" />, 'Env vars']  as const,
+            ['domain', <GitBranch className="w-3.5 h-3.5" />, 'Custom domain'] as const,
           ]).map(([key, icon, label]) => (
             <button
               key={key}
@@ -439,8 +440,10 @@ function DeploymentDetailPanel({
               <div ref={logsEndRef} />
             </div>
           </>
-        ) : (
+        ) : tab === 'env' ? (
           <EnvVarsPanel deploymentId={dep.id} toast={toast} />
+        ) : (
+          <CustomDomainPanel deployment={dep} toast={toast} onUpdate={onUpdate} />
         )}
       </div>
     </div>
@@ -564,6 +567,145 @@ function EnvVarsPanel({ deploymentId, toast }: { deploymentId: string; toast: (m
             <p className="text-ink-disabled text-xs mt-4 text-center">No environment variables yet. Add your first one above.</p>
           )}
         </>
+      )}
+    </div>
+  )
+}
+
+function CustomDomainPanel({
+  deployment, toast, onUpdate,
+}: {
+  deployment: Deployment
+  toast: (msg: string, type?: 'success' | 'error') => void
+  onUpdate: (d: Deployment) => void
+}) {
+  const [domain, setDomain] = useState(deployment.custom_domain || '')
+  const [loading, setLoading] = useState(false)
+  const [verifying, setVerifying] = useState(false)
+
+  async function handleSetDomain() {
+    if (!domain.trim()) return
+    setLoading(true)
+    try {
+      await api.setDeploymentDomain(deployment.id, domain.trim())
+      const fresh = await api.getDeployment(deployment.id)
+      onUpdate(fresh)
+      toast('Custom domain set — verify DNS records', 'success')
+    } catch (e) {
+      toast((e as Error).message, 'error')
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  async function handleVerify() {
+    setVerifying(true)
+    try {
+      await api.verifyDeploymentDomain(deployment.id)
+      const fresh = await api.getDeployment(deployment.id)
+      onUpdate(fresh)
+      toast('Domain verified successfully', 'success')
+    } catch (e) {
+      toast((e as Error).message, 'error')
+    } finally {
+      setVerifying(false)
+    }
+  }
+
+  async function handleRemove() {
+    if (!confirm('Remove custom domain?')) return
+    setLoading(true)
+    try {
+      await api.deleteDeploymentDomain(deployment.id)
+      const fresh = await api.getDeployment(deployment.id)
+      onUpdate(fresh)
+      setDomain('')
+      toast('Custom domain removed', 'success')
+    } catch (e) {
+      toast((e as Error).message, 'error')
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  const hasDomain = !!deployment.custom_domain
+  const isVerified = deployment.custom_domain_verified
+
+  return (
+    <div className="flex-1 overflow-y-auto p-6 min-h-0">
+      <p className="text-ink-tertiary text-xs mb-5">
+        Connect your own domain to this deployment. Add DNS records at your registrar to verify ownership.
+      </p>
+
+      {!hasDomain ? (
+        <div className="space-y-4">
+          <Input
+            label="Custom domain"
+            placeholder="myapp.com"
+            value={domain}
+            onChange={e => setDomain(e.target.value)}
+            icon={<Globe className="w-4 h-4" />}
+          />
+          <Button onClick={handleSetDomain} loading={loading} className="w-full">
+            Add domain
+          </Button>
+        </div>
+      ) : (
+        <div className="space-y-4">
+          <div className="bg-canvas border border-border rounded-card p-4">
+            <div className="flex items-center justify-between mb-3">
+              <div className="flex items-center gap-2">
+                <Globe className="w-4 h-4 text-ink-tertiary" />
+                <span className="text-ink font-semibold text-sm">{deployment.custom_domain}</span>
+                {isVerified ? (
+                  <Badge variant="active"><Check className="w-3 h-3 mr-1" />Verified</Badge>
+                ) : (
+                  <Badge variant="pending">Pending verification</Badge>
+                )}
+              </div>
+              <Button variant="secondary" size="sm" onClick={handleRemove} icon={<Trash2 className="w-3.5 h-3.5" />}>
+                Remove
+              </Button>
+            </div>
+
+            {!isVerified && (
+              <div className="space-y-3">
+                <p className="text-ink-tertiary text-xs">Add these DNS records to verify ownership:</p>
+                <div className="bg-surface border border-border rounded p-3 space-y-2">
+                  <div className="flex items-center gap-2 text-xs">
+                    <span className="font-mono text-ink-tertiary w-12">Type:</span>
+                    <span className="font-mono text-ink font-semibold">A</span>
+                  </div>
+                  <div className="flex items-center gap-2 text-xs">
+                    <span className="font-mono text-ink-tertiary w-12">Name:</span>
+                    <span className="font-mono text-ink font-semibold">@</span>
+                  </div>
+                  <div className="flex items-center gap-2 text-xs">
+                    <span className="font-mono text-ink-tertiary w-12">Value:</span>
+                    <span className="font-mono text-ink font-semibold">178.105.152.34</span>
+                  </div>
+                </div>
+                <Button onClick={handleVerify} loading={verifying} size="sm" className="w-full">
+                  Verify DNS
+                </Button>
+              </div>
+            )}
+
+            {isVerified && !deployment.custom_domain_ssl && (
+              <div className="mt-3 p-3 bg-amber-500/8 border border-amber-500/20 rounded">
+                <p className="text-amber-500 text-xs font-semibold">SSL certificate provisioning pending</p>
+              </div>
+            )}
+
+            {isVerified && deployment.custom_domain_ssl && (
+              <div className="mt-3 p-3 bg-accent/8 border border-accent/20 rounded">
+                <div className="flex items-center gap-2 text-accent text-xs font-semibold">
+                  <CheckCircle2 className="w-3.5 h-3.5" />SSL active
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
       )}
     </div>
   )

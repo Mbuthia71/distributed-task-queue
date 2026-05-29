@@ -53,6 +53,64 @@ CREATE TABLE IF NOT EXISTS jobs (
 ALTER TABLE jobs ADD COLUMN IF NOT EXISTS org_id TEXT;
 ALTER TABLE deployments ADD COLUMN IF NOT EXISTS env_vars TEXT NOT NULL DEFAULT '{}';
 ALTER TABLE api_keys ADD COLUMN IF NOT EXISTS scopes TEXT NOT NULL DEFAULT '*';
+ALTER TABLE deployments ADD COLUMN IF NOT EXISTS custom_domain TEXT;
+ALTER TABLE deployments ADD COLUMN IF NOT EXISTS custom_domain_verified BOOLEAN NOT NULL DEFAULT false;
+ALTER TABLE deployments ADD COLUMN IF NOT EXISTS custom_domain_ssl BOOLEAN NOT NULL DEFAULT false;
+
+CREATE TABLE IF NOT EXISTS cloud_sms_keys (
+    id                  TEXT PRIMARY KEY,
+    org_id              TEXT NOT NULL REFERENCES orgs(id),
+    name                TEXT NOT NULL,
+    api_key             TEXT NOT NULL UNIQUE,
+    sender_id           TEXT NOT NULL DEFAULT 'SAVANNAH',
+    is_active           BOOLEAN NOT NULL DEFAULT true,
+    created_at          TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS sms_logs (
+    id                  TEXT PRIMARY KEY,
+    key_id              TEXT NOT NULL REFERENCES cloud_sms_keys(id),
+    to_number           TEXT NOT NULL,
+    message_length      INT NOT NULL,
+    status              TEXT NOT NULL,
+    cost_in_credits     INT NOT NULL DEFAULT 0,
+    created_at          TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS sms_logs_key_id_idx ON sms_logs(key_id);
+CREATE INDEX IF NOT EXISTS sms_logs_created_at_idx ON sms_logs(created_at);
+
+CREATE TABLE IF NOT EXISTS cloud_email_keys (
+    id                      TEXT PRIMARY KEY,
+    org_id                  TEXT NOT NULL REFERENCES orgs(id),
+    name                    TEXT NOT NULL,
+    api_key                 TEXT NOT NULL UNIQUE,
+    verified_sender_domain  TEXT,
+    is_active               BOOLEAN NOT NULL DEFAULT true,
+    created_at              TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS email_logs (
+    id              TEXT PRIMARY KEY,
+    key_id          TEXT NOT NULL REFERENCES cloud_email_keys(id),
+    recipient       TEXT NOT NULL,
+    subject         TEXT NOT NULL,
+    status          TEXT NOT NULL,
+    timestamp       TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS email_logs_key_id_idx ON email_logs(key_id);
+CREATE INDEX IF NOT EXISTS email_logs_timestamp_idx ON email_logs(timestamp);
+
+CREATE TABLE IF NOT EXISTS cloud_mapping_keys (
+    id              TEXT PRIMARY KEY,
+    org_id          TEXT NOT NULL REFERENCES orgs(id),
+    name            TEXT NOT NULL,
+    api_key         TEXT NOT NULL UNIQUE,
+    allowed_domains TEXT[] NOT NULL DEFAULT '{}',
+    is_active       BOOLEAN NOT NULL DEFAULT true,
+    created_at      TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
 
 CREATE TABLE IF NOT EXISTS invites (
     id          TEXT PRIMARY KEY,

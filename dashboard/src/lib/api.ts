@@ -91,6 +91,16 @@ export const api = {
   setDeploymentEnvVars: (id: string, vars: Record<string, string>) =>
     req<Record<string, string>>('PUT', `/deployments/${id}/env-vars`, vars),
 
+  // Deployment custom domain
+  setDeploymentDomain: (id: string, domain: string) =>
+    req<{ domain: string; status: string }>('POST', `/deployments/${id}/domain`, { domain }),
+  getDeploymentDomain: (id: string) =>
+    req<{ domain: string; verified: boolean; ssl: boolean }>('GET', `/deployments/${id}/domain`),
+  deleteDeploymentDomain: (id: string) =>
+    req<void>('DELETE', `/deployments/${id}/domain`),
+  verifyDeploymentDomain: (id: string) =>
+    req<{ status: string }>('POST', `/deployments/${id}/domain/verify`),
+
   // Integrations
   listIntegrations: () => req<Integration[]>('GET', '/integrations'),
   upsertIntegration: (body: { type: string; name?: string; config: Record<string, string> }) =>

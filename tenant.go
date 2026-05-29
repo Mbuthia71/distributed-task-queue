@@ -41,6 +41,7 @@ type ctxKey string
 const (
 	ctxClaims ctxKey = "claims"
 	ctxOrgID  ctxKey = "org_id"
+	ctxAPIKey ctxKey = "api_key"
 )
 
 var ErrUnauthorized = errors.New("unauthorized")
@@ -55,6 +56,12 @@ func ClaimsFromCtx(ctx context.Context) (*Claims, bool) {
 func OrgIDFromCtx(ctx context.Context) (string, bool) {
 	id, ok := ctx.Value(ctxOrgID).(string)
 	return id, ok && id != ""
+}
+
+// APIKeyFromCtx extracts the API key stored by APIKeyMiddleware.
+func APIKeyFromCtx(ctx context.Context) (*APIKey, bool) {
+	k, ok := ctx.Value(ctxAPIKey).(*APIKey)
+	return k, ok
 }
 
 // JWTMiddleware validates the Bearer token and injects Claims + OrgID into context.
@@ -97,6 +104,7 @@ func APIKeyMiddleware(ts TenantStore, next http.HandlerFunc) http.HandlerFunc {
 
 		_ = ts.TouchAPIKey(key.ID)
 		ctx := context.WithValue(r.Context(), ctxOrgID, key.OrgID)
+		ctx = context.WithValue(ctx, ctxAPIKey, &key)
 		next(w, r.WithContext(ctx))
 	}
 }
@@ -132,5 +140,31 @@ func AnyAuthMiddleware(ts TenantStore, next http.HandlerFunc) http.HandlerFunc {
 		}
 
 		writeErr(w, http.StatusUnauthorized, "authentication required")
+	}
+}
+
+// ScopeMiddleware validates that the API key has the required scope.
+// JWT tokens always have full access (for now).
+func ScopeMiddleware(requiredScope string, next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		// JWT tokens bypass scope check (admin access)
+		if _, hasClaims := ClaimsFromCtx(r.Context()); hasClaims {
+			next(w, r)
+			return
+		}
+
+		// Check API key scope
+		key, hasKey := APIKeyFromCtx(r.Context())
+		if !hasKey {
+			writeErr(w, http.StatusUnauthorized, "API key required for this endpoint")
+			return
+		}
+
+		if !key.HasScope(requiredScope) {
+			writeErr(w, http.StatusForbidden, "API key lacks required scope: "+requiredScope)
+			return
+		}
+
+		next(w, r)
 	}
 }
