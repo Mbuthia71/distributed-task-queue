@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react'
-import { Activity, Zap, MoreHorizontal, Rocket, Globe, Mail, Key, ExternalLink, Server } from 'lucide-react'
+import { Activity, Zap, MoreHorizontal, Rocket, Globe, Mail, Key, ExternalLink } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { api } from '../lib/api'
 import { useWebSocket } from '../hooks/useWebSocket'
@@ -173,7 +173,8 @@ export default function Dashboard() {
             <div className="space-y-1">
               {[
                 { to: '/deployments', icon: Rocket, label: 'Deploy from GitHub' },
-                { to: '/infrastructure', icon: Server, label: 'Infrastructure' },
+                { to: '/domains',     icon: Globe,  label: 'Add a domain' },
+                { to: '/email',       icon: Mail,   label: 'Send an email' },
                 { to: '/api-keys',    icon: Key,    label: 'Create API key' },
               ].map(({ to, icon: Icon, label }) => (
                 <Link key={to} to={to}
