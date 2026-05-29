@@ -41,12 +41,18 @@ func NewServer(queue Queue, store JobStore, tenants TenantStore, sessions *Sessi
 }
 
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	origin := r.Header.Get("Origin")
-	if origin == "" {
-		origin = "*"
+	// Only allow specific trusted origins
+	allowedOrigins := map[string]bool{
+		"https://console.savannahcloud.com": true,
+		"https://savannahcloud.com":         true,
+		"http://localhost:5173":             true, // for local dev
 	}
-	w.Header().Set("Access-Control-Allow-Origin", origin)
-	w.Header().Set("Access-Control-Allow-Credentials", "true")
+
+	origin := r.Header.Get("Origin")
+	if allowedOrigins[origin] {
+		w.Header().Set("Access-Control-Allow-Origin", origin)
+		w.Header().Set("Access-Control-Allow-Credentials", "true")
+	}
 	w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS")
 	w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization, X-API-Key")
 	if r.Method == http.MethodOptions {
