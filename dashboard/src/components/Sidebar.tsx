@@ -10,11 +10,6 @@ import SCLogo from './SCLogo'
 const navItems = [
   { to: '/dashboard',      icon: LayoutDashboard, label: 'Dashboard' },
   { to: '/deployments',    icon: Rocket,           label: 'Deployments' },
-  { to: '/pipelines',      icon: GitBranch,        label: 'Pipelines' },
-  { to: '/domains',        icon: Globe,            label: 'Domains' },
-  { to: '/infrastructure', icon: Server,           label: 'Infrastructure' },
-  { to: '/email',          icon: Mail,             label: 'Email' },
-  { to: '/sms',            icon: MessageSquare,    label: 'SMS' },
   { to: '/team',           icon: Users,            label: 'Team' },
   { to: '/billing',        icon: CreditCard,       label: 'Billing' },
   { to: '/api-keys',       icon: Key,              label: 'API Keys' },
