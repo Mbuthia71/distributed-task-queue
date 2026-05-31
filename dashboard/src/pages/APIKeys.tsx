@@ -145,6 +145,17 @@ export default function APIKeys() {
               {'}'}
             </code>
           </div>
+          <div>
+            <p className="text-ink text-xs font-semibold mb-1">Map Proxy API</p>
+            <code className="block bg-canvas border border-border rounded p-2 text-[10px] font-mono text-ink-tertiary overflow-x-auto">
+              GET https://api.savannahcloud.com/map/proxy?url=https://example.com/map
+              <br />
+              Authorization: Bearer rtq_xxx
+              <br />
+              <br />
+              Proxies map tile requests and other geospatial data through Savannah Cloud
+            </code>
+          </div>
         </div>
       </div>
 
