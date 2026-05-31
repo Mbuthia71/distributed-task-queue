@@ -8,25 +8,49 @@ import { useToast } from '../components/ui/Toast'
 import { api } from '../lib/api'
 import type { Integration } from '../types'
 
-type Tab = 'profile' | 'organization' | 'notifications' | 'security' | 'integrations'
+type Tab = 'profile' | 'organization' | 'email-domain' | 'notifications' | 'security' | 'integrations'
 
 export default function Settings() {
   const { user, org } = useAuth()
   const { toast } = useToast()
   const [tab, setTab] = useState<Tab>('profile')
   const [saving, setSaving] = useState(false)
+  const [emailDomain, setEmailDomain] = useState(org?.email_domain || '')
+  const [emailDomainVerified, setEmailDomainVerified] = useState(org?.email_domain_verified || false)
+  const [verifying, setVerifying] = useState(false)
 
   async function handleSave(e: FormEvent) {
     e.preventDefault()
     setSaving(true)
-    await new Promise(r => setTimeout(r, 800))
-    setSaving(false)
-    toast('Settings saved', 'success')
+    try {
+      await api.setOrgEmailDomain(emailDomain)
+      toast('Email domain saved', 'success')
+    } catch (err: any) {
+      const msg = typeof err === 'string' ? err : err?.message || 'Failed to save email domain'
+      toast(msg, 'error')
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  async function handleVerifyDomain() {
+    setVerifying(true)
+    try {
+      await api.verifyOrgEmailDomain()
+      setEmailDomainVerified(true)
+      toast('Email domain verified', 'success')
+    } catch (err: any) {
+      const msg = typeof err === 'string' ? err : err?.message || 'Failed to verify domain'
+      toast(msg, 'error')
+    } finally {
+      setVerifying(false)
+    }
   }
 
   const tabs: { id: Tab; label: string; icon: React.ElementType }[] = [
     { id: 'profile', label: 'Profile', icon: User },
     { id: 'organization', label: 'Organization', icon: Building2 },
+    { id: 'email-domain', label: 'Email Domain', icon: Bell },
     { id: 'notifications', label: 'Notifications', icon: Bell },
     { id: 'security', label: 'Security', icon: Shield },
     { id: 'integrations', label: 'Integrations', icon: Puzzle },
@@ -111,6 +135,59 @@ export default function Settings() {
               </div>
               <Button type="submit" loading={saving}>Save changes</Button>
             </form>
+          )}
+
+          {tab === 'email-domain' && (
+            <div className="space-y-6 max-w-sm">
+              <div>
+                <h2 className="text-ink font-bold text-base mb-5">Email Sender Domain</h2>
+                <p className="text-ink-tertiary text-sm mb-4">Configure the domain used for sending emails from your organization. Each user will send emails from this domain.</p>
+              </div>
+
+              <form onSubmit={handleSave} className="space-y-4">
+                <Input 
+                  label="Sender domain" 
+                  value={emailDomain}
+                  onChange={e => setEmailDomain(e.target.value)}
+                  placeholder="e.g. allandeveloper@savannahcloud.com"
+                  helper="Use a Savannah Cloud subdomain or your custom domain"
+                />
+                <Button type="submit" loading={saving}>Save domain</Button>
+              </form>
+
+              {emailDomain && (
+                <div className="pt-4 border-t border-border">
+                  <div className="flex items-center justify-between mb-4">
+                    <div>
+                      <p className="text-ink font-semibold text-sm">Domain verification</p>
+                      <p className="text-ink-tertiary text-xs mt-1">
+                        {emailDomainVerified ? 'Domain is verified and active' : 'Domain needs verification'}
+                      </p>
+                    </div>
+                    {emailDomainVerified && <CheckCircle2 className="w-5 h-5 text-accent" />}
+                  </div>
+                  {!emailDomainVerified && emailDomain.includes('savannahcloud.com') && (
+                    <Button onClick={handleVerifyDomain} loading={verifying} size="sm">
+                      Verify domain
+                    </Button>
+                  )}
+                  {!emailDomainVerified && !emailDomain.includes('savannahcloud.com') && (
+                    <div className="bg-amber-500/8 border border-amber-500/20 rounded p-3">
+                      <p className="text-amber-600 text-xs font-semibold mb-2">DNS verification required</p>
+                      <p className="text-amber-600/80 text-xs mb-3">Add these DNS records to your domain provider:</p>
+                      <div className="space-y-2 text-xs font-mono text-amber-600/70 bg-amber-500/5 p-2 rounded">
+                        <div>SPF: v=spf1 include:savannahcloud.com ~all</div>
+                        <div>DKIM: savannah._domainkey TXT (contact support)</div>
+                        <div>DMARC: v=DMARC1; p=none; rua=mailto:dmarc@yourdomain.com</div>
+                      </div>
+                      <Button onClick={handleVerifyDomain} loading={verifying} size="sm" className="mt-3">
+                        Verify DNS records
+                      </Button>
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
           )}
 
           {tab === 'notifications' && (

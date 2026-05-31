@@ -126,6 +126,14 @@ export const api = {
   sendSMS: (to: string, message: string, from?: string) =>
     req<{ status: string }>('POST', '/sms/send', { to, message, from }),
 
+  // Email Domains
+  getOrgEmailDomain: () =>
+    req<{ domain: string; verified: boolean }>('GET', '/org/email-domain'),
+  setOrgEmailDomain: (domain: string) =>
+    req<{ domain: string; status: string }>('POST', '/org/email-domain', { domain }),
+  verifyOrgEmailDomain: () =>
+    req<{ status: string }>('POST', '/org/email-domain/verify'),
+
   // Billing
   getBillingPlans: () => req<BillingPlan[]>('GET', '/billing/plans'),
   getSubscription: () =>
