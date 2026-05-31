@@ -25,7 +25,7 @@ interface UsageStats {
 
 export default function Infrastructure() {
   const { toast } = useToast()
-  const [activeTab, setActiveTab] = useState<'sms' | 'email' | 'mapping'>('sms')
+  const [activeTab, setActiveTab] = useState<'sms' | 'email' | 'mapping' | 'cli'>('sms')
   const [showCreateModal, setShowCreateModal] = useState(false)
   const [smsKeys, setSMSKeys] = useState<CloudKey[]>([])
   const [emailKeys, setEmailKeys] = useState<CloudKey[]>([])
@@ -74,16 +74,17 @@ export default function Infrastructure() {
       </div>
 
       {/* Service Tabs */}
-      <div className="flex gap-2 mb-6">
+      <div className="flex gap-2 mb-6 overflow-x-auto pb-2">
         {[
           { key: 'sms', label: 'SMS Infrastructure', icon: <MessageSquare className="w-4 h-4" /> },
           { key: 'email', label: 'Email Engine', icon: <Mail className="w-4 h-4" /> },
           { key: 'mapping', label: 'Mapping Services', icon: <Map className="w-4 h-4" /> },
+          { key: 'cli', label: 'CLI Tool', icon: <KeyRound className="w-4 h-4" /> },
         ].map(tab => (
           <button
             key={tab.key}
             onClick={() => setActiveTab(tab.key as any)}
-            className={`flex items-center gap-2 px-4 py-2.5 rounded-lg text-sm font-semibold transition-all ${
+            className={`flex items-center gap-2 px-4 py-2.5 rounded-lg text-sm font-semibold transition-all whitespace-nowrap ${
               activeTab === tab.key
                 ? 'bg-ink text-white shadow-lg'
                 : 'bg-surface text-ink-secondary hover:bg-canvas border border-border'
@@ -104,6 +105,7 @@ export default function Infrastructure() {
           {activeTab === 'sms' && <SMSInfrastructure smsKeys={smsKeys} stats={smsStats} onCopy={copyKey} onRefresh={loadKeys} />}
           {activeTab === 'email' && <EmailInfrastructure emailKeys={emailKeys} stats={emailStats} onCopy={copyKey} onRefresh={loadKeys} />}
           {activeTab === 'mapping' && <MappingInfrastructure mappingKeys={mappingKeys} onCopy={copyKey} onRefresh={loadKeys} />}
+          {activeTab === 'cli' && <CLIInfrastructure smsKeys={smsKeys} emailKeys={emailKeys} onCopy={copyKey} />}
         </>
       )}
     </div>
@@ -406,6 +408,132 @@ function MappingInfrastructure({ mappingKeys, onCopy, onRefresh }: { mappingKeys
           <div className="bg-amber-500/8 border border-amber-500/20 rounded p-3">
             <p className="text-amber-500 text-xs font-semibold mb-1">Security Note</p>
             <p className="text-amber-500/80 text-xs">Your Mapbox keys are never exposed to the client. All requests are proxied through Savannah Cloud's secure backend.</p>
+          </div>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+function CLIInfrastructure({ smsKeys, emailKeys, onCopy }: { smsKeys: CloudKey[]; emailKeys: CloudKey[]; onCopy: (k: string) => void }) {
+  const [copied, setCopied] = useState<string | null>(null)
+
+  function copyCommand(cmd: string, id: string) {
+    navigator.clipboard.writeText(cmd)
+    setCopied(id)
+    setTimeout(() => setCopied(null), 2000)
+  }
+
+  return (
+    <div className="space-y-6">
+      <div className="bg-surface rounded-card shadow-card border border-border p-6">
+        <h2 className="text-ink font-black text-base mb-4">Savannah Cloud CLI Tool</h2>
+        <p className="text-ink-tertiary text-sm mb-6">Manage your infrastructure from the command line. Perfect for automation, scripts, and CI/CD pipelines.</p>
+        
+        <div className="space-y-6">
+          {/* Installation */}
+          <div>
+            <h3 className="text-ink font-bold text-sm mb-3">Installation</h3>
+            <div className="bg-canvas rounded-lg p-4 space-y-3">
+              <div>
+                <p className="text-ink-tertiary text-xs font-semibold mb-2">1. Build from source:</p>
+                <div className="flex items-center justify-between gap-2 bg-ink/5 rounded p-3">
+                  <code className="font-mono text-xs text-ink">git clone https://github.com/Mbuthia71/distributed-task-queue.git && cd cmd/cli && go build -o savannah</code>
+                  <button onClick={() => copyCommand('git clone https://github.com/Mbuthia71/distributed-task-queue.git && cd cmd/cli && go build -o savannah', 'install')} className="flex-shrink-0 p-1 hover:bg-ink/10 rounded">
+                    {copied === 'install' ? <Check className="w-4 h-4 text-accent" /> : <Copy className="w-4 h-4 text-ink-tertiary" />}
+                  </button>
+                </div>
+              </div>
+              <div>
+                <p className="text-ink-tertiary text-xs font-semibold mb-2">2. Set your API key:</p>
+                <div className="flex items-center justify-between gap-2 bg-ink/5 rounded p-3">
+                  <code className="font-mono text-xs text-ink">export SAVANNAH_API_KEY="rtq_your_key_here"</code>
+                  <button onClick={() => copyCommand('export SAVANNAH_API_KEY="rtq_your_key_here"', 'apikey')} className="flex-shrink-0 p-1 hover:bg-ink/10 rounded">
+                    {copied === 'apikey' ? <Check className="w-4 h-4 text-accent" /> : <Copy className="w-4 h-4 text-ink-tertiary" />}
+                  </button>
+                </div>
+              </div>
+              <div>
+                <p className="text-ink-tertiary text-xs font-semibold mb-2">3. Verify:</p>
+                <div className="flex items-center justify-between gap-2 bg-ink/5 rounded p-3">
+                  <code className="font-mono text-xs text-ink">./savannah version</code>
+                  <button onClick={() => copyCommand('./savannah version', 'version')} className="flex-shrink-0 p-1 hover:bg-ink/10 rounded">
+                    {copied === 'version' ? <Check className="w-4 h-4 text-accent" /> : <Copy className="w-4 h-4 text-ink-tertiary" />}
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {/* Quick Examples */}
+          <div>
+            <h3 className="text-ink font-bold text-sm mb-3">Quick Examples</h3>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+              <div className="bg-canvas rounded-lg p-4">
+                <p className="text-ink-tertiary text-xs font-semibold mb-2">Send SMS:</p>
+                <div className="flex items-center justify-between gap-2 bg-ink/5 rounded p-2">
+                  <code className="font-mono text-xs text-ink">savannah sms send --to +254712345678 --message "Hi"</code>
+                  <button onClick={() => copyCommand('savannah sms send --to +254712345678 --message "Hi"', 'sms')} className="flex-shrink-0 p-1">
+                    {copied === 'sms' ? <Check className="w-3 h-3 text-accent" /> : <Copy className="w-3 h-3 text-ink-tertiary" />}
+                  </button>
+                </div>
+              </div>
+              <div className="bg-canvas rounded-lg p-4">
+                <p className="text-ink-tertiary text-xs font-semibold mb-2">Send Email:</p>
+                <div className="flex items-center justify-between gap-2 bg-ink/5 rounded p-2">
+                  <code className="font-mono text-xs text-ink">savannah email send --to user@example.com --subject "Hi" --body "Hello"</code>
+                  <button onClick={() => copyCommand('savannah email send --to user@example.com --subject "Hi" --body "Hello"', 'email')} className="flex-shrink-0 p-1">
+                    {copied === 'email' ? <Check className="w-3 h-3 text-accent" /> : <Copy className="w-3 h-3 text-ink-tertiary" />}
+                  </button>
+                </div>
+              </div>
+              <div className="bg-canvas rounded-lg p-4">
+                <p className="text-ink-tertiary text-xs font-semibold mb-2">List DNS Records:</p>
+                <div className="flex items-center justify-between gap-2 bg-ink/5 rounded p-2">
+                  <code className="font-mono text-xs text-ink">savannah dns list --domain example.com</code>
+                  <button onClick={() => copyCommand('savannah dns list --domain example.com', 'dns')} className="flex-shrink-0 p-1">
+                    {copied === 'dns' ? <Check className="w-3 h-3 text-accent" /> : <Copy className="w-3 h-3 text-ink-tertiary" />}
+                  </button>
+                </div>
+              </div>
+              <div className="bg-canvas rounded-lg p-4">
+                <p className="text-ink-tertiary text-xs font-semibold mb-2">Add DNS Record:</p>
+                <div className="flex items-center justify-between gap-2 bg-ink/5 rounded p-2">
+                  <code className="font-mono text-xs text-ink">savannah dns add --domain example.com --name www --type A --value 1.2.3.4</code>
+                  <button onClick={() => copyCommand('savannah dns add --domain example.com --name www --type A --value 1.2.3.4', 'dnsadd')} className="flex-shrink-0 p-1">
+                    {copied === 'dnsadd' ? <Check className="w-3 h-3 text-accent" /> : <Copy className="w-3 h-3 text-ink-tertiary" />}
+                  </button>
+                </div>
+              </div>
+              <div className="bg-canvas rounded-lg p-4">
+                <p className="text-ink-tertiary text-xs font-semibold mb-2">List API Keys:</p>
+                <div className="flex items-center justify-between gap-2 bg-ink/5 rounded p-2">
+                  <code className="font-mono text-xs text-ink">savannah keys list</code>
+                  <button onClick={() => copyCommand('savannah keys list', 'keys')} className="flex-shrink-0 p-1">
+                    {copied === 'keys' ? <Check className="w-3 h-3 text-accent" /> : <Copy className="w-3 h-3 text-ink-tertiary" />}
+                  </button>
+                </div>
+              </div>
+              <div className="bg-canvas rounded-lg p-4">
+                <p className="text-ink-tertiary text-xs font-semibold mb-2">Create API Key:</p>
+                <div className="flex items-center justify-between gap-2 bg-ink/5 rounded p-2">
+                  <code className="font-mono text-xs text-ink">savannah keys create --name "SMS" --scopes "sms"</code>
+                  <button onClick={() => copyCommand('savannah keys create --name "SMS" --scopes "sms"', 'keyscreate')} className="flex-shrink-0 p-1">
+                    {copied === 'keyscreate' ? <Check className="w-3 h-3 text-accent" /> : <Copy className="w-3 h-3 text-ink-tertiary" />}
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {/* Help */}
+          <div className="bg-accent/10 border border-accent/20 rounded-lg p-4">
+            <p className="text-accent font-semibold text-sm mb-2">Get Help</p>
+            <div className="space-y-1 text-xs text-accent/80">
+              <p>• <code className="bg-accent/20 px-1.5 py-0.5 rounded font-mono">savannah help</code> — Show all commands</p>
+              <p>• <code className="bg-accent/20 px-1.5 py-0.5 rounded font-mono">savannah [command] -h</code> — Help for specific command</p>
+              <p>• Full docs: <code className="bg-accent/20 px-1.5 py-0.5 rounded font-mono">cmd/cli/README.md</code> on GitHub</p>
+            </div>
           </div>
         </div>
       </div>
