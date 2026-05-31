@@ -67,21 +67,19 @@ export default function Console() {
           </div>
           <div className="bg-ink p-6 font-mono text-sm text-green-400 overflow-x-auto">
             <div className="mb-2">$ <span className="text-white">savannah</span></div>
-            <div className="mb-4 text-ink-tertiary">
-╔════════════════════════════════════════════════════════════════╗
-║     Welcome to Savannah Cloud Console v1.0.0                  ║
-║     Type 'help' for commands or 'exit' to quit                ║
-╚════════════════════════════════════════════════════════════════╝
+            <div className="mb-4 text-ink-tertiary whitespace-pre">
+{`Welcome to Savannah Cloud Console v1.0.0
+Type 'help' for commands or 'exit' to quit`}
             </div>
-            <div className="mb-2"><span className="text-cyan-400">savannah></span> <span className="text-white">send sms to +254712345678 message "Hello World"</span></div>
+            <div className="mb-2"><span className="text-cyan-400">savannah&gt;</span> <span className="text-white">send sms to +254712345678 message "Hello World"</span></div>
             <div className="mb-4 text-green-400">✓ SMS sent to +254712345678</div>
-            <div className="mb-2"><span className="text-cyan-400">savannah></span> <span className="text-white">list dns records for example.com</span></div>
+            <div className="mb-2"><span className="text-cyan-400">savannah&gt;</span> <span className="text-white">list dns records for example.com</span></div>
             <div className="text-green-400">✓ DNS Records for example.com:</div>
-            <div className="text-ink-tertiary ml-2">
-  name: example.com.
+            <div className="text-ink-tertiary ml-2 whitespace-pre">
+{`  name: example.com.
   type: A
   ttl: 3600
-  records: [1.2.3.4]
+  records: [1.2.3.4]`}
             </div>
           </div>
         </div>
