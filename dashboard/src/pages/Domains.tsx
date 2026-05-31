@@ -580,50 +580,88 @@ export default function Domains() {
           className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-ink/20 backdrop-blur-sm"
           onClick={e => { if (e.target === e.currentTarget) setShowAddRecord(false) }}
         >
-          <div className="bg-surface rounded-card shadow-dropdown border border-border w-full max-w-md p-6 animate-scale-in">
+          <div className="bg-surface rounded-card shadow-dropdown border border-border w-full max-w-md p-6 animate-scale-in max-h-[90vh] overflow-y-auto">
             <h2 className="text-ink font-black text-lg mb-1">Add DNS record</h2>
-            <p className="text-ink-tertiary text-sm mb-5">Zone: <code className="font-mono text-xs">{selectedDomain.zone}</code></p>
+            <p className="text-ink-tertiary text-sm mb-5">
+              Zone: <code className="font-mono text-xs bg-canvas px-2 py-1 rounded">{selectedDomain.zone}</code>
+            </p>
             <form onSubmit={handleAddRecord} className="space-y-4">
-              <div className="grid grid-cols-2 gap-3">
-                <Input
-                  label="Name (FQDN)"
-                  value={recName}
-                  onChange={e => setRecName(e.target.value)}
-                  required
-                  placeholder={`www.${selectedDomain.zone}`}
-                />
-                <div>
-                  <label className="block text-ink text-sm font-semibold mb-1.5">Type</label>
-                  <select
-                    value={recType}
-                    onChange={e => setRecType(e.target.value)}
-                    className="w-full bg-canvas border border-border rounded-lg px-3 py-2.5 text-ink text-sm focus:outline-none focus:ring-1 focus:ring-ink"
-                  >
-                    {RECORD_TYPES.map(t => <option key={t}>{t}</option>)}
-                  </select>
-                </div>
+              {/* Record Type Selector */}
+              <div>
+                <label className="block text-ink text-sm font-semibold mb-1.5">Record Type</label>
+                <select
+                  value={recType}
+                  onChange={e => setRecType(e.target.value)}
+                  className="w-full bg-canvas border border-border rounded-lg px-3 py-2.5 text-ink text-sm focus:outline-none focus:ring-1 focus:ring-ink"
+                >
+                  {RECORD_TYPES.map(t => <option key={t}>{t}</option>)}
+                </select>
+                <p className="text-ink-tertiary text-xs mt-1.5">
+                  {recType === 'A' && '✓ Maps a hostname to an IPv4 address'}
+                  {recType === 'AAAA' && '✓ Maps a hostname to an IPv6 address'}
+                  {recType === 'CNAME' && '✓ Creates an alias for another domain'}
+                  {recType === 'MX' && '✓ Directs email to mail servers'}
+                  {recType === 'TXT' && '✓ Stores text records (SPF, DKIM, DMARC, verification)'}
+                  {recType === 'NS' && '✓ Delegates a subdomain to other nameservers'}
+                  {recType === 'SRV' && '✓ Specifies location of services'}
+                </p>
               </div>
+
+              {/* Name/Subdomain */}
               <Input
-                label="TTL (seconds)"
+                label="Subdomain name"
+                value={recName}
+                onChange={e => setRecName(e.target.value)}
+                required
+                placeholder={recType === 'A' ? 'status' : recType === 'MX' ? '@' : 'www'}
+                helper={`Full domain will be: ${recName || (recType === 'MX' ? '@' : 'subdomain')}.${selectedDomain.zone}`}
+              />
+
+              {/* TTL */}
+              <Input
+                label="TTL (Time To Live)"
                 value={recTTL}
                 onChange={e => setRecTTL(e.target.value)}
                 placeholder="300"
                 type="number"
+                helper="How long DNS resolvers cache this record (in seconds). Default: 300 (5 minutes)"
               />
+
+              {/* Content/Value */}
               <div>
                 <label className="block text-ink text-sm font-semibold mb-1.5">
-                  Content <span className="text-ink-tertiary font-normal">(one value per line for multiple)</span>
+                  Content / Value
+                  {(recType === 'MX' || recType === 'TXT') && <span className="text-ink-tertiary font-normal"> (one per line)</span>}
                 </label>
                 <textarea
                   value={recContent}
                   onChange={e => setRecContent(e.target.value)}
                   required
-                  rows={3}
-                  placeholder={recType === 'MX' ? '10 mail.example.com.' : recType === 'TXT' ? '"v=spf1 include:example.com ~all"' : '1.2.3.4'}
+                  rows={recType === 'TXT' || recType === 'MX' ? 4 : 2}
+                  placeholder={
+                    recType === 'A' ? '178.105.152.34' :
+                    recType === 'AAAA' ? '2001:db8::1' :
+                    recType === 'CNAME' ? 'example.com.' :
+                    recType === 'MX' ? '10 mail.example.com.\n20 mail2.example.com.' :
+                    recType === 'TXT' ? 'v=spf1 include:savannahcloud.com ~all' :
+                    recType === 'NS' ? 'ns1.example.com.' :
+                    recType === 'SRV' ? '10 60 5060 sipserver.example.com.' :
+                    'value'
+                  }
                   className="w-full bg-canvas border border-border rounded-lg px-3 py-2.5 text-ink text-sm font-mono resize-none focus:outline-none focus:ring-1 focus:ring-ink"
                 />
+                <p className="text-ink-tertiary text-xs mt-1.5">
+                  {recType === 'A' && '✓ Example: 178.105.152.34'}
+                  {recType === 'AAAA' && '✓ Example: 2001:db8::1'}
+                  {recType === 'CNAME' && '✓ Example: example.com. (must end with dot)'}
+                  {recType === 'MX' && '✓ Format: priority domain. (e.g., 10 mail.example.com.)'}
+                  {recType === 'TXT' && '✓ Example: v=spf1 include:savannahcloud.com ~all'}
+                  {recType === 'NS' && '✓ Example: ns1.example.com. (must end with dot)'}
+                  {recType === 'SRV' && '✓ Format: priority weight port target.'}
+                </p>
               </div>
-              <div className="flex gap-2.5 pt-1">
+
+              <div className="flex gap-2.5 pt-2">
                 <Button type="submit" loading={addingRecord} className="flex-1">Save record</Button>
                 <Button type="button" variant="secondary" onClick={() => setShowAddRecord(false)} className="flex-1">Cancel</Button>
               </div>
