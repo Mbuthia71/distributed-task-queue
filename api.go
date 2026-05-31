@@ -140,10 +140,10 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("DELETE /dns/zones/{hostname}/records", sm(s.handleDeleteDNSRecord))
 
 	// SMS (API key with sms scope or JWT)
-	s.mux.HandleFunc("POST /sms/send", ScopeMiddleware("sms", AnyAuthMiddleware(s.tenants, s.handleSendSMS)))
+	s.mux.HandleFunc("POST /sms/send", AnyAuthMiddleware(s.tenants, ScopeMiddleware("sms", s.handleSendSMS)))
 
 	// Email (API key with email scope or JWT)
-	s.mux.HandleFunc("POST /email/send", ScopeMiddleware("email", AnyAuthMiddleware(s.tenants, s.handleSendEmail)))
+	s.mux.HandleFunc("POST /email/send", AnyAuthMiddleware(s.tenants, ScopeMiddleware("email", s.handleSendEmail)))
 
 	// Mapbox proxy (for mapping infrastructure)
 	s.mux.HandleFunc("GET /v1/maps/", s.handleMapboxProxy)
