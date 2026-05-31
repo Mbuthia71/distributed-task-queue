@@ -48,8 +48,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		"https://console.savannahcloud.com": true,
 		"https://savannahcloud.com":         true,
 		"http://localhost:5173":             true, // for local dev
-		"http://178.105.152.34":             true, // VPS IP
-		"http://localhost":                  true, // local testing
+		"http://localhost:3000":             true, // for local dev
 	}
 
 	origin := r.Header.Get("Origin")
