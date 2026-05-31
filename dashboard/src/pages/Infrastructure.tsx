@@ -170,7 +170,7 @@ function SMSInfrastructure({ smsKeys, stats, onCopy, onRefresh }: { smsKeys: Clo
           <div>
             <p className="text-ink-tertiary text-xs font-semibold mb-2">Endpoint</p>
             <code className="block bg-canvas border border-border rounded p-3 text-xs font-mono text-ink">
-              POST https://api.savannahcloud.co.ke/v1/sms/send
+              POST https://api.savannahcloud.com/sms/send
             </code>
           </div>
           <div>
@@ -279,7 +279,7 @@ function EmailInfrastructure({ emailKeys, stats, onCopy, onRefresh }: { emailKey
           <div>
             <p className="text-ink-tertiary text-xs font-semibold mb-2">Endpoint</p>
             <code className="block bg-canvas border border-border rounded p-3 text-xs font-mono text-ink">
-              POST https://api.savannahcloud.co.ke/v1/email/send
+              POST https://api.savannahcloud.com/email/send
             </code>
           </div>
           <div>
@@ -349,7 +349,7 @@ function MappingInfrastructure({ mappingKeys, onCopy, onRefresh }: { mappingKeys
           <div>
             <p className="text-ink-tertiary text-xs font-semibold mb-2">Tile URL Format</p>
             <code className="block bg-canvas border border-border rounded p-3 text-xs font-mono text-ink break-all">
-              https://api.savannahcloud.co.ke/v1/maps/styles/v1/mapbox/streets-v11/tiles/{'{z}/{x}/{y}'}?key=YOUR_SAVANNAH_KEY
+              https://api.savannahcloud.com/v1/maps/styles/v1/mapbox/streets-v11/tiles/{'{z}/{x}/{y}'}?key=YOUR_SAVANNAH_KEY
             </code>
           </div>
           <div>
@@ -357,7 +357,7 @@ function MappingInfrastructure({ mappingKeys, onCopy, onRefresh }: { mappingKeys
             <code className="block bg-canvas border border-border rounded p-3 text-xs font-mono text-ink">
               {`new mapboxgl.Map({
   container: 'map',
-  style: 'https://api.savannahcloud.co.ke/v1/maps/styles/v1/mapbox/streets-v11?key=YOUR_SAVANNAH_KEY',
+  style: 'https://api.savannahcloud.com/v1/maps/styles/v1/mapbox/streets-v11?key=YOUR_SAVANNAH_KEY',
   center: [36.8219, -1.2921],
   zoom: 12
 })`}
