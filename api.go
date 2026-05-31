@@ -1032,12 +1032,12 @@ func (s *Server) handleGetDeploymentDomain(w http.ResponseWriter, r *http.Reques
 		writeErr(w, http.StatusNotFound, "deployment not found")
 		return
 	}
-	if d.CustomDomain == "" {
+	if !d.CustomDomain.Valid || d.CustomDomain.String == "" {
 		writeErr(w, http.StatusNotFound, "no custom domain configured")
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
-		"domain":   d.CustomDomain,
+		"domain":   d.CustomDomain.String,
 		"verified": d.CustomDomainVerified,
 		"ssl":      d.CustomDomainSSL,
 	})
@@ -1067,13 +1067,13 @@ func (s *Server) handleVerifyDeploymentDomain(w http.ResponseWriter, r *http.Req
 		return
 	}
 	d, err := pg.GetDeployment(r.PathValue("id"), claims.OrgID)
-	if err != nil || d.CustomDomain == "" {
+	if err != nil || !d.CustomDomain.Valid || d.CustomDomain.String == "" {
 		writeErr(w, http.StatusNotFound, "no custom domain configured")
 		return
 	}
 
 	// Verify DNS A record points to our server IP
-	ips, err := net.LookupHost(d.CustomDomain)
+	ips, err := net.LookupHost(d.CustomDomain.String)
 	if err != nil {
 		writeErr(w, http.StatusBadRequest, "DNS lookup failed: "+err.Error())
 		return
