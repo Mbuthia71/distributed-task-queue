@@ -122,7 +122,7 @@ export default function Domains() {
       toast(`${d.hostname} added`, 'success')
       setNewHostname(''); setNewDelegated(false); setShowAdd(false)
     } catch (err: any) {
-      toast(err.message, 'error')
+      toast(typeof err === 'string' ? err : err?.message || 'Failed to add domain', 'error')
     } finally {
       setAdding(false)
     }
@@ -135,7 +135,7 @@ export default function Domains() {
       if (selectedDomain?.hostname === hostname) { setSelectedDomain(null); setTab('domains') }
       toast('Domain removed', 'info')
     } catch (err: any) {
-      toast(err.message, 'error')
+      toast(typeof err === 'string' ? err : err?.message || 'Failed to add domain', 'error')
     }
   }
 
@@ -154,7 +154,7 @@ export default function Domains() {
       const recs = await api.listDNSRecords(selectedDomain.hostname)
       setRecords(recs ?? [])
     } catch (err: any) {
-      toast(err.message, 'error')
+      toast(typeof err === 'string' ? err : err?.message || 'Failed to add domain', 'error')
     } finally {
       setAddingRecord(false)
     }
@@ -167,7 +167,7 @@ export default function Domains() {
       setRecords(prev => prev.filter(r => !(r.name === name && r.type === type)))
       toast('Record deleted', 'info')
     } catch (err: any) {
-      toast(err.message, 'error')
+      toast(typeof err === 'string' ? err : err?.message || 'Failed to add domain', 'error')
     }
   }
 

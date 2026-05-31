@@ -72,7 +72,7 @@ export default function Billing() {
         setCurrentPlan(subRes.plan)
       }
     } catch (e: any) {
-      addToast(e.message || 'Failed to initialize payment', 'error')
+      addToast(typeof e === 'string' ? e : e?.message || 'Failed to initialize payment', 'error')
     } finally {
       setUpgrading(null)
     }
