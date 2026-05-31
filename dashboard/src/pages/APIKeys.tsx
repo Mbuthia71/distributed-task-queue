@@ -23,9 +23,16 @@ export default function APIKeys() {
 
   useEffect(() => {
     api.listAPIKeys()
-      .then(setKeys)
+      .then((data) => {
+        console.log('API Keys loaded:', data)
+        setKeys(data)
+      })
       .catch((err: any) => {
+        console.error('API Keys error:', err)
+        console.error('Error type:', typeof err)
+        console.error('Error keys:', err ? Object.keys(err) : 'null')
         const msg = typeof err === 'string' ? err : err?.message || 'Failed to load API keys'
+        console.error('Final error message:', msg)
         toast(msg, 'error')
       })
       .finally(() => setLoading(false))
