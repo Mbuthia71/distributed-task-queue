@@ -307,7 +307,10 @@ function MappingInfrastructure({ mappingKeys, onCopy, onRefresh }: { mappingKeys
       <div className="bg-surface rounded-card shadow-card border border-border overflow-hidden">
         <div className="px-6 py-4 border-b border-border flex items-center justify-between">
           <h2 className="text-ink font-bold text-base">Mapping API Keys</h2>
-          <Button size="sm" icon={<RefreshCw className="w-3.5 h-3.5" />} onClick={onRefresh}>Refresh</Button>
+          <div className="flex gap-2">
+            <Button size="sm" icon={<Plus className="w-3.5 h-3.5" />}>Create Key</Button>
+            <Button size="sm" icon={<RefreshCw className="w-3.5 h-3.5" />} onClick={onRefresh}>Refresh</Button>
+          </div>
         </div>
         <div className="divide-y divide-border">
           {mappingKeys.map(key => (
