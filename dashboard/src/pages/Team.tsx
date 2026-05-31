@@ -33,7 +33,10 @@ export default function Team() {
         m?.forEach(x => { map[x.id] = true })
         setActiveMap(map)
       })
-      .catch(() => {})
+      .catch((err: any) => {
+        const msg = typeof err === 'string' ? err : err?.message || 'Failed to load team members'
+        console.error(msg)
+      })
       .finally(() => setLoading(false))
   }, [])
 
@@ -54,9 +57,14 @@ export default function Team() {
 
   async function handleRemove(m: Member) {
     if (!confirm(`Remove ${m.email} from the team?`)) return
-    await api.removeMember(m.id).catch(() => {})
-    setMembers(prev => prev.filter(x => x.id !== m.id))
-    toast(`${m.email} removed`, 'info')
+    try {
+      await api.removeMember(m.id)
+      setMembers(prev => prev.filter(x => x.id !== m.id))
+      toast(`${m.email} removed`, 'info')
+    } catch (err: any) {
+      const msg = typeof err === 'string' ? err : err?.message || 'Failed to remove member'
+      toast(msg, 'error')
+    }
   }
 
   const tabs: { id: Tab; label: string }[] = [

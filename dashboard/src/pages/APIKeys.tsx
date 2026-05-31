@@ -22,7 +22,13 @@ export default function APIKeys() {
   const [showCreate, setShowCreate] = useState(false)
 
   useEffect(() => {
-    api.listAPIKeys().then(setKeys).catch(() => {}).finally(() => setLoading(false))
+    api.listAPIKeys()
+      .then(setKeys)
+      .catch((err: any) => {
+        const msg = typeof err === 'string' ? err : err?.message || 'Failed to load API keys'
+        toast(msg, 'error')
+      })
+      .finally(() => setLoading(false))
   }, [])
 
   function toggleScope(s: string) {

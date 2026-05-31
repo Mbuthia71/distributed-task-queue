@@ -45,7 +45,10 @@ export default function Dashboard() {
   useEffect(() => {
     Promise.all([api.listJobs(), api.usage(), api.listDeployments()])
       .then(([j, u, d]) => { setJobs(j ?? []); setUsage(u); setDeployments(d ?? []) })
-      .catch(() => {})
+      .catch((err: any) => {
+        const msg = typeof err === 'string' ? err : err?.message || 'Failed to load dashboard data'
+        toast(msg, 'error')
+      })
       .finally(() => setLoading(false))
   }, [])
 

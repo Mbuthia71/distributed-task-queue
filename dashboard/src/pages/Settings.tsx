@@ -184,7 +184,10 @@ function IntegrationsTab() {
         setAnonKey(sb.config['VITE_SUPABASE_ANON_KEY'] || '')
         setServiceKey(sb.config['VITE_SUPABASE_SERVICE_ROLE_KEY'] || '')
       }
-    }).catch(() => {})
+    }).catch((err: any) => {
+      const msg = typeof err === 'string' ? err : err?.message || 'Failed to load integrations'
+      console.error(msg)
+    })
   }, [])
 
   async function handleSave(e: FormEvent) {

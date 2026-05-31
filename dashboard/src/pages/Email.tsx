@@ -61,7 +61,10 @@ export default function Email() {
           setSenderOptions(['Savannah Cloud <noreply@savannahcloud.com>', ...extras])
         }
       })
-      .catch(() => {})
+      .catch((err: any) => {
+        const msg = typeof err === 'string' ? err : err?.message || 'Failed to load domains'
+        console.error(msg)
+      })
   }, [])
 
   useEffect(() => {
@@ -94,7 +97,10 @@ export default function Email() {
           return merged
         })
       })
-      .catch(() => {})
+      .catch((err: any) => {
+        const msg = typeof err === 'string' ? err : err?.message || 'Failed to load emails'
+        console.error(msg)
+      })
       .finally(() => setLoading(false))
   }, [])
 
