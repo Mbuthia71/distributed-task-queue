@@ -25,13 +25,13 @@ func main() {
 
 func startREPL() {
 	console := NewConsole()
-	console.PrintWelcome()
+	PrintWelcomeBanner()
 
 	reader := bufio.NewReader(os.Stdin)
 	history := NewHistory()
 
 	for {
-		fmt.Print(Prompt)
+		fmt.Print(ColorCyan + Prompt + ColorReset)
 		input, err := reader.ReadString('\n')
 		if err != nil {
 			break
@@ -51,7 +51,7 @@ func startREPL() {
 		}
 
 		if input == "exit" || input == "quit" {
-			fmt.Println("Goodbye!")
+			PrintSuccess("Goodbye!")
 			break
 		}
 
@@ -61,20 +61,20 @@ func startREPL() {
 		}
 
 		if input == "version" {
-			fmt.Printf("Savannah Cloud Console v%s\n", Version)
+			fmt.Printf("%sVersion:%s %s\n", ColorBold, ColorReset, Version)
 			continue
 		}
 
 		// Parse and execute command
 		cmd, err := ParseCommand(input)
 		if err != nil {
-			fmt.Printf("Error: %v\n", err)
+			PrintError(err.Error())
 			continue
 		}
 
 		result, err := console.Execute(cmd)
 		if err != nil {
-			fmt.Printf("Error: %v\n", err)
+			PrintError(err.Error())
 			continue
 		}
 

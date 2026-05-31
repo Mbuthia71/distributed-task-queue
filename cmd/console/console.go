@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
-	"strings"
 )
 
 type Console struct {
@@ -308,11 +307,11 @@ func (c *Console) executeDeleteDomain(cmd *Command) (*Result, error) {
 
 func (r *Result) Print() {
 	if !r.Success {
-		fmt.Printf("✗ %s\n", r.Message)
+		PrintError(r.Message)
 		return
 	}
 
-	fmt.Printf("%s\n", r.Message)
+	PrintSuccess(r.Message)
 
 	switch r.Format {
 	case "json":
@@ -328,11 +327,7 @@ func (r *Result) Print() {
 
 func (r *Result) printText() {
 	if data, ok := r.Data.(map[string]interface{}); ok {
-		for k, v := range data {
-			if v != "" && v != nil {
-				fmt.Printf("  %s: %v\n", k, v)
-			}
-		}
+		FormatOutput(data)
 	}
 }
 
