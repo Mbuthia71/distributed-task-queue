@@ -24,8 +24,14 @@ export default function Login() {
         body: JSON.stringify({ email, password }),
       })
       if (!res.ok) {
-        const err = await res.json()
-        throw new Error(err.error || 'Login failed')
+        const text = await res.text()
+        console.error('Login error response:', text)
+        try {
+          const err = JSON.parse(text)
+          throw new Error(err.error || 'Login failed')
+        } catch {
+          throw new Error(`Login failed: ${text}`)
+        }
       }
       const { token, user, org } = await res.json()
       login(token, user, org)
