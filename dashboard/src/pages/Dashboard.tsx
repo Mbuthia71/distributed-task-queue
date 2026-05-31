@@ -4,6 +4,7 @@ import { Link } from 'react-router-dom'
 import { api } from '../lib/api'
 import { useWebSocket } from '../hooks/useWebSocket'
 import { useAuth } from '../context/AuthContext'
+import { useToast } from '../components/ui/Toast'
 import type { Job, UsageData, Deployment } from '../types'
 import Badge from '../components/ui/Badge'
 import Button from '../components/ui/Button'
@@ -37,6 +38,7 @@ const statusVariant: Record<string, 'active' | 'failed' | 'pending' | 'building'
 export default function Dashboard() {
   const { user, org } = useAuth()
   const { events, connected } = useWebSocket()
+  const { toast } = useToast()
   const [jobs, setJobs] = useState<Job[]>([])
   const [deployments, setDeployments] = useState<Deployment[]>([])
   const [usage, setUsage] = useState<UsageData | null>(null)
