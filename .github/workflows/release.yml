@@ -1,0 +1,45 @@
+name: Release Console Binaries
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+jobs:
+  build:
+    name: Build Binaries
+    runs-on: ubuntu-latest
+    
+    steps:
+      - uses: actions/checkout@v3
+      
+      - name: Set up Go
+        uses: actions/setup-go@v4
+        with:
+          go-version: '1.21'
+      
+      - name: Build binaries
+        run: |
+          cd cmd/console
+          chmod +x build.sh
+          ./build.sh
+      
+      - name: Create checksums
+        run: |
+          cd releases
+          sha256sum * > SHA256SUMS
+      
+      - name: Create Release
+        uses: softprops/action-gh-release@v1
+        with:
+          files: releases/*
+          draft: false
+          prerelease: false
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      
+      - name: Deploy to releases.savannahcloud.com
+        run: |
+          # This would sync to your releases server
+          # Example: aws s3 sync releases/ s3://releases.savannahcloud.com/
+          echo "Deploying to releases.savannahcloud.com..."
