@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react'
-import { MessageSquare, Plus, Trash2, Copy, Check, BarChart3, Server, Globe, Mail, Map, KeyRound, Eye, EyeOff, RefreshCw } from 'lucide-react'
+import { MessageSquare, Plus, Trash2, Copy, Check, BarChart3, Server, Globe, Mail, Map, KeyRound, Eye, EyeOff, RefreshCw, Key } from 'lucide-react'
 import Button from '../components/ui/Button'
 import Input from '../components/ui/Input'
 import Badge from '../components/ui/Badge'
@@ -301,14 +301,51 @@ function EmailInfrastructure({ emailKeys, stats, onCopy, onRefresh }: { emailKey
 }
 
 function MappingInfrastructure({ mappingKeys, onCopy, onRefresh }: { mappingKeys: CloudKey[]; onCopy: (k: string) => void; onRefresh: () => void }) {
+  const [showCreateModal, setShowCreateModal] = useState(false)
+  const [keyName, setKeyName] = useState('')
+  const [creating, setCreating] = useState(false)
+
+  async function handleCreateKey() {
+    if (!keyName.trim()) return
+    setCreating(true)
+    try {
+      // TODO: Call API to create mapping key
+      // For now, just show success
+      setShowCreateModal(false)
+      setKeyName('')
+      onRefresh()
+    } catch (err: any) {
+      console.error('Failed to create key:', err)
+    } finally {
+      setCreating(false)
+    }
+  }
+
   return (
     <div className="space-y-6">
+      {/* Create Key Modal */}
+      {showCreateModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-ink/20 backdrop-blur-sm" onClick={e => { if (e.target === e.currentTarget) setShowCreateModal(false) }}>
+          <div className="bg-surface rounded-card shadow-dropdown border border-border w-full max-w-md p-6">
+            <h2 className="text-ink font-black text-lg mb-1">Create Mapping Key</h2>
+            <p className="text-ink-tertiary text-sm mb-5">Give it a descriptive name for your map application.</p>
+            <form onSubmit={e => { e.preventDefault(); handleCreateKey() }} className="space-y-4">
+              <Input label="Key name" value={keyName} onChange={e => setKeyName(e.target.value)} required placeholder="e.g. Production Maps" icon={<Key className="w-4 h-4" />} />
+              <div className="flex gap-2.5 pt-1">
+                <Button type="submit" loading={creating} className="flex-1">Create key</Button>
+                <Button type="button" variant="secondary" onClick={() => setShowCreateModal(false)} className="flex-1">Cancel</Button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
       {/* Keys Table */}
       <div className="bg-surface rounded-card shadow-card border border-border overflow-hidden">
         <div className="px-6 py-4 border-b border-border flex items-center justify-between">
           <h2 className="text-ink font-bold text-base">Mapping API Keys</h2>
           <div className="flex gap-2">
-            <Button size="sm" icon={<Plus className="w-3.5 h-3.5" />}>Create Key</Button>
+            <Button size="sm" icon={<Plus className="w-3.5 h-3.5" />} onClick={() => setShowCreateModal(true)}>Create Key</Button>
             <Button size="sm" icon={<RefreshCw className="w-3.5 h-3.5" />} onClick={onRefresh}>Refresh</Button>
           </div>
         </div>
