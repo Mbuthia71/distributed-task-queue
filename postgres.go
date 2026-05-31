@@ -173,6 +173,9 @@ CREATE TABLE IF NOT EXISTS custom_domains (
     UNIQUE (org_id, hostname)
 );
 
+ALTER TABLE orgs ADD COLUMN IF NOT EXISTS email_domain TEXT DEFAULT '';
+ALTER TABLE orgs ADD COLUMN IF NOT EXISTS email_domain_verified BOOLEAN NOT NULL DEFAULT false;
+
 CREATE TABLE IF NOT EXISTS billing_subscriptions (
     id                   TEXT PRIMARY KEY,
     org_id               TEXT NOT NULL REFERENCES orgs(id),
@@ -396,8 +399,8 @@ func (s *PostgresStore) CreateOrg(org Org) error {
 
 func (s *PostgresStore) GetOrgBySlug(slug string) (Org, error) {
 	var o Org
-	err := s.db.QueryRow(`SELECT id, name, slug, created_at FROM orgs WHERE slug=$1`, slug).
-		Scan(&o.ID, &o.Name, &o.Slug, &o.CreatedAt)
+	err := s.db.QueryRow(`SELECT id, name, slug, email_domain, email_domain_verified, created_at FROM orgs WHERE slug=$1`, slug).
+		Scan(&o.ID, &o.Name, &o.Slug, &o.EmailDomain, &o.EmailDomainVerified, &o.CreatedAt)
 	if err == sql.ErrNoRows {
 		return o, ErrJobNotFound
 	}
@@ -510,12 +513,17 @@ func (s *PostgresStore) TouchAPIKey(id string) error {
 
 func (s *PostgresStore) GetOrgByID(id string) (Org, error) {
 	var o Org
-	err := s.db.QueryRow(`SELECT id, name, slug, created_at FROM orgs WHERE id=$1`, id).
-		Scan(&o.ID, &o.Name, &o.Slug, &o.CreatedAt)
+	err := s.db.QueryRow(`SELECT id, name, slug, email_domain, email_domain_verified, created_at FROM orgs WHERE id=$1`, id).
+		Scan(&o.ID, &o.Name, &o.Slug, &o.EmailDomain, &o.EmailDomainVerified, &o.CreatedAt)
 	if err == sql.ErrNoRows {
 		return o, ErrJobNotFound
 	}
 	return o, err
+}
+
+func (s *PostgresStore) UpdateOrgEmailDomain(orgID, domain string, verified bool) error {
+	_, err := s.db.Exec(`UPDATE orgs SET email_domain=$2, email_domain_verified=$3 WHERE id=$1`, orgID, domain, verified)
+	return err
 }
 
 // --- Team management ------------------------------------------------------

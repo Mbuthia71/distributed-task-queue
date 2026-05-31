@@ -12,6 +12,7 @@ type TenantStore interface {
 	CreateOrg(org Org) error
 	GetOrgBySlug(slug string) (Org, error)
 	GetOrgByID(id string) (Org, error)
+	UpdateOrgEmailDomain(orgID, domain string, verified bool) error
 
 	CreateUser(user User) error
 	GetUserByEmail(email string) (User, error)

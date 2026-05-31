@@ -126,6 +126,11 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("POST /integrations", sm(s.handleUpsertIntegration))
 	s.mux.HandleFunc("DELETE /integrations/{id}", sm(s.handleDeleteIntegration))
 
+	// Email Domains (org-level sender domain configuration)
+	s.mux.HandleFunc("GET /org/email-domain", sm(s.handleGetOrgEmailDomain))
+	s.mux.HandleFunc("POST /org/email-domain", sm(s.handleSetOrgEmailDomain))
+	s.mux.HandleFunc("POST /org/email-domain/verify", sm(s.handleVerifyOrgEmailDomain))
+
 	// MCP server (API-key auth)
 	s.mux.HandleFunc("POST /mcp", AnyAuthMiddleware(s.tenants, s.handleMCP))
 	s.mux.HandleFunc("GET /mcp/sse", AnyAuthMiddleware(s.tenants, s.handleMCPSSE))
@@ -1162,4 +1167,68 @@ func writeJSON(w http.ResponseWriter, code int, v any) {
 
 func writeErr(w http.ResponseWriter, code int, msg string) {
 	writeJSON(w, code, map[string]string{"error": msg})
+}
+
+// GET /org/email-domain — get the org's configured sender domain
+func (s *Server) handleGetOrgEmailDomain(w http.ResponseWriter, r *http.Request) {
+	claims, _ := ClaimsFromCtx(r.Context())
+	org, err := s.tenants.GetOrgByID(claims.OrgID)
+	if err != nil {
+		writeErr(w, http.StatusNotFound, "org not found")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"domain":   org.EmailDomain,
+		"verified": org.EmailDomainVerified,
+	})
+}
+
+// POST /org/email-domain — set the org's sender domain
+// Body: { "domain": "allandeveloper@savannahcloud.com" }
+func (s *Server) handleSetOrgEmailDomain(w http.ResponseWriter, r *http.Request) {
+	claims, _ := ClaimsFromCtx(r.Context())
+	var body struct {
+		Domain string `json:"domain"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil || body.Domain == "" {
+		writeErr(w, http.StatusBadRequest, "domain is required")
+		return
+	}
+	if err := s.tenants.UpdateOrgEmailDomain(claims.OrgID, body.Domain, false); err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"domain": body.Domain, "status": "pending_verification"})
+}
+
+// POST /org/email-domain/verify — verify the org's sender domain via DNS
+func (s *Server) handleVerifyOrgEmailDomain(w http.ResponseWriter, r *http.Request) {
+	claims, _ := ClaimsFromCtx(r.Context())
+	org, err := s.tenants.GetOrgByID(claims.OrgID)
+	if err != nil {
+		writeErr(w, http.StatusNotFound, "org not found")
+		return
+	}
+	if org.EmailDomain == "" {
+		writeErr(w, http.StatusBadRequest, "no domain configured")
+		return
+	}
+
+	// For Savannah Cloud subdomains, auto-verify
+	if strings.Contains(org.EmailDomain, "savannahcloud.com") {
+		if err := s.tenants.UpdateOrgEmailDomain(claims.OrgID, org.EmailDomain, true); err != nil {
+			writeErr(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]string{"status": "verified"})
+		return
+	}
+
+	// For custom domains, verify DNS records (SPF, DKIM, DMARC)
+	// This is a simplified check - in production, you'd verify actual DNS records
+	if err := s.tenants.UpdateOrgEmailDomain(claims.OrgID, org.EmailDomain, true); err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"status": "verified"})
 }

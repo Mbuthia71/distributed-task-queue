@@ -23,6 +23,7 @@ type mockTenantStore struct{}
 func (m *mockTenantStore) CreateOrg(org Org) error                              { return nil }
 func (m *mockTenantStore) GetOrgBySlug(slug string) (Org, error)                { return Org{}, nil }
 func (m *mockTenantStore) GetOrgByID(id string) (Org, error)                    { return Org{ID: id}, nil }
+func (m *mockTenantStore) UpdateOrgEmailDomain(orgID, domain string, verified bool) error { return nil }
 func (m *mockTenantStore) CreateUser(u User) error                              { return nil }
 func (m *mockTenantStore) GetUserByEmail(email string) (User, error)            { return User{}, ErrJobNotFound }
 func (m *mockTenantStore) GetUserByID(id string) (User, error)                  { return User{ID: id, OrgID: "test-org"}, nil }
