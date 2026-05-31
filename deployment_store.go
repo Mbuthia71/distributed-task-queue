@@ -20,7 +20,7 @@ type Deployment struct {
 	CommitSHA            string            `json:"commit_sha"`
 	JobID                string            `json:"job_id"`
 	EnvVars              map[string]string `json:"env_vars,omitempty"`
-	CustomDomain         string            `json:"custom_domain,omitempty"`
+	CustomDomain         sql.NullString    `json:"custom_domain,omitempty"`
 	CustomDomainVerified bool              `json:"custom_domain_verified"`
 	CustomDomainSSL      bool              `json:"custom_domain_ssl"`
 	CreatedAt            time.Time         `json:"created_at"`
