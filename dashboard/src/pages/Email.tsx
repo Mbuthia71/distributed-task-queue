@@ -152,18 +152,18 @@ export default function Email() {
     >
 
       {/* ── LEFT SIDEBAR ──────────────────────────────────── */}
-      <div className={`flex-shrink-0 flex flex-col bg-zinc-900 rounded-l-xl
+      <div className={`flex-shrink-0 flex flex-col bg-surface rounded-l-xl
         ${mobileView === 'folders' ? 'flex w-full md:w-52' : 'hidden md:flex md:w-52'}`}>
         <div className="px-4 pt-5 pb-4 flex items-center gap-2.5">
           <div className="w-7 h-7 rounded-lg bg-accent flex items-center justify-center">
             <Mail className="w-3.5 h-3.5 text-white" />
           </div>
-          <span className="text-white font-black text-base tracking-tight">Mail</span>
+          <span className="text-ink font-black text-base tracking-tight">Mail</span>
         </div>
 
         <div className="px-3 mb-4">
           <button onClick={() => { setComposing(true); setSelected(null) }}
-            className="w-full flex items-center justify-center gap-2 bg-accent text-white rounded-xl py-2 text-sm font-semibold hover:bg-accent/90 transition-colors">
+            className="w-full flex items-center justify-center gap-2 bg-accent text-white rounded-xl py-2 text-sm font-semibold hover:bg-accent-light transition-colors">
             <Plus className="w-3.5 h-3.5" /> Compose
           </button>
         </div>
@@ -172,7 +172,7 @@ export default function Email() {
           {navFolders.map(f => (
             <button key={f.key} onClick={() => { setFolder(f.key); setSelected(null); setMobileView('list') }}
               className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-sm font-medium transition-colors ${
-                folder === f.key ? 'bg-white/10 text-white' : 'text-zinc-400 hover:text-white hover:bg-white/5'
+                folder === f.key ? 'bg-accent-bg text-accent' : 'text-ink-tertiary hover:text-ink-secondary hover:bg-surface-raised'
               }`}>
               <f.icon className="w-4 h-4 flex-shrink-0" />
               <span className="flex-1 text-left">{f.label}</span>
@@ -185,18 +185,18 @@ export default function Email() {
           ))}
         </nav>
 
-        <div className="px-3 pb-2 mt-2 border-t border-white/5 pt-3">
+        <div className="px-3 pb-2 mt-2 border-t border-border pt-3">
           <div className="flex items-center justify-between px-1 mb-1.5">
-            <span className="text-zinc-500 text-xs font-bold uppercase tracking-wider">Folders</span>
-            <button className="text-zinc-500 hover:text-zinc-300 transition-colors"><Settings className="w-3 h-3" /></button>
+            <span className="text-ink-tertiary text-xs font-bold uppercase tracking-wider">Folders</span>
+            <button className="text-ink-tertiary hover:text-ink-secondary transition-colors"><Settings className="w-3 h-3" /></button>
           </div>
-          <button className="w-full flex items-center gap-2 px-3 py-1.5 text-zinc-500 hover:text-zinc-300 text-xs rounded-xl hover:bg-white/5 transition-colors">
+          <button className="w-full flex items-center gap-2 px-3 py-1.5 text-ink-tertiary hover:text-ink-secondary text-xs rounded-xl hover:bg-surface-raised transition-colors">
             <FolderPlus className="w-3.5 h-3.5" /> Add Folder
           </button>
         </div>
 
-        <div className="p-3 border-t border-white/5">
-          <button className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-sm text-zinc-400 hover:text-white hover:bg-white/5 transition-colors">
+        <div className="p-3 border-t border-border">
+          <button className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-sm text-ink-tertiary hover:text-ink-secondary hover:bg-surface-raised transition-colors">
             <Settings className="w-4 h-4" /><span>Settings</span>
           </button>
         </div>
@@ -282,14 +282,14 @@ export default function Email() {
         ${mobileView === 'detail' || composing ? 'flex' : 'hidden md:flex'}`}>
         {composing ? (
           <>
-            <div className="flex items-center justify-between px-5 py-3 border-b border-border bg-zinc-900">
+            <div className="flex items-center justify-between px-5 py-3 border-b border-border bg-surface">
               <div className="flex items-center gap-2">
-                <button onClick={() => { setComposing(false); setMobileView('list') }} className="md:hidden text-zinc-400 hover:text-white transition-colors">
+                <button onClick={() => { setComposing(false); setMobileView('list') }} className="md:hidden text-ink-tertiary hover:text-ink transition-colors">
                   <ChevronLeft className="w-4 h-4" />
                 </button>
-                <span className="text-white font-semibold text-sm">New Message</span>
+                <span className="text-ink font-semibold text-sm">New Message</span>
               </div>
-              <button onClick={() => { setComposing(false); setMobileView('list') }} className="text-zinc-400 hover:text-white transition-colors">
+              <button onClick={() => { setComposing(false); setMobileView('list') }} className="text-ink-tertiary hover:text-ink transition-colors">
                 <X className="w-4 h-4" />
               </button>
             </div>
