@@ -136,13 +136,13 @@ export default function Support() {
   const getPriorityColor = (priority: string) => {
     switch (priority) {
       case 'critical':
-        return 'bg-red-900 text-red-100';
+        return 'bg-accent-bg text-accent';
       case 'high':
-        return 'bg-orange-900 text-orange-100';
+        return 'bg-orange-100 text-orange-700';
       case 'medium':
-        return 'bg-yellow-900 text-yellow-100';
+        return 'bg-yellow-100 text-yellow-700';
       default:
-        return 'bg-gray-700 text-gray-100';
+        return 'bg-surface text-ink-secondary';
     }
   };
 
@@ -162,13 +162,13 @@ export default function Support() {
   const getStatusColor = (status: string) => {
     switch (status) {
       case 'open':
-        return 'text-red-400';
+        return 'text-accent';
       case 'in_progress':
-        return 'text-yellow-400';
+        return 'text-yellow-600';
       case 'resolved':
-        return 'text-green-400';
+        return 'text-green-600';
       default:
-        return 'text-gray-400';
+        return 'text-ink-tertiary';
     }
   };
 
@@ -197,21 +197,21 @@ export default function Support() {
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
           {/* Tickets List */}
           <div className="lg:col-span-1">
-            <div className="bg-gray-900 rounded-lg border border-gray-800">
-              <div className="p-4 border-b border-gray-800">
-                <h2 className="text-lg font-semibold text-white">Tickets</h2>
+            <div className="bg-surface rounded-lg border border-border shadow-card">
+              <div className="p-4 border-b border-border">
+                <h2 className="text-lg font-semibold text-ink">Tickets</h2>
               </div>
 
               {/* Filter Tabs */}
-              <div className="flex border-b border-gray-800">
+              <div className="flex border-b border-border">
                 {['all', 'open', 'in_progress', 'resolved'].map((status) => (
                   <button
                     key={status}
                     onClick={() => setFilterStatus(status)}
                     className={`flex-1 px-4 py-3 text-sm font-medium transition ${
                       filterStatus === status
-                        ? 'border-b-2 border-red-600 text-red-400'
-                        : 'text-gray-400 hover:text-gray-300'
+                        ? 'border-b-2 border-accent text-accent'
+                        : 'text-ink-tertiary hover:text-ink-secondary'
                     }`}
                   >
                     {status.charAt(0).toUpperCase() + status.slice(1).replace('_', ' ')}
@@ -220,11 +220,11 @@ export default function Support() {
               </div>
 
               {/* Tickets */}
-              <div className="divide-y divide-gray-800 max-h-96 overflow-y-auto">
+              <div className="divide-y divide-border max-h-96 overflow-y-auto">
                 {loading ? (
-                  <div className="p-4 text-center text-gray-400">Loading...</div>
+                  <div className="p-4 text-center text-ink-tertiary">Loading...</div>
                 ) : tickets.length === 0 ? (
-                  <div className="p-4 text-center text-gray-400">No tickets</div>
+                  <div className="p-4 text-center text-ink-tertiary">No tickets</div>
                 ) : (
                   tickets.map((ticket) => (
                     <button
@@ -232,14 +232,14 @@ export default function Support() {
                       onClick={() => handleSelectTicket(ticket)}
                       className={`w-full p-4 text-left transition ${
                         selectedTicket?.id === ticket.id
-                          ? 'bg-gray-800 border-l-2 border-red-600'
-                          : 'hover:bg-gray-800'
+                          ? 'bg-surface-raised border-l-2 border-accent'
+                          : 'hover:bg-surface-raised'
                       }`}
                     >
                       <div className="flex items-start justify-between gap-2">
                         <div className="flex-1 min-w-0">
-                          <h3 className="font-medium text-white truncate">{ticket.title}</h3>
-                          <p className="text-sm text-gray-400 mt-1">#{ticket.id.slice(0, 8)}</p>
+                          <h3 className="font-medium text-ink truncate">{ticket.title}</h3>
+                          <p className="text-sm text-ink-tertiary mt-1">#{ticket.id.slice(0, 8)}</p>
                         </div>
                         <div className={`flex-shrink-0 ${getStatusColor(ticket.status)}`}>
                           {getStatusIcon(ticket.status)}
@@ -260,17 +260,17 @@ export default function Support() {
           {/* Ticket Details */}
           <div className="lg:col-span-2">
             {selectedTicket ? (
-              <div className="bg-gray-900 rounded-lg border border-gray-800">
+              <div className="bg-surface rounded-lg border border-border shadow-card">
                 {/* Ticket Header */}
-                <div className="p-6 border-b border-gray-800">
+                <div className="p-6 border-b border-border">
                   <div className="flex justify-between items-start gap-4">
                     <div>
-                      <h2 className="text-2xl font-bold text-white">{selectedTicket.title}</h2>
-                      <p className="text-gray-400 mt-2">#{selectedTicket.id.slice(0, 8)}</p>
+                      <h2 className="text-2xl font-bold text-ink">{selectedTicket.title}</h2>
+                      <p className="text-ink-tertiary mt-2">#{selectedTicket.id.slice(0, 8)}</p>
                     </div>
                     <button
                       onClick={() => setSelectedTicket(null)}
-                      className="text-gray-400 hover:text-gray-300"
+                      className="text-ink-tertiary hover:text-ink-secondary"
                     >
                       <X className="w-6 h-6" />
                     </button>
@@ -281,9 +281,9 @@ export default function Support() {
                       {selectedTicket.priority}
                     </span>
                     <span className={`text-sm px-3 py-1 rounded flex items-center gap-2 ${
-                      selectedTicket.status === 'open' ? 'bg-red-900 text-red-100' :
-                      selectedTicket.status === 'in_progress' ? 'bg-yellow-900 text-yellow-100' :
-                      'bg-green-900 text-green-100'
+                      selectedTicket.status === 'open' ? 'bg-accent-bg text-accent' :
+                      selectedTicket.status === 'in_progress' ? 'bg-yellow-100 text-yellow-700' :
+                      'bg-green-100 text-green-700'
                     }`}>
                       {getStatusIcon(selectedTicket.status)}
                       {selectedTicket.status.replace('_', ' ')}
@@ -292,14 +292,14 @@ export default function Support() {
                 </div>
 
                 {/* Ticket Description */}
-                <div className="p-6 border-b border-gray-800">
-                  <h3 className="text-sm font-semibold text-gray-300 mb-2">Description</h3>
-                  <p className="text-gray-300">{selectedTicket.description}</p>
+                <div className="p-6 border-b border-border">
+                  <h3 className="text-sm font-semibold text-ink-secondary mb-2">Description</h3>
+                  <p className="text-ink-secondary">{selectedTicket.description}</p>
                 </div>
 
                 {/* Status Update */}
-                <div className="p-6 border-b border-gray-800">
-                  <h3 className="text-sm font-semibold text-gray-300 mb-3">Update Status</h3>
+                <div className="p-6 border-b border-border">
+                  <h3 className="text-sm font-semibold text-ink-secondary mb-3">Update Status</h3>
                   <div className="flex gap-2">
                     {['open', 'in_progress', 'resolved'].map((status) => (
                       <button
@@ -307,8 +307,8 @@ export default function Support() {
                         onClick={() => handleUpdateStatus(selectedTicket.id, status)}
                         className={`px-3 py-2 rounded text-sm font-medium transition ${
                           selectedTicket.status === status
-                            ? 'bg-red-600 text-white'
-                            : 'bg-gray-800 text-gray-300 hover:bg-gray-700'
+                            ? 'bg-accent text-white'
+                            : 'bg-surface-raised text-ink-secondary hover:bg-border'
                         }`}
                       >
                         {status.replace('_', ' ')}
@@ -318,16 +318,16 @@ export default function Support() {
                 </div>
 
                 {/* Messages */}
-                <div className="p-6 border-b border-gray-800">
-                  <h3 className="text-sm font-semibold text-gray-300 mb-4 flex items-center gap-2">
+                <div className="p-6 border-b border-border">
+                  <h3 className="text-sm font-semibold text-ink-secondary mb-4 flex items-center gap-2">
                     <MessageSquare className="w-4 h-4" />
                     Messages
                   </h3>
                   <div className="space-y-4 max-h-64 overflow-y-auto mb-4">
                     {messages.map((msg) => (
-                      <div key={msg.id} className="bg-gray-800 rounded p-3">
-                        <p className="text-sm text-gray-300">{msg.message}</p>
-                        <p className="text-xs text-gray-500 mt-2">
+                      <div key={msg.id} className="bg-surface-raised rounded p-3 border border-border">
+                        <p className="text-sm text-ink-secondary">{msg.message}</p>
+                        <p className="text-xs text-ink-tertiary mt-2">
                           {new Date(msg.created_at).toLocaleString()}
                         </p>
                       </div>
@@ -341,11 +341,11 @@ export default function Support() {
                       value={messageText}
                       onChange={(e) => setMessageText(e.target.value)}
                       placeholder="Add a message..."
-                      className="flex-1 bg-gray-800 border border-gray-700 rounded px-3 py-2 text-gray-100 placeholder-gray-500 focus:outline-none focus:border-red-600"
+                      className="flex-1 bg-surface-raised border border-border rounded px-3 py-2 text-ink placeholder-ink-tertiary focus:outline-none focus:border-accent"
                     />
                     <button
                       type="submit"
-                      className="bg-red-600 hover:bg-red-700 text-white px-4 py-2 rounded transition"
+                      className="bg-accent hover:bg-accent-light text-white px-4 py-2 rounded transition"
                     >
                       Send
                     </button>
@@ -353,9 +353,9 @@ export default function Support() {
                 </div>
               </div>
             ) : (
-              <div className="bg-gray-900 rounded-lg border border-gray-800 p-12 text-center">
-                <MessageSquare className="w-12 h-12 text-gray-600 mx-auto mb-4" />
-                <p className="text-gray-400">Select a ticket to view details</p>
+              <div className="bg-surface rounded-lg border border-border shadow-card p-12 text-center">
+                <MessageSquare className="w-12 h-12 text-ink-tertiary mx-auto mb-4" />
+                <p className="text-ink-tertiary">Select a ticket to view details</p>
               </div>
             )}
           </div>
@@ -365,27 +365,27 @@ export default function Support() {
       {/* Create Ticket Modal */}
       {showCreateModal && (
         <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50">
-          <div className="bg-gray-900 rounded-lg border border-gray-800 w-full max-w-md p-6">
-            <h2 className="text-2xl font-bold text-white mb-4">Create Support Ticket</h2>
+          <div className="bg-surface rounded-lg border border-border shadow-card w-full max-w-md p-6">
+            <h2 className="text-2xl font-bold text-ink mb-4">Create Support Ticket</h2>
             <form onSubmit={handleCreateTicket} className="space-y-4">
               <div>
-                <label className="block text-sm font-medium text-gray-300 mb-2">Title</label>
+                <label className="block text-sm font-medium text-ink-secondary mb-2">Title</label>
                 <input
                   type="text"
                   value={formData.title}
                   onChange={(e) => setFormData({ ...formData, title: e.target.value })}
-                  className="w-full bg-gray-800 border border-gray-700 rounded px-3 py-2 text-gray-100 placeholder-gray-500 focus:outline-none focus:border-red-600"
+                  className="w-full bg-surface-raised border border-border rounded px-3 py-2 text-ink placeholder-ink-tertiary focus:outline-none focus:border-accent"
                   placeholder="Brief title of your issue"
                   required
                 />
               </div>
 
               <div>
-                <label className="block text-sm font-medium text-gray-300 mb-2">Description</label>
+                <label className="block text-sm font-medium text-ink-secondary mb-2">Description</label>
                 <textarea
                   value={formData.description}
                   onChange={(e) => setFormData({ ...formData, description: e.target.value })}
-                  className="w-full bg-gray-800 border border-gray-700 rounded px-3 py-2 text-gray-100 placeholder-gray-500 focus:outline-none focus:border-red-600 h-32"
+                  className="w-full bg-surface-raised border border-border rounded px-3 py-2 text-ink placeholder-ink-tertiary focus:outline-none focus:border-accent h-32"
                   placeholder="Describe your issue in detail"
                   required
                 />
@@ -393,11 +393,11 @@ export default function Support() {
 
               <div className="grid grid-cols-2 gap-4">
                 <div>
-                  <label className="block text-sm font-medium text-gray-300 mb-2">Category</label>
+                  <label className="block text-sm font-medium text-ink-secondary mb-2">Category</label>
                   <select
                     value={formData.category}
                     onChange={(e) => setFormData({ ...formData, category: e.target.value })}
-                    className="w-full bg-gray-800 border border-gray-700 rounded px-3 py-2 text-gray-100 focus:outline-none focus:border-red-600"
+                    className="w-full bg-surface-raised border border-border rounded px-3 py-2 text-ink focus:outline-none focus:border-accent"
                   >
                     <option value="general">General</option>
                     <option value="billing">Billing</option>
@@ -407,11 +407,11 @@ export default function Support() {
                 </div>
 
                 <div>
-                  <label className="block text-sm font-medium text-gray-300 mb-2">Priority</label>
+                  <label className="block text-sm font-medium text-ink-secondary mb-2">Priority</label>
                   <select
                     value={formData.priority}
                     onChange={(e) => setFormData({ ...formData, priority: e.target.value })}
-                    className="w-full bg-gray-800 border border-gray-700 rounded px-3 py-2 text-gray-100 focus:outline-none focus:border-red-600"
+                    className="w-full bg-surface-raised border border-border rounded px-3 py-2 text-ink focus:outline-none focus:border-accent"
                   >
                     <option value="low">Low</option>
                     <option value="medium">Medium</option>
@@ -425,13 +425,13 @@ export default function Support() {
                 <button
                   type="button"
                   onClick={() => setShowCreateModal(false)}
-                  className="flex-1 bg-gray-800 hover:bg-gray-700 text-gray-300 px-4 py-2 rounded transition"
+                  className="flex-1 bg-surface-raised hover:bg-border text-ink-secondary px-4 py-2 rounded transition"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
-                  className="flex-1 bg-red-600 hover:bg-red-700 text-white px-4 py-2 rounded transition"
+                  className="flex-1 bg-accent hover:bg-accent-light text-white px-4 py-2 rounded transition"
                 >
                   Create Ticket
                 </button>
