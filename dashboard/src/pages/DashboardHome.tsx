@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react'
 import { BarChart3, TrendingUp, AlertCircle, CheckCircle, Zap, Database, Globe, Shield } from 'lucide-react'
+import { api } from '../lib/api'
 
 interface MetricCard {
   label: string
@@ -9,178 +10,103 @@ interface MetricCard {
   status: 'healthy' | 'warning' | 'critical'
 }
 
-interface Deployment {
-  id: string
-  name: string
-  status: 'running' | 'deploying' | 'failed' | 'stopped'
-  framework: string
-  cpuUsage: number
-  memoryUsage: number
-  uptime: string
-  lastDeploy: string
-}
-
-interface ClusterNode {
-  id: string
-  name: string
-  status: 'healthy' | 'unhealthy' | 'offline'
-  role: 'primary' | 'replica' | 'standby'
-  service: 'postgres' | 'redis' | 'nameserver'
-  cpuUsage: number
-  memoryUsage: number
-  lastHeartbeat: string
-}
-
 export default function DashboardHome() {
   const [metrics, setMetrics] = useState<MetricCard[]>([])
-  const [deployments, setDeployments] = useState<Deployment[]>([])
-  const [clusterNodes, setClusterNodes] = useState<ClusterNode[]>([])
+  const [deployments, setDeployments] = useState<any[]>([])
   const [alerts, setAlerts] = useState<Array<{ id: string; type: 'warning' | 'error' | 'info'; message: string; time: string }>>([])
   const [loading, setLoading] = useState(true)
+  const [error, setError] = useState<string | null>(null)
 
   useEffect(() => {
-    // Simulate loading metrics
-    setTimeout(() => {
-      setMetrics([
-        {
-          label: 'Active Deployments',
-          value: '24',
-          change: 3,
-          icon: <Globe className="w-6 h-6" />,
-          status: 'healthy'
-        },
-        {
-          label: 'CPU Usage',
-          value: '45%',
-          change: -5,
-          icon: <Zap className="w-6 h-6" />,
-          status: 'healthy'
-        },
-        {
-          label: 'Memory Usage',
-          value: '62%',
-          change: 2,
-          icon: <Database className="w-6 h-6" />,
-          status: 'warning'
-        },
-        {
-          label: 'Cluster Health',
-          value: '9/9',
-          change: 0,
-          icon: <Shield className="w-6 h-6" />,
-          status: 'healthy'
-        }
-      ])
+    const loadData = async () => {
+      try {
+        // Fetch real deployments from API
+        const deploymentsList = await api.listDeployments()
+        setDeployments(deploymentsList || [])
 
-      setDeployments([
-        {
-          id: '1',
-          name: 'api.example.com',
-          status: 'running',
-          framework: 'FastAPI',
-          cpuUsage: 32,
-          memoryUsage: 48,
-          uptime: '45d 12h',
-          lastDeploy: '2 hours ago'
-        },
-        {
-          id: '2',
-          name: 'dashboard.example.com',
-          status: 'running',
-          framework: 'Nuxt',
-          cpuUsage: 18,
-          memoryUsage: 35,
-          uptime: '60d 5h',
-          lastDeploy: '5 days ago'
-        },
-        {
-          id: '3',
-          name: 'blog.example.com',
-          status: 'running',
-          framework: 'Astro',
-          cpuUsage: 8,
-          memoryUsage: 22,
-          uptime: '120d 3h',
-          lastDeploy: '2 weeks ago'
-        },
-        {
-          id: '4',
-          name: 'api-v2.example.com',
-          status: 'deploying',
-          framework: 'NestJS',
-          cpuUsage: 0,
-          memoryUsage: 0,
-          uptime: '0h',
-          lastDeploy: 'In progress'
-        }
-      ])
+        // Fetch usage data
+        const usage = await api.usage()
 
-      setClusterNodes([
-        {
-          id: 'node-1',
-          name: 'postgres-primary',
-          status: 'healthy',
-          role: 'primary',
-          service: 'postgres',
-          cpuUsage: 28,
-          memoryUsage: 55,
-          lastHeartbeat: '2s ago'
-        },
-        {
-          id: 'node-2',
-          name: 'postgres-replica-1',
-          status: 'healthy',
-          role: 'replica',
-          service: 'postgres',
-          cpuUsage: 22,
-          memoryUsage: 48,
-          lastHeartbeat: '2s ago'
-        },
-        {
-          id: 'node-3',
-          name: 'redis-cluster-1',
-          status: 'healthy',
-          role: 'primary',
-          service: 'redis',
-          cpuUsage: 15,
-          memoryUsage: 42,
-          lastHeartbeat: '1s ago'
-        },
-        {
-          id: 'node-4',
-          name: 'nameserver-primary',
-          status: 'healthy',
-          role: 'primary',
-          service: 'nameserver',
-          cpuUsage: 8,
-          memoryUsage: 18,
-          lastHeartbeat: '3s ago'
-        }
-      ])
+        // Calculate metrics from real data
+        const activeCount = deploymentsList?.filter((d: any) => d.status === 'running').length || 0
+        const totalDeployments = deploymentsList?.length || 0
+        const cpuPercent = usage?.cpu_percent || 0
+        const memoryPercent = usage?.memory_percent || 0
 
-      setAlerts([
-        {
-          id: '1',
-          type: 'warning',
-          message: 'Memory usage approaching limit on node postgres-replica-1',
-          time: '5 minutes ago'
-        },
-        {
-          id: '2',
-          type: 'info',
-          message: 'Deployment api-v2.example.com started successfully',
-          time: '12 minutes ago'
-        },
-        {
-          id: '3',
-          type: 'info',
-          message: 'Daily backup completed: 2.4 GB backed up',
-          time: '1 hour ago'
-        }
-      ])
+        setMetrics([
+          {
+            label: 'Active Deployments',
+            value: activeCount.toString(),
+            change: 0,
+            icon: <Globe className="w-6 h-6" />,
+            status: activeCount > 0 ? 'healthy' : 'warning'
+          },
+          {
+            label: 'Total Deployments',
+            value: totalDeployments.toString(),
+            change: 0,
+            icon: <BarChart3 className="w-6 h-6" />,
+            status: 'healthy'
+          },
+          {
+            label: 'CPU Usage',
+            value: cpuPercent.toFixed(1) + '%',
+            change: 0,
+            icon: <Zap className="w-6 h-6" />,
+            status: cpuPercent > 80 ? 'critical' : cpuPercent > 60 ? 'warning' : 'healthy'
+          },
+          {
+            label: 'Memory Usage',
+            value: memoryPercent.toFixed(1) + '%',
+            change: 0,
+            icon: <Database className="w-6 h-6" />,
+            status: memoryPercent > 80 ? 'critical' : memoryPercent > 60 ? 'warning' : 'healthy'
+          }
+        ])
 
-      setLoading(false)
-    }, 800)
+        // Generate alerts based on actual data
+        const newAlerts: typeof alerts = []
+        if (deploymentsList?.some((d: any) => d.status === 'failed')) {
+          newAlerts.push({
+            id: 'alert-failed',
+            type: 'error',
+            message: 'One or more deployments have failed',
+            time: 'Just now'
+          })
+        }
+        if (cpuPercent > 80) {
+          newAlerts.push({
+            id: 'alert-cpu',
+            type: 'warning',
+            message: 'CPU usage is critically high',
+            time: 'Just now'
+          })
+        }
+        if (memoryPercent > 80) {
+          newAlerts.push({
+            id: 'alert-memory',
+            type: 'warning',
+            message: 'Memory usage is critically high',
+            time: 'Just now'
+          })
+        }
+        if (newAlerts.length === 0) {
+          newAlerts.push({
+            id: 'alert-healthy',
+            type: 'info',
+            message: 'All systems operational',
+            time: 'Just now'
+          })
+        }
+        setAlerts(newAlerts)
+        setLoading(false)
+      } catch (err) {
+        setError(err instanceof Error ? err.message : 'Failed to load dashboard data')
+        setLoading(false)
+      }
+    }
+
+    loadData()
   }, [])
 
   const getStatusColor = (status: string) => {
@@ -354,63 +280,44 @@ export default function DashboardHome() {
         </div>
       </div>
 
-      {/* Cluster Status */}
+      {/* Deployment Stats */}
       <div className="card">
-        <div className="flex items-center justify-between mb-6">
-          <h2 className="text-xl font-bold text-neutral-900">Cluster Status</h2>
-          <div className="flex items-center gap-2">
-            <div className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></div>
-            <span className="text-sm text-emerald-600 font-medium">All nodes healthy</span>
+        <h2 className="text-xl font-bold text-neutral-900 mb-6">Deployment Overview</h2>
+        {deployments.length === 0 ? (
+          <p className="text-neutral-600 text-center py-8">No deployments yet. Create your first deployment to get started.</p>
+        ) : (
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+            {deployments.slice(0, 6).map((deployment) => (
+              <div key={deployment.id} className="p-4 rounded-lg border border-neutral-200 hover:border-neutral-300 transition-colors">
+                <div className="flex items-start justify-between mb-3">
+                  <div>
+                    <h3 className="font-semibold text-neutral-900 text-sm truncate">{deployment.name}</h3>
+                    <p className="text-xs text-neutral-500 mt-1">{deployment.framework || 'Unknown'}</p>
+                  </div>
+                  <div className={`w-2 h-2 rounded-full ${getStatusIndicator(deployment.status)}`}></div>
+                </div>
+                <div className="space-y-2 text-xs">
+                  <div className="flex items-center justify-between">
+                    <span className="text-neutral-600">Status</span>
+                    <span className={`font-medium capitalize ${getStatusColor(deployment.status)}`}>{deployment.status}</span>
+                  </div>
+                  {deployment.cpuUsage !== undefined && (
+                    <div className="flex items-center justify-between">
+                      <span className="text-neutral-600">CPU</span>
+                      <span className="font-medium text-neutral-900">{deployment.cpuUsage}%</span>
+                    </div>
+                  )}
+                  {deployment.memoryUsage !== undefined && (
+                    <div className="flex items-center justify-between">
+                      <span className="text-neutral-600">Memory</span>
+                      <span className="font-medium text-neutral-900">{deployment.memoryUsage}%</span>
+                    </div>
+                  )}
+                </div>
+              </div>
+            ))}
           </div>
-        </div>
-
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
-          {clusterNodes.map((node) => (
-            <div key={node.id} className="p-4 rounded-lg border border-neutral-200 hover:border-neutral-300 transition-colors">
-              <div className="flex items-start justify-between mb-3">
-                <div>
-                  <h3 className="font-semibold text-neutral-900 text-sm">{node.name}</h3>
-                  <p className="text-xs text-neutral-500 mt-1">{node.service}</p>
-                </div>
-                <div className={`w-2 h-2 rounded-full ${getStatusIndicator(node.status)}`}></div>
-              </div>
-              <div className="space-y-2 text-xs">
-                <div className="flex items-center justify-between">
-                  <span className="text-neutral-600">Role</span>
-                  <span className="font-medium text-neutral-900 capitalize">{node.role}</span>
-                </div>
-                <div className="flex items-center justify-between">
-                  <span className="text-neutral-600">CPU</span>
-                  <div className="flex items-center gap-2">
-                    <div className="w-16 h-1.5 rounded-full bg-neutral-200 overflow-hidden">
-                      <div
-                        className="h-full bg-gradient-to-r from-primary-500 to-primary-600"
-                        style={{ width: `${node.cpuUsage}%` }}
-                      ></div>
-                    </div>
-                    <span className="font-medium text-neutral-900 w-8 text-right">{node.cpuUsage}%</span>
-                  </div>
-                </div>
-                <div className="flex items-center justify-between">
-                  <span className="text-neutral-600">Memory</span>
-                  <div className="flex items-center gap-2">
-                    <div className="w-16 h-1.5 rounded-full bg-neutral-200 overflow-hidden">
-                      <div
-                        className="h-full bg-gradient-to-r from-primary-500 to-primary-600"
-                        style={{ width: `${node.memoryUsage}%` }}
-                      ></div>
-                    </div>
-                    <span className="font-medium text-neutral-900 w-8 text-right">{node.memoryUsage}%</span>
-                  </div>
-                </div>
-                <div className="flex items-center justify-between pt-2 border-t border-neutral-200">
-                  <span className="text-neutral-600">Heartbeat</span>
-                  <span className="font-medium text-emerald-600">{node.lastHeartbeat}</span>
-                </div>
-              </div>
-            </div>
-          ))}
-        </div>
+        )}
       </div>
 
       {/* Quick Stats */}
