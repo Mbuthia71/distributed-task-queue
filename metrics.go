@@ -3,7 +3,6 @@ package taskqueue
 import (
 	"context"
 	"database/sql"
-	"fmt"
 	"log/slog"
 	"time"
 

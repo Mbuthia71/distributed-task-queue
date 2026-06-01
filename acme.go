@@ -7,12 +7,10 @@ import (
 	"crypto/rand"
 	"crypto/tls"
 	"database/sql"
-	"fmt"
 	"log/slog"
 	"time"
 
 	"golang.org/x/crypto/acme"
-	"golang.org/x/crypto/acme/autocert"
 )
 
 // SSLCertificate represents a stored SSL certificate in the database.
@@ -45,6 +43,14 @@ func NewACMEManager(db *sql.DB, email string, certCachePath string) (*ACMEManage
 	// Use Let's Encrypt production directory
 	client := &acme.Client{
 		DirectoryURL: "https://acme-v02.api.letsencrypt.org/directory",
+	}
+
+	// Discover directory
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	_, err := client.Discover(ctx)
+	if err != nil {
+		return nil, err
 	}
 
 	return &ACMEManager{
@@ -136,7 +142,7 @@ func (am *ACMEManager) ProvisionCertificate(ctx context.Context, orgID, domain s
 	}
 
 	// Get certificate
-	certChain, err := am.acmeClient.GetCertificate(ctx, order.CertificateURL)
+	certChain, err := am.acmeClient.GetCertificate(ctx, order.CertURL)
 	if err != nil {
 		return nil, fmt.Errorf("failed to get certificate: %w", err)
 	}
