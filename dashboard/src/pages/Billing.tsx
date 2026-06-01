@@ -96,7 +96,7 @@ export default function Billing() {
       </div>
 
       {/* Current plan banner */}
-      <div className="bg-surface rounded-card p-5 mb-8 flex items-center justify-between border border-border shadow-card">
+      <div className="bg-gradient-to-r from-accent/10 to-orange-500/5 rounded-lg p-6 mb-8 flex items-center justify-between border border-accent/20 shadow-md">
         <div className="flex items-center gap-3">
           <div className="w-9 h-9 bg-accent rounded-lg flex items-center justify-center flex-shrink-0">
             <Zap className="w-5 h-5 text-white" />
@@ -122,13 +122,13 @@ export default function Billing() {
 
       {/* Plans */}
       <h2 className="text-ink font-bold text-base mb-4">Choose a Plan</h2>
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-10">
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-6 mb-10">
         {plans.map(plan => {
           const isCurrent = plan.id === activePlanId
           const isUpgrading = upgrading === plan.id
           return (
-            <div key={plan.id} className={`bg-surface rounded-card border p-5 relative flex flex-col ${
-              isCurrent ? 'border-ink shadow-card-md' : 'border-border shadow-card'
+            <div key={plan.id} className={`bg-gradient-to-br from-surface-raised to-surface rounded-lg border p-6 relative flex flex-col transition-all duration-300 ${
+              isCurrent ? 'border-accent shadow-lg ring-2 ring-accent/20' : 'border-border shadow-md hover:shadow-lg hover:border-accent/30'
             }`}>
               {isCurrent && (
                 <span className="absolute -top-3 left-4">
@@ -168,9 +168,9 @@ export default function Billing() {
       </div>
 
       {/* Transaction history */}
-      <div className="bg-surface rounded-card shadow-card border border-border overflow-hidden">
-        <div className="px-5 py-4 border-b border-border flex items-center gap-2">
-          <FileText className="w-4 h-4 text-ink-tertiary" />
+      <div className="bg-gradient-to-br from-surface-raised to-surface rounded-lg shadow-md border border-border overflow-hidden">
+        <div className="px-6 py-5 border-b border-border/50 flex items-center gap-2 bg-gradient-to-r from-transparent to-accent/5">
+          <FileText className="w-4 h-4 text-accent" />
           <h2 className="text-ink font-bold text-base">Payment History</h2>
         </div>
         {transactions.length === 0 ? (
@@ -210,7 +210,7 @@ export default function Billing() {
       </div>
 
       {/* Info box */}
-      <div className="mt-6 flex items-start gap-3 p-4 bg-surface border border-border rounded-card text-sm text-ink-secondary">
+      <div className="mt-6 flex items-start gap-3 p-4 bg-gradient-to-br from-surface-raised to-surface border border-border rounded-lg text-sm text-ink-secondary shadow-sm">
         <AlertCircle className="w-4 h-4 text-ink-tertiary flex-shrink-0 mt-0.5" />
         <p>
           Payments are processed securely via <strong className="text-ink">Paystack</strong>.

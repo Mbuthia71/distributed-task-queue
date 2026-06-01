@@ -18,14 +18,14 @@ export default function Pipelines() {
           { label: 'Passing', value: '0' },
           { label: 'Pipelines', value: '0' },
         ].map(s => (
-          <div key={s.label} className="bg-surface rounded-card shadow-card border border-border p-5">
+          <div key={s.label} className="bg-gradient-to-br from-surface-raised to-surface rounded-lg shadow-md border border-border p-6 hover:shadow-lg hover:border-accent/30 transition-all duration-300 hover-lift">
             <p className="text-ink-tertiary text-xs font-semibold uppercase tracking-wider mb-3">{s.label}</p>
             <p className="text-ink text-3xl font-black tracking-tight">{s.value}</p>
           </div>
         ))}
       </div>
 
-      <div className="bg-surface rounded-card shadow-card border border-border overflow-hidden">
+      <div className="bg-gradient-to-br from-surface-raised to-surface rounded-lg shadow-md border border-border overflow-hidden">
         <div className="px-5 py-4 border-b border-border">
           <h2 className="text-ink font-bold text-base">Your Pipelines</h2>
         </div>

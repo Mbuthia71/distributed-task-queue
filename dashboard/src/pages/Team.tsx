@@ -96,7 +96,7 @@ export default function Team() {
       {/* Invite modal overlay */}
       {showInvite && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-ink/20 backdrop-blur-sm" onClick={e => { if (e.target === e.currentTarget) setShowInvite(false) }}>
-          <div className="bg-surface rounded-card shadow-dropdown border border-border w-full max-w-md p-6 animate-scale-in">
+          <div className="bg-gradient-to-br from-surface-raised to-surface rounded-lg shadow-lg border border-border w-full max-w-md p-6 animate-bounce-in">
             <h2 className="text-ink font-black text-lg mb-1">Invite a team member</h2>
             <p className="text-ink-tertiary text-sm mb-5">They'll receive an email with a signup link.</p>
             <form onSubmit={handleInvite} className="space-y-4">
@@ -135,9 +135,9 @@ export default function Team() {
       </div>
 
       {/* Table */}
-      <div className="bg-surface rounded-card shadow-card border border-border overflow-hidden">
+      <div className="bg-gradient-to-br from-surface-raised to-surface rounded-lg shadow-md border border-border overflow-hidden">
         {/* Column headers */}
-        <div className="grid grid-cols-[2fr_1fr_1fr_80px_40px] items-center px-5 py-3 border-b border-border">
+        <div className="grid grid-cols-[2fr_1fr_1fr_80px_40px] items-center px-6 py-4 border-b border-border/50 bg-gradient-to-r from-transparent to-accent/5">
           {['Name', 'Role', 'Status', 'Joined', ''].map((h, i) => (
             <p key={i} className="text-ink-tertiary text-xs font-bold uppercase tracking-wider">{h}</p>
           ))}
@@ -151,9 +151,9 @@ export default function Team() {
             <p className="text-ink-secondary font-semibold text-sm">No {tab === 'all' ? '' : tab + ' '}members</p>
           </div>
         ) : (
-          <div className="divide-y divide-border">
+          <div className="divide-y divide-border/50">
             {filtered.map(m => (
-              <div key={m.id} className="grid grid-cols-[2fr_1fr_1fr_80px_40px] items-center px-5 py-4 hover:bg-canvas/60 transition-colors">
+              <div key={m.id} className="grid grid-cols-[2fr_1fr_1fr_80px_40px] items-center px-6 py-4 hover:bg-accent/5 transition-colors">
                 {/* Name */}
                 <div className="flex items-center gap-3 min-w-0">
                   <div className="w-8 h-8 rounded-full bg-ink flex items-center justify-center flex-shrink-0">

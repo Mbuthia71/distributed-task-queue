@@ -105,7 +105,7 @@ export default function Settings() {
         </nav>
 
         {/* Content panel */}
-        <div className="flex-1 bg-surface rounded-card shadow-card border border-border p-4 sm:p-6">
+        <div className="flex-1 bg-gradient-to-br from-surface-raised to-surface rounded-lg shadow-md border border-border p-6 sm:p-8">
           {tab === 'profile' && (
             <form onSubmit={handleSave} className="space-y-5 max-w-sm">
               <div>
