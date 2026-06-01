@@ -6,17 +6,18 @@ import SplashScreen from './components/SplashScreen'
 import Login from './pages/Login'
 import ClerkCallback from './pages/ClerkCallback'
 import Join from './pages/Join'
-import Dashboard from './pages/Dashboard'
-import Deployments from './pages/Deployments'
+import DashboardHome from './pages/DashboardHome'
+import DeploymentsPage from './pages/DeploymentsPage'
 import Pipelines from './pages/Pipelines'
 import Domains from './pages/Domains'
 import Email from './pages/Email'
 import Team from './pages/Team'
-import Billing from './pages/Billing'
-import APIKeys from './pages/APIKeys'
-import Settings from './pages/Settings'
+import BillingPage from './pages/BillingPage'
+import APIKeysPage from './pages/APIKeysPage'
+import SettingsPage from './pages/SettingsPage'
 import SMS from './pages/SMS'
-import Infrastructure from './pages/Infrastructure'
+import InfrastructurePage from './pages/InfrastructurePage'
+import MonitoringPage from './pages/MonitoringPage'
 import Console from './pages/Console'
 import Support from './pages/Support'
 
@@ -68,17 +69,18 @@ export default function App() {
           <Route path="/auth/callback"  element={<ClerkCallback />} />
           <Route path="/join"           element={<Join />} />
           <Route path="/" element={<Navigate to="/dashboard" replace />} />
-          <Route path="/dashboard"   element={<Shell page={<Dashboard />} />} />
-          <Route path="/deployments" element={<Shell page={<Deployments />} />} />
+          <Route path="/dashboard"   element={<Shell page={<DashboardHome />} />} />
+          <Route path="/deployments" element={<Shell page={<DeploymentsPage />} />} />
           <Route path="/pipelines"   element={<Shell page={<Pipelines />} />} />
           <Route path="/domains"        element={<Shell page={<Domains />} />} />
-          <Route path="/infrastructure" element={<Shell page={<Infrastructure />} />} />
+          <Route path="/infrastructure" element={<Shell page={<InfrastructurePage />} />} />
+          <Route path="/monitoring"     element={<Shell page={<MonitoringPage />} />} />
           <Route path="/email"          element={<Shell page={<Email />} />} />
           <Route path="/sms"            element={<Shell page={<SMS />} />} />
           <Route path="/team"        element={<Shell page={<Team />} />} />
-          <Route path="/billing"     element={<Shell page={<Billing />} />} />
-          <Route path="/api-keys"    element={<Shell page={<APIKeys />} />} />
-          <Route path="/settings"    element={<Shell page={<Settings />} />} />
+          <Route path="/billing"     element={<Shell page={<BillingPage />} />} />
+          <Route path="/api-keys"    element={<Shell page={<APIKeysPage />} />} />
+          <Route path="/settings"    element={<Shell page={<SettingsPage />} />} />
           <Route path="/console"     element={<Shell page={<Console />} />} />
           <Route path="/support"     element={<Shell page={<Support />} />} />
         </Routes>
