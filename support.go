@@ -71,6 +71,12 @@ func (s *Server) handleCreateSupportTicket(w http.ResponseWriter, r *http.Reques
 		req.Priority = "medium"
 	}
 
+	pg, ok := s.store.(*PostgresStore)
+	if !ok {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "database not available"})
+		return
+	}
+
 	ticket := SupportTicket{
 		ID:          uuid.New().String(),
 		OrgID:       org.ID,
@@ -84,7 +90,7 @@ func (s *Server) handleCreateSupportTicket(w http.ResponseWriter, r *http.Reques
 		UpdatedAt:   time.Now(),
 	}
 
-	_, err := s.db.Exec(`
+	_, err := pg.db.Exec(`
 		INSERT INTO support_tickets (id, org_id, user_id, title, description, category, priority, status, created_at, updated_at)
 		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
 	`, ticket.ID, ticket.OrgID, ticket.UserID, ticket.Title, ticket.Description, ticket.Category, ticket.Priority, ticket.Status, ticket.CreatedAt, ticket.UpdatedAt)
@@ -101,6 +107,12 @@ func (s *Server) handleCreateSupportTicket(w http.ResponseWriter, r *http.Reques
 func (s *Server) handleListSupportTickets(w http.ResponseWriter, r *http.Request) {
 	org := r.Context().Value("org").(*Org)
 
+	pg, ok := s.store.(*PostgresStore)
+	if !ok {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "database not available"})
+		return
+	}
+
 	status := r.URL.Query().Get("status")
 	query := `SELECT id, org_id, user_id, title, description, category, priority, status, assigned_to, created_at, updated_at, resolved_at FROM support_tickets WHERE org_id=$1`
 	args := []interface{}{org.ID}
@@ -112,7 +124,7 @@ func (s *Server) handleListSupportTickets(w http.ResponseWriter, r *http.Request
 
 	query += ` ORDER BY created_at DESC LIMIT 100`
 
-	rows, err := s.db.Query(query, args...)
+	rows, err := pg.db.Query(query, args...)
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "failed to fetch tickets"})
 		return
@@ -140,8 +152,14 @@ func (s *Server) handleGetSupportTicket(w http.ResponseWriter, r *http.Request) 
 	org := r.Context().Value("org").(*Org)
 	ticketID := r.PathValue("id")
 
+	pg, ok := s.store.(*PostgresStore)
+	if !ok {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "database not available"})
+		return
+	}
+
 	var t SupportTicket
-	err := s.db.QueryRow(`
+	err := pg.db.QueryRow(`
 		SELECT id, org_id, user_id, title, description, category, priority, status, assigned_to, created_at, updated_at, resolved_at
 		FROM support_tickets WHERE id=$1 AND org_id=$2
 	`, ticketID, org.ID).Scan(&t.ID, &t.OrgID, &t.UserID, &t.Title, &t.Description, &t.Category, &t.Priority, &t.Status, &t.AssignedTo, &t.CreatedAt, &t.UpdatedAt, &t.ResolvedAt)
@@ -162,6 +180,12 @@ func (s *Server) handleGetSupportTicket(w http.ResponseWriter, r *http.Request) 
 func (s *Server) handleUpdateTicketStatus(w http.ResponseWriter, r *http.Request) {
 	org := r.Context().Value("org").(*Org)
 	ticketID := r.PathValue("id")
+
+	pg, ok := s.store.(*PostgresStore)
+	if !ok {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "database not available"})
+		return
+	}
 
 	var req struct {
 		Status string `json:"status"`
@@ -184,7 +208,7 @@ func (s *Server) handleUpdateTicketStatus(w http.ResponseWriter, r *http.Request
 		resolvedAt = &now
 	}
 
-	_, err := s.db.Exec(`
+	_, err := pg.db.Exec(`
 		UPDATE support_tickets SET status=$1, updated_at=$2, resolved_at=$3 WHERE id=$4 AND org_id=$5
 	`, req.Status, time.Now(), resolvedAt, ticketID, org.ID)
 
@@ -201,6 +225,12 @@ func (s *Server) handleAddSupportMessage(w http.ResponseWriter, r *http.Request)
 	org := r.Context().Value("org").(*Org)
 	user := r.Context().Value("user").(*User)
 	ticketID := r.PathValue("id")
+
+	pg, ok := s.store.(*PostgresStore)
+	if !ok {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "database not available"})
+		return
+	}
 
 	var req struct {
 		Message    string `json:"message"`
@@ -219,7 +249,7 @@ func (s *Server) handleAddSupportMessage(w http.ResponseWriter, r *http.Request)
 
 	// Verify ticket exists and belongs to org
 	var exists bool
-	s.db.QueryRow(`SELECT EXISTS(SELECT 1 FROM support_tickets WHERE id=$1 AND org_id=$2)`, ticketID, org.ID).Scan(&exists)
+	pg.db.QueryRow(`SELECT EXISTS(SELECT 1 FROM support_tickets WHERE id=$1 AND org_id=$2)`, ticketID, org.ID).Scan(&exists)
 	if !exists {
 		writeJSON(w, http.StatusNotFound, map[string]string{"error": "ticket not found"})
 		return
@@ -234,7 +264,7 @@ func (s *Server) handleAddSupportMessage(w http.ResponseWriter, r *http.Request)
 		CreatedAt:  time.Now(),
 	}
 
-	_, err := s.db.Exec(`
+	_, err := pg.db.Exec(`
 		INSERT INTO support_messages (id, ticket_id, user_id, message, is_internal, created_at)
 		VALUES ($1, $2, $3, $4, $5, $6)
 	`, msg.ID, msg.TicketID, msg.UserID, msg.Message, msg.IsInternal, msg.CreatedAt)
@@ -245,7 +275,7 @@ func (s *Server) handleAddSupportMessage(w http.ResponseWriter, r *http.Request)
 	}
 
 	// Update ticket updated_at
-	s.db.Exec(`UPDATE support_tickets SET updated_at=$1 WHERE id=$2`, time.Now(), ticketID)
+	pg.db.Exec(`UPDATE support_tickets SET updated_at=$1 WHERE id=$2`, time.Now(), ticketID)
 
 	writeJSON(w, http.StatusCreated, msg)
 }
@@ -255,15 +285,21 @@ func (s *Server) handleGetTicketMessages(w http.ResponseWriter, r *http.Request)
 	org := r.Context().Value("org").(*Org)
 	ticketID := r.PathValue("id")
 
+	pg, ok := s.store.(*PostgresStore)
+	if !ok {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "database not available"})
+		return
+	}
+
 	// Verify ticket exists
 	var exists bool
-	s.db.QueryRow(`SELECT EXISTS(SELECT 1 FROM support_tickets WHERE id=$1 AND org_id=$2)`, ticketID, org.ID).Scan(&exists)
+	pg.db.QueryRow(`SELECT EXISTS(SELECT 1 FROM support_tickets WHERE id=$1 AND org_id=$2)`, ticketID, org.ID).Scan(&exists)
 	if !exists {
 		writeJSON(w, http.StatusNotFound, map[string]string{"error": "ticket not found"})
 		return
 	}
 
-	rows, err := s.db.Query(`
+	rows, err := pg.db.Query(`
 		SELECT id, ticket_id, user_id, message, is_internal, created_at
 		FROM support_messages WHERE ticket_id=$1 ORDER BY created_at ASC
 	`, ticketID)
