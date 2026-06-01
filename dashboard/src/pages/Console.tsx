@@ -21,7 +21,7 @@ export default function Console() {
             <span className="text-accent text-sm font-semibold">First CLI Engine in Kenya</span>
           </div>
           
-          <h1 className="text-5xl sm:text-7xl font-black text-white mb-6 tracking-tight">
+          <h1 className="text-5xl sm:text-7xl font-black text-ink mb-6 tracking-tight">
             Savannah Cloud Console
           </h1>
           
@@ -66,14 +66,14 @@ export default function Console() {
             <span className="text-ink-tertiary text-sm font-mono">savannah-console</span>
           </div>
           <div className="bg-ink p-6 font-mono text-sm text-green-400 overflow-x-auto">
-            <div className="mb-2">$ <span className="text-white">savannah</span></div>
+            <div className="mb-2">$ <span className="text-ink">savannah</span></div>
             <div className="mb-4 text-ink-tertiary whitespace-pre">
 {`Welcome to Savannah Cloud Console v1.0.0
 Type 'help' for commands or 'exit' to quit`}
             </div>
-            <div className="mb-2"><span className="text-cyan-400">savannah&gt;</span> <span className="text-white">send sms to +254712345678 message "Hello World"</span></div>
+            <div className="mb-2"><span className="text-cyan-400">savannah&gt;</span> <span className="text-ink">send sms to +254712345678 message "Hello World"</span></div>
             <div className="mb-4 text-green-400">✓ SMS sent to +254712345678</div>
-            <div className="mb-2"><span className="text-cyan-400">savannah&gt;</span> <span className="text-white">list dns records for example.com</span></div>
+            <div className="mb-2"><span className="text-cyan-400">savannah&gt;</span> <span className="text-ink">list dns records for example.com</span></div>
             <div className="text-green-400">✓ DNS Records for example.com:</div>
             <div className="text-ink-tertiary ml-2 whitespace-pre">
 {`  name: example.com.
@@ -87,7 +87,7 @@ Type 'help' for commands or 'exit' to quit`}
 
       {/* Features Section */}
       <div className="max-w-6xl mx-auto px-4 py-20">
-        <h2 className="text-4xl font-black text-white mb-12 text-center">Why Savannah Console?</h2>
+        <h2 className="text-4xl font-black text-ink mb-12 text-center">Why Savannah Console?</h2>
         
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
           {[
@@ -124,7 +124,7 @@ Type 'help' for commands or 'exit' to quit`}
           ].map((feature, i) => (
             <div key={i} className="bg-surface rounded-xl border border-border p-6 hover:border-accent/50 transition-all">
               <div className="text-accent mb-4">{feature.icon}</div>
-              <h3 className="text-white font-bold text-lg mb-2">{feature.title}</h3>
+              <h3 className="text-ink font-bold text-lg mb-2">{feature.title}</h3>
               <p className="text-ink-tertiary text-sm">{feature.desc}</p>
             </div>
           ))}
@@ -133,7 +133,7 @@ Type 'help' for commands or 'exit' to quit`}
 
       {/* Commands Section */}
       <div className="max-w-6xl mx-auto px-4 py-20">
-        <h2 className="text-4xl font-black text-white mb-12 text-center">Powerful Commands</h2>
+        <h2 className="text-4xl font-black text-ink mb-12 text-center">Powerful Commands</h2>
         
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
           {[
@@ -167,7 +167,7 @@ Type 'help' for commands or 'exit' to quit`}
             }
           ].map((section, i) => (
             <div key={i} className="bg-surface rounded-xl border border-border p-6">
-              <h3 className="text-white font-bold text-lg mb-4">{section.category}</h3>
+              <h3 className="text-ink font-bold text-lg mb-4">{section.category}</h3>
               <div className="space-y-3">
                 {section.commands.map((cmd, j) => (
                   <div key={j} className="bg-ink rounded-lg p-3 flex items-center justify-between gap-2 group hover:bg-ink-secondary transition-all">
@@ -179,7 +179,7 @@ Type 'help' for commands or 'exit' to quit`}
                       {copied === `cmd-${i}-${j}` ? (
                         <Check className="w-4 h-4 text-green-400" />
                       ) : (
-                        <Copy className="w-4 h-4 text-ink-tertiary group-hover:text-white" />
+                        <Copy className="w-4 h-4 text-ink-tertiary group-hover:text-ink" />
                       )}
                     </button>
                   </div>
@@ -193,7 +193,7 @@ Type 'help' for commands or 'exit' to quit`}
       {/* Download Section */}
       <div id="download" className="max-w-6xl mx-auto px-4 py-20">
         <div className="bg-gradient-to-r from-accent/10 to-accent/5 border border-accent/20 rounded-2xl p-12">
-          <h2 className="text-4xl font-black text-white mb-8 text-center">Get Started in 3 Steps</h2>
+          <h2 className="text-4xl font-black text-ink mb-8 text-center">Get Started in 3 Steps</h2>
           
           <div className="grid grid-cols-1 md:grid-cols-3 gap-8 mb-12">
             {[
@@ -217,7 +217,7 @@ Type 'help' for commands or 'exit' to quit`}
                 <div className="inline-flex items-center justify-center w-12 h-12 bg-accent text-ink rounded-full font-bold text-lg mb-4">
                   {item.step}
                 </div>
-                <h3 className="text-white font-bold text-lg mb-2">{item.title}</h3>
+                <h3 className="text-ink font-bold text-lg mb-2">{item.title}</h3>
                 <p className="text-ink-tertiary text-sm">{item.desc}</p>
               </div>
             ))}
@@ -235,7 +235,7 @@ Type 'help' for commands or 'exit' to quit`}
                   {copied === 'install-unix' ? (
                     <Check className="w-4 h-4 text-green-400" />
                   ) : (
-                    <Copy className="w-4 h-4 text-ink-tertiary hover:text-white" />
+                    <Copy className="w-4 h-4 text-ink-tertiary hover:text-ink" />
                   )}
                 </button>
               </div>
@@ -252,7 +252,7 @@ Type 'help' for commands or 'exit' to quit`}
                   {copied === 'install-win' ? (
                     <Check className="w-4 h-4 text-green-400" />
                   ) : (
-                    <Copy className="w-4 h-4 text-ink-tertiary hover:text-white" />
+                    <Copy className="w-4 h-4 text-ink-tertiary hover:text-ink" />
                   )}
                 </button>
               </div>
@@ -269,7 +269,7 @@ Type 'help' for commands or 'exit' to quit`}
                   {copied === 'apikey' ? (
                     <Check className="w-4 h-4 text-green-400" />
                   ) : (
-                    <Copy className="w-4 h-4 text-ink-tertiary hover:text-white" />
+                    <Copy className="w-4 h-4 text-ink-tertiary hover:text-ink" />
                   )}
                 </button>
               </div>
@@ -297,7 +297,7 @@ Type 'help' for commands or 'exit' to quit`}
 
       {/* CTA Section */}
       <div className="max-w-6xl mx-auto px-4 py-20 text-center">
-        <h2 className="text-4xl font-black text-white mb-6">Ready to Revolutionize Your Workflow?</h2>
+        <h2 className="text-4xl font-black text-ink mb-6">Ready to Revolutionize Your Workflow?</h2>
         <p className="text-ink-tertiary text-lg mb-8 max-w-2xl mx-auto">
           Join developers across Kenya using Savannah Cloud Console to manage their infrastructure faster than ever before.
         </p>
