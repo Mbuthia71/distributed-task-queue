@@ -17,8 +17,8 @@
   }
 
   body {
-    background-color: #E8E6E1;
-    color: #1A1A1A;
+    background-color: #FFFFFF;
+    color: #1F1F1F;
     min-height: 100vh;
   }
 
@@ -30,15 +30,15 @@
     background: transparent;
   }
   ::-webkit-scrollbar-thumb {
-    background: #C8C5BF;
+    background: #D0D0D0;
     border-radius: 3px;
   }
   ::-webkit-scrollbar-thumb:hover {
-    background: #A8A5A0;
+    background: #B0B0B0;
   }
 
   *:focus-visible {
-    outline: 2px solid #2D6A4F;
+    outline: 2px solid #E74C3C;
     outline-offset: 2px;
     border-radius: 4px;
   }
@@ -48,9 +48,9 @@
   .skeleton {
     background: linear-gradient(
       90deg,
-      #E2DFD9 25%,
-      #EDEAE5 50%,
-      #E2DFD9 75%
+      #F0F0F0 25%,
+      #F5F5F5 50%,
+      #F0F0F0 75%
     );
     background-size: 800px 100%;
     animation: shimmer 1.4s ease infinite;
