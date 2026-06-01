@@ -173,6 +173,39 @@ CREATE TABLE IF NOT EXISTS custom_domains (
     UNIQUE (org_id, hostname)
 );
 
+CREATE TABLE IF NOT EXISTS support_tickets (
+    id          TEXT PRIMARY KEY,
+    org_id      TEXT NOT NULL REFERENCES orgs(id),
+    user_id     TEXT NOT NULL REFERENCES users(id),
+    title       TEXT NOT NULL,
+    description TEXT NOT NULL,
+    category    TEXT NOT NULL DEFAULT 'general',
+    priority    TEXT NOT NULL DEFAULT 'medium',
+    status      TEXT NOT NULL DEFAULT 'open',
+    assigned_to TEXT REFERENCES users(id),
+    created_at  TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at  TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    resolved_at TIMESTAMPTZ
+);
+
+CREATE TABLE IF NOT EXISTS support_messages (
+    id          TEXT PRIMARY KEY,
+    ticket_id   TEXT NOT NULL REFERENCES support_tickets(id) ON DELETE CASCADE,
+    user_id     TEXT NOT NULL REFERENCES users(id),
+    message     TEXT NOT NULL,
+    is_internal BOOLEAN DEFAULT FALSE,
+    created_at  TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS support_attachments (
+    id          TEXT PRIMARY KEY,
+    message_id  TEXT NOT NULL REFERENCES support_messages(id) ON DELETE CASCADE,
+    file_name   TEXT NOT NULL,
+    file_url    TEXT NOT NULL,
+    file_size   INT NOT NULL,
+    created_at  TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
 ALTER TABLE orgs ADD COLUMN IF NOT EXISTS email_domain TEXT DEFAULT '';
 ALTER TABLE orgs ADD COLUMN IF NOT EXISTS email_domain_verified BOOLEAN NOT NULL DEFAULT false;
 

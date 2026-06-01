@@ -153,6 +153,14 @@ func (s *Server) routes() {
 	// Mapbox proxy (for mapping infrastructure)
 	s.mux.HandleFunc("GET /v1/maps/", s.handleMapboxProxy)
 
+	// Support Tickets
+	s.mux.HandleFunc("POST /support/tickets", sm(s.handleCreateSupportTicket))
+	s.mux.HandleFunc("GET /support/tickets", sm(s.handleListSupportTickets))
+	s.mux.HandleFunc("GET /support/tickets/{id}", sm(s.handleGetSupportTicket))
+	s.mux.HandleFunc("PATCH /support/tickets/{id}/status", sm(s.handleUpdateTicketStatus))
+	s.mux.HandleFunc("POST /support/tickets/{id}/messages", sm(s.handleAddSupportMessage))
+	s.mux.HandleFunc("GET /support/tickets/{id}/messages", sm(s.handleGetTicketMessages))
+
 	// Billing
 	s.mux.HandleFunc("GET /billing/plans", s.handleGetBillingPlans)
 	s.mux.HandleFunc("GET /billing/subscription", sm(s.handleGetSubscription))

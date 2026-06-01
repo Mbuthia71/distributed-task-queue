@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { NavLink } from 'react-router-dom'
 import {
   LayoutDashboard, Rocket, GitBranch, Globe, Mail, MessageSquare,
-  Users, CreditCard, Key, Settings, LogOut, MoreHorizontal, Server, Terminal
+  Users, CreditCard, Key, Settings, LogOut, MoreHorizontal, Server, Terminal, Headset
 } from 'lucide-react'
 import { useAuth } from '../context/AuthContext'
 import SCLogo from './SCLogo'
@@ -16,6 +16,7 @@ const navItems = [
   { to: '/console',        icon: Terminal,         label: 'Console' },
   { to: '/email',          icon: Mail,             label: 'Email' },
   { to: '/sms',            icon: MessageSquare,    label: 'SMS' },
+  { to: '/support',        icon: Headset,          label: 'Support' },
   { to: '/team',           icon: Users,            label: 'Team' },
   { to: '/billing',        icon: CreditCard,       label: 'Billing' },
   { to: '/api-keys',       icon: Key,              label: 'API Keys' },

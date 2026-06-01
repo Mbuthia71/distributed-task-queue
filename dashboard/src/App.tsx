@@ -18,6 +18,7 @@ import Settings from './pages/Settings'
 import SMS from './pages/SMS'
 import Infrastructure from './pages/Infrastructure'
 import Console from './pages/Console'
+import Support from './pages/Support'
 
 function PageWrapper({ children }: { children: React.ReactNode }) {
   const { pathname } = useLocation()
@@ -79,6 +80,7 @@ export default function App() {
           <Route path="/api-keys"    element={<Shell page={<APIKeys />} />} />
           <Route path="/settings"    element={<Shell page={<Settings />} />} />
           <Route path="/console"     element={<Shell page={<Console />} />} />
+          <Route path="/support"     element={<Shell page={<Support />} />} />
         </Routes>
       )}
     </>
