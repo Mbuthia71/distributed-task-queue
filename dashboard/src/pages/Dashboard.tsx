@@ -13,14 +13,14 @@ import { Skeleton } from '../components/ui/Skeleton'
 
 function StatCard({ label, value, sub, loading }: { label: string; value: string | number; sub?: string; loading?: boolean }) {
   if (loading) return (
-    <div className="bg-surface rounded-card shadow-card border border-border p-5">
+    <div className="bg-gradient-to-br from-surface-raised to-surface rounded-lg shadow-md border border-border p-6">
       <Skeleton className="h-3.5 w-24 mb-4" />
       <Skeleton className="h-8 w-16 mb-2" />
       <Skeleton className="h-3 w-20" />
     </div>
   )
   return (
-    <div className="bg-surface rounded-card shadow-card border border-border p-5 hover:shadow-card-md transition-shadow">
+    <div className="bg-gradient-to-br from-surface-raised to-surface rounded-lg shadow-md border border-border p-6 hover:shadow-lg hover:border-accent/30 transition-all duration-300 hover-lift">
       <p className="text-ink-tertiary text-xs font-semibold uppercase tracking-wider mb-3">{label}</p>
       <p className="text-ink text-3xl font-black tracking-tight">{value}</p>
       {sub && <p className="text-ink-tertiary text-xs mt-1.5">{sub}</p>}
@@ -92,12 +92,12 @@ export default function Dashboard() {
         <StatCard label="Emails sent" value={usage?.emails_sent ?? 0} sub="this month" loading={loading} />
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         {/* Recent jobs */}
-        <div className="lg:col-span-2 bg-surface rounded-card shadow-card border border-border">
-          <div className="flex items-center justify-between px-5 py-4 border-b border-border">
+        <div className="lg:col-span-2 bg-gradient-to-br from-surface-raised to-surface rounded-lg shadow-md border border-border overflow-hidden">
+          <div className="flex items-center justify-between px-6 py-5 border-b border-border/50 bg-gradient-to-r from-transparent to-accent/5">
             <h2 className="text-ink font-bold text-base">Recent Jobs</h2>
-            <Link to="/deployments" className="text-xs text-ink-tertiary hover:text-ink font-semibold transition-colors">View all →</Link>
+            <Link to="/deployments" className="text-xs text-accent hover:text-accent/80 font-semibold transition-colors">View all →</Link>
           </div>
 
           {loading ? (
@@ -171,11 +171,12 @@ export default function Dashboard() {
         </div>
 
         {/* Right column */}
-        <div className="space-y-5">
+        <div className="space-y-6">
           {/* Quick actions */}
-          <div className="bg-surface rounded-card shadow-card border border-border p-5">
-            <h2 className="text-ink font-bold text-base mb-4">Quick Actions</h2>
-            <div className="space-y-1">
+          <div className="bg-gradient-to-br from-surface-raised to-surface rounded-lg shadow-md border border-border p-6 overflow-hidden">
+            <div className="absolute top-0 right-0 w-32 h-32 bg-accent/5 rounded-full -mr-16 -mt-16" />
+            <h2 className="text-ink font-bold text-base mb-4 relative z-10">Quick Actions</h2>
+            <div className="space-y-2 relative z-10">
               {[
                 { to: '/deployments', icon: Rocket, label: 'Deploy from GitHub' },
                 { to: '/domains',     icon: Globe,  label: 'Add a domain' },
@@ -183,12 +184,12 @@ export default function Dashboard() {
                 { to: '/api-keys',    icon: Key,    label: 'Create API key' },
               ].map(({ to, icon: Icon, label }) => (
                 <Link key={to} to={to}
-                  className="flex items-center gap-3 px-3 py-2.5 rounded-lg hover:bg-canvas transition-colors group"
+                  className="flex items-center gap-3 px-4 py-3 rounded-lg hover:bg-accent/10 hover:border hover:border-accent/30 transition-all duration-200 group"
                 >
-                  <div className="w-7 h-7 bg-canvas rounded-lg flex items-center justify-center flex-shrink-0 group-hover:bg-border transition-colors">
-                    <Icon className="w-3.5 h-3.5 text-ink-secondary" />
+                  <div className="w-8 h-8 bg-gradient-to-br from-accent/20 to-accent/10 rounded-lg flex items-center justify-center flex-shrink-0 group-hover:from-accent/30 group-hover:to-accent/20 transition-all">
+                    <Icon className="w-4 h-4 text-accent" />
                   </div>
-                  <span className="text-sm font-semibold text-ink-secondary group-hover:text-ink transition-colors">{label}</span>
+                  <span className="text-sm font-semibold text-ink group-hover:text-accent transition-colors">{label}</span>
                 </Link>
               ))}
             </div>
@@ -196,15 +197,16 @@ export default function Dashboard() {
 
           {/* Live feed */}
           {events.length > 0 && (
-            <div className="bg-surface rounded-card shadow-card border border-border p-5">
-              <div className="flex items-center gap-2 mb-3">
-                <span className="w-2 h-2 rounded-full bg-accent-light animate-pulse" />
+            <div className="bg-gradient-to-br from-surface-raised to-surface rounded-lg shadow-md border border-border p-6 overflow-hidden">
+              <div className="absolute top-0 left-0 w-1 h-full bg-gradient-to-b from-accent to-transparent" />
+              <div className="flex items-center gap-2 mb-4">
+                <span className="w-2 h-2 rounded-full bg-accent animate-pulse" />
                 <h2 className="text-ink font-bold text-base">Live Activity</h2>
               </div>
-              <div className="space-y-1.5 font-mono text-xs max-h-48 overflow-y-auto">
+              <div className="space-y-2 font-mono text-xs max-h-48 overflow-y-auto">
                 {events.slice(0, 20).map((ev, i) => (
-                  <div key={i} className="flex items-start gap-2">
-                    <span className="text-ink-disabled flex-shrink-0">{new Date(ev._ts).toLocaleTimeString()}</span>
+                  <div key={i} className="flex items-start gap-2 px-3 py-2 rounded hover:bg-accent/5 transition-colors">
+                    <span className="text-ink-tertiary flex-shrink-0">{new Date(ev._ts).toLocaleTimeString()}</span>
                     <span className={`${
                       ev.status === 'failed' ? 'text-danger' :
                       ev.status === 'completed' ? 'text-accent' : 'text-ink-secondary'

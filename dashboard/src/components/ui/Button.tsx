@@ -11,13 +11,13 @@ interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
   icon?: React.ReactNode
 }
 
-const base = 'inline-flex items-center justify-center gap-2 font-semibold rounded-pill transition-all duration-150 cursor-pointer select-none disabled:opacity-40 disabled:cursor-not-allowed whitespace-nowrap'
+const base = 'inline-flex items-center justify-center gap-2 font-semibold rounded-lg transition-all duration-200 cursor-pointer select-none disabled:opacity-40 disabled:cursor-not-allowed whitespace-nowrap'
 
 const variants: Record<Variant, string> = {
-  primary: 'bg-ink text-surface hover:bg-ink/85 active:scale-[0.98] shadow-card',
-  secondary: 'bg-transparent text-ink border border-border-strong hover:bg-surface active:scale-[0.98]',
-  ghost: 'bg-transparent text-ink-secondary hover:bg-surface hover:text-ink active:scale-[0.98]',
-  danger: 'bg-danger text-white hover:bg-danger/90 active:scale-[0.98] shadow-card',
+  primary: 'bg-gradient-to-r from-accent to-orange-500 text-white hover:shadow-lg hover:-translate-y-0.5 active:scale-[0.98] shadow-md',
+  secondary: 'bg-surface-raised text-ink border border-border hover:border-accent/50 hover:bg-surface hover:shadow-md active:scale-[0.98]',
+  ghost: 'bg-transparent text-ink-secondary hover:bg-surface hover:text-accent hover:shadow-sm active:scale-[0.98]',
+  danger: 'bg-gradient-to-r from-red-500 to-red-600 text-white hover:shadow-lg hover:-translate-y-0.5 active:scale-[0.98] shadow-md',
 }
 
 const sizes: Record<Size, string> = {

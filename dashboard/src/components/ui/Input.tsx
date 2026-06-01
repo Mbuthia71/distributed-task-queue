@@ -25,13 +25,13 @@ const Input = forwardRef<HTMLInputElement, InputProps>(
           <input
             ref={ref}
             className={`
-              w-full h-10 rounded-pill border border-border bg-surface text-ink text-sm
-              placeholder:text-ink-disabled
-              transition-all duration-150
-              focus:outline-none focus:border-border-strong focus:ring-2 focus:ring-ink/8
+              w-full h-10 rounded-lg border border-border bg-surface-raised text-ink text-sm
+              placeholder:text-ink-tertiary
+              transition-all duration-200
+              focus:outline-none focus:border-accent focus:ring-2 focus:ring-accent/20 focus:shadow-md
               disabled:opacity-40 disabled:cursor-not-allowed
               ${icon ? 'pl-10 pr-4' : 'px-4'}
-              ${error ? 'border-danger focus:border-danger focus:ring-danger/10' : ''}
+              ${error ? 'border-danger focus:border-danger focus:ring-danger/20' : ''}
               ${className}
             `}
             {...props}
