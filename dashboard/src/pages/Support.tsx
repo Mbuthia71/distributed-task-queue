@@ -1,7 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { Plus, MessageSquare, Clock, AlertCircle, CheckCircle, X } from 'lucide-react';
-import { useAuth } from '../lib/auth';
-import { api } from '../lib/api';
+import { useAuth } from '../context/AuthContext';
 
 interface Ticket {
   id: string;
