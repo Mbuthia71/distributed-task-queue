@@ -96,14 +96,14 @@ export default function Billing() {
       </div>
 
       {/* Current plan banner */}
-      <div className="bg-ink rounded-card p-5 mb-8 flex items-center justify-between">
+      <div className="bg-surface rounded-card p-5 mb-8 flex items-center justify-between border border-border shadow-card">
         <div className="flex items-center gap-3">
           <div className="w-9 h-9 bg-accent rounded-lg flex items-center justify-center flex-shrink-0">
             <Zap className="w-5 h-5 text-white" />
           </div>
           <div>
-            <p className="text-surface font-bold">{currentPlan?.name ?? 'Starter'} Plan</p>
-            <p className="text-surface/50 text-sm">
+            <p className="text-ink font-bold">{currentPlan?.name ?? 'Starter'} Plan</p>
+            <p className="text-ink-tertiary text-sm">
               {currentPlan?.features?.slice(0, 3).join(' · ') ?? 'Free tier'}
             </p>
           </div>

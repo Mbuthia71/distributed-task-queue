@@ -86,7 +86,7 @@ export default function Infrastructure() {
             onClick={() => setActiveTab(tab.key as any)}
             className={`flex items-center gap-2 px-4 py-2.5 rounded-lg text-sm font-semibold transition-all whitespace-nowrap ${
               activeTab === tab.key
-                ? 'bg-ink text-white shadow-lg'
+                ? 'bg-accent text-white shadow-lg'
                 : 'bg-surface text-ink-secondary hover:bg-canvas border border-border'
             }`}
           >
