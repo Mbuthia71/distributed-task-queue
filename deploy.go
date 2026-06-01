@@ -35,44 +35,110 @@ const (
 type FrameworkType string
 
 const (
+	// Static Site Generators
 	FrameworkVite         FrameworkType = "vite"         // Vite / React+Vite / Vue / Svelte+Vite
 	FrameworkNext         FrameworkType = "next"         // Next.js (static-export mode)
 	FrameworkNextSSR      FrameworkType = "next-ssr"     // Next.js (server-side — container needed)
 	FrameworkCRA          FrameworkType = "cra"          // Create React App (react-scripts)
 	FrameworkTanStackStart FrameworkType = "tanstack-start" // TanStack Start (vinxi) → .output/public/
-	FrameworkPython       FrameworkType = "python"       // Flask / FastAPI / Django
+	FrameworkNuxt         FrameworkType = "nuxt"         // Nuxt 3 (SSR/SSG)
+	FrameworkSvelteKit    FrameworkType = "sveltekit"    // SvelteKit (SSR/SSG)
+	FrameworkRemix        FrameworkType = "remix"        // Remix (SSR)
+	FrameworkAstro        FrameworkType = "astro"        // Astro (static + SSR)
+	
+	// Backend Frameworks (Container-based)
+	FrameworkPython       FrameworkType = "python"       // Generic Python
+	FrameworkDjango       FrameworkType = "django"       // Django (Python)
+	FrameworkFastAPI      FrameworkType = "fastapi"      // FastAPI (Python)
+	FrameworkLaravel      FrameworkType = "laravel"      // Laravel (PHP)
 	FrameworkGo           FrameworkType = "go"           // Go HTTP service
+	FrameworkNestJS       FrameworkType = "nestjs"       // NestJS (Node.js)
+	FrameworkSpringBoot   FrameworkType = "springboot"   // Spring Boot (Java)
+	FrameworkRust         FrameworkType = "rust"         // Rust (Actix, Rocket, etc.)
+	
 	FrameworkUnknown      FrameworkType = "unknown"
 )
 
 // detectFramework inspects the cloned directory and returns the most specific
 // framework type, used to choose build command and output directory.
 func detectFramework(dir string) FrameworkType {
+	// 1. Rust Detection (Cargo.toml)
+	if fileExists(filepath.Join(dir, "Cargo.toml")) {
+		return FrameworkRust
+	}
+
+	// 2. Java / Spring Boot Detection (pom.xml or build.gradle)
+	if fileExists(filepath.Join(dir, "pom.xml")) || fileExists(filepath.Join(dir, "build.gradle")) {
+		return FrameworkSpringBoot
+	}
+
+	// 3. PHP / Laravel Detection (composer.json)
+	if fileExists(filepath.Join(dir, "composer.json")) {
+		return FrameworkLaravel
+	}
+
+	// 4. Go Detection (go.mod)
+	if fileExists(filepath.Join(dir, "go.mod")) {
+		return FrameworkGo
+	}
+
+	// 5. Python variations (requirements.txt or pyproject.toml)
+	if fileExists(filepath.Join(dir, "requirements.txt")) || fileExists(filepath.Join(dir, "pyproject.toml")) {
+		// Check for specific Python frameworks
+		reqFile := filepath.Join(dir, "requirements.txt")
+		if content, err := os.ReadFile(reqFile); err == nil {
+			strContent := strings.ToLower(string(content))
+			if strings.Contains(strContent, "django") {
+				return FrameworkDjango
+			}
+			if strings.Contains(strContent, "fastapi") {
+				return FrameworkFastAPI
+			}
+		}
+		return FrameworkPython
+	}
+
+	// 6. Node.js Ecosystem (package.json) — most specific detection first
 	pkgJSON := filepath.Join(dir, "package.json")
 	if raw, err := os.ReadFile(pkgJSON); err == nil {
 		s := string(raw)
 		switch {
-		// TanStack Start uses vinxi as its build tool — check before generic vite
-		case strings.Contains(s, `"vinxi"`) || strings.Contains(s, `"@tanstack/start"`):
-			return FrameworkTanStackStart
+		// Check for Nuxt
+		case strings.Contains(s, `"nuxt"`) || strings.Contains(s, `"@nuxt/`):
+			return FrameworkNuxt
+		// Check for SvelteKit
+		case strings.Contains(s, `"@sveltejs/kit"`):
+			return FrameworkSvelteKit
+		// Check for Remix
+		case strings.Contains(s, `"@remix-run/dev"`) || strings.Contains(s, `"@remix-run/node"`):
+			return FrameworkRemix
+		// Check for Astro
+		case strings.Contains(s, `"astro"`):
+			return FrameworkAstro
+		// Check for NestJS
+		case strings.Contains(s, `"@nestjs/core"`):
+			return FrameworkNestJS
+		// Check for Next.js
 		case strings.Contains(s, `"next"`):
 			if isNextStaticExport(dir) {
 				return FrameworkNext
 			}
 			return FrameworkNextSSR
+		// Check for Create React App
 		case strings.Contains(s, `"react-scripts"`):
 			return FrameworkCRA
+		// Check for TanStack Start (vinxi)
+		case strings.Contains(s, `"vinxi"`) || strings.Contains(s, `"@tanstack/start"`):
+			return FrameworkTanStackStart
+		// Default to Vite for any other Node.js project
+		case strings.Contains(s, `"vite"`):
+			return FrameworkVite
 		default:
-			return FrameworkVite // covers Vite, TanStack Router (pure), Vue, Svelte, Solid
+			// If it has package.json but no recognized framework, assume Vite
+			return FrameworkVite
 		}
 	}
-	if fileExists(filepath.Join(dir, "go.mod")) {
-		return FrameworkGo
-	}
-	if fileExists(filepath.Join(dir, "requirements.txt")) ||
-		fileExists(filepath.Join(dir, "pyproject.toml")) {
-		return FrameworkPython
-	}
+
 	return FrameworkUnknown
 }
 
@@ -278,6 +344,35 @@ func dockerfileFor(pt ProjectType) (string, error) {
 		return pythonDockerfile, nil
 	default:
 		return "", fmt.Errorf("no Dockerfile present and project type is unknown")
+	}
+}
+
+// dockerfileForFramework generates an optimized Dockerfile for a specific framework.
+// Used when deploy.go can detect the exact framework type.
+func dockerfileForFramework(fw FrameworkType) (string, error) {
+	switch fw {
+	case FrameworkNuxt:
+		return nuxtDockerfile, nil
+	case FrameworkSvelteKit:
+		return svelteKitDockerfile, nil
+	case FrameworkRemix:
+		return remixDockerfile, nil
+	case FrameworkAstro:
+		return astroDockerfile, nil
+	case FrameworkLaravel:
+		return laravelDockerfile, nil
+	case FrameworkDjango:
+		return djangoDockerfile, nil
+	case FrameworkFastAPI:
+		return fastAPIDockerfile, nil
+	case FrameworkSpringBoot:
+		return springBootDockerfile, nil
+	case FrameworkNestJS:
+		return nestJSDockerfile, nil
+	case FrameworkRust:
+		return rustDockerfile, nil
+	default:
+		return "", fmt.Errorf("no Dockerfile template for framework %s", fw)
 	}
 }
 
@@ -710,3 +805,156 @@ func runCaptureEnv(dir string, env []string, name string, args ...string) (strin
 	err := cmd.Run()
 	return buf.String(), err
 }
+
+// --- New Framework Dockerfiles (10 additional frameworks) ---
+
+const nuxtDockerfile = `FROM node:18-alpine AS builder
+WORKDIR /app
+COPY package*.json ./
+RUN npm ci
+COPY . .
+RUN npm run build
+
+FROM node:18-alpine AS runner
+WORKDIR /app
+ENV NODE_ENV=production
+COPY --from=builder /app/.output ./.output
+COPY --from=builder /app/package*.json ./
+RUN npm ci --omit=dev
+EXPOSE 8080
+ENV PORT=8080
+CMD ["node", ".output/server/index.mjs"]
+`
+
+const svelteKitDockerfile = `FROM node:18-alpine AS builder
+WORKDIR /app
+COPY package*.json ./
+RUN npm ci
+COPY . .
+RUN npm run build
+
+FROM node:18-alpine AS runner
+WORKDIR /app
+ENV NODE_ENV=production
+COPY --from=builder /app/build ./build
+COPY --from=builder /app/package*.json ./
+COPY --from=builder /app/node_modules ./node_modules
+EXPOSE 8080
+ENV PORT=8080
+CMD ["node", "build/index.js"]
+`
+
+const remixDockerfile = `FROM node:18-alpine AS builder
+WORKDIR /app
+COPY package*.json ./
+RUN npm ci
+COPY . .
+RUN npm run build
+
+FROM node:18-alpine AS runner
+WORKDIR /app
+ENV NODE_ENV=production
+COPY --from=builder /app/build ./build
+COPY --from=builder /app/public ./public
+COPY --from=builder /app/package*.json ./
+RUN npm ci --omit=dev
+EXPOSE 8080
+ENV PORT=8080
+CMD ["npm", "run", "start"]
+`
+
+const astroDockerfile = `FROM node:18-alpine AS builder
+WORKDIR /app
+COPY package*.json ./
+RUN npm ci
+COPY . .
+RUN npm run build
+
+FROM nginx:alpine
+COPY --from=builder /app/dist /usr/share/nginx/html
+COPY nginx.conf /etc/nginx/conf.d/default.conf
+EXPOSE 8080
+CMD ["nginx", "-g", "daemon off;"]
+`
+
+const laravelDockerfile = `FROM php:8.3-fpm-alpine
+RUN apk add --no-cache \
+    composer \
+    nginx \
+    curl \
+    && docker-php-ext-install pdo pdo_mysql
+
+WORKDIR /app
+COPY . .
+RUN composer install --no-dev --optimize-autoloader
+RUN chown -R www-data:www-data /app
+
+COPY nginx.conf /etc/nginx/conf.d/default.conf
+EXPOSE 8080
+CMD ["sh", "-c", "php-fpm -D && nginx -g 'daemon off;'"]
+`
+
+const djangoDockerfile = `FROM python:3.11-slim
+WORKDIR /app
+COPY requirements.txt .
+RUN pip install --no-cache-dir -r requirements.txt gunicorn
+COPY . .
+RUN python manage.py collectstatic --noinput || true
+EXPOSE 8080
+CMD ["gunicorn", "--bind", "0.0.0.0:8080", "--workers", "4", "core.wsgi:application"]
+`
+
+const fastAPIDockerfile = `FROM python:3.11-slim
+WORKDIR /app
+COPY requirements.txt .
+RUN pip install --no-cache-dir -r requirements.txt uvicorn
+COPY . .
+EXPOSE 8080
+CMD ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8080", "--workers", "4"]
+`
+
+const springBootDockerfile = `FROM maven:3.9-eclipse-temurin-17 AS build
+WORKDIR /app
+COPY . .
+RUN mvn clean package -DskipTests
+
+FROM eclipse-temurin:17-jre-alpine
+WORKDIR /app
+COPY --from=build /app/target/*.jar app.jar
+EXPOSE 8080
+ENV JAVA_OPTS="-Xmx512m"
+CMD ["java", "-jar", "app.jar", "--server.port=8080"]
+`
+
+const nestJSDockerfile = `FROM node:18-alpine AS builder
+WORKDIR /app
+COPY package*.json ./
+RUN npm ci
+COPY . .
+RUN npm run build
+
+FROM node:18-alpine AS runner
+WORKDIR /app
+COPY --from=builder /app/package*.json ./
+COPY --from=builder /app/node_modules ./node_modules
+COPY --from=builder /app/dist ./dist
+EXPOSE 8080
+ENV NODE_ENV=production
+ENV PORT=8080
+CMD ["node", "dist/main.js"]
+`
+
+const rustDockerfile = `FROM rust:1.75-alpine AS builder
+RUN apk add --no-cache musl-dev
+WORKDIR /app
+COPY . .
+RUN cargo build --release
+
+FROM alpine:3.19
+RUN apk add --no-cache ca-certificates
+WORKDIR /app
+COPY --from=builder /app/target/release/app ./app-binary
+EXPOSE 8080
+ENV PORT=8080
+CMD ["./app-binary"]
+`
