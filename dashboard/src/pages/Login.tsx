@@ -24,7 +24,7 @@ export default function Login() {
               identifierMobileListItem: 'hover:bg-surface-raised',
             },
           }}
-          redirectUrl="/dashboard"
+          redirectUrl="/auth/callback"
         />
       </div>
       <p className="text-xs text-ink-disabled">
