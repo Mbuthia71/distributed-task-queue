@@ -51,7 +51,7 @@ export default function Join() {
       <div className="w-full max-w-sm">
         {/* Logo */}
         <div className="flex justify-center mb-8">
-          <SCLogo size={36} showWordmark />
+          <SCLogo size={36} />
         </div>
 
         <div className="bg-surface rounded-card shadow-card border border-border p-8">

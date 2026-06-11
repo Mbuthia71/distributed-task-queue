@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
+import { useClerk } from '@clerk/clerk-react'
 import { useAuth } from '../context/AuthContext'
 import { api } from '../lib/api'
 
@@ -10,6 +11,11 @@ export default function Login() {
   const [loading, setLoading] = useState(false)
   const navigate = useNavigate()
   const { login } = useAuth()
+  const clerk = useClerk()
+
+  const handleClerkSignIn = () => {
+    clerk.redirectToSignIn({ signInFallbackRedirectUrl: '/auth/callback' })
+  }
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -79,6 +85,20 @@ export default function Login() {
               {loading ? 'Signing in...' : 'Sign In'}
             </button>
           </form>
+
+          <div className="my-6 flex items-center gap-3">
+            <div className="h-px flex-1 bg-slate-700" />
+            <span className="text-xs text-slate-500 uppercase tracking-wider">or</span>
+            <div className="h-px flex-1 bg-slate-700" />
+          </div>
+
+          <button
+            type="button"
+            onClick={handleClerkSignIn}
+            className="w-full py-2.5 px-4 bg-slate-700/50 hover:bg-slate-700 border border-slate-600 text-white font-semibold rounded-lg transition-all flex items-center justify-center gap-2"
+          >
+            Continue with Single Sign-On
+          </button>
 
           <div className="mt-6 pt-6 border-t border-slate-700">
             <p className="text-center text-slate-400 text-sm">

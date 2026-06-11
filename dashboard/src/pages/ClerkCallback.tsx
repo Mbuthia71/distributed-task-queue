@@ -19,24 +19,21 @@ export default function ClerkCallback() {
         }
 
         // If user is signed in with Clerk
-        if (clerkAuth.isSignedIn && clerkAuth.user) {
+        if (clerkAuth.isSignedIn && clerkAuth.userId) {
           // Get Clerk session token
-          const token = await clerkAuth.session?.getToken()
-          
-          if (token) {
-            // Try to sync with backend using Clerk token
-            try {
-              const response = await api.me()
-              // Store JWT token from backend
-              login(token, response.user, response.org)
-              navigate('/dashboard', { replace: true })
-            } catch (err) {
-              // Fallback: create user session on backend if needed
-              console.error('Failed to sync with backend:', err)
-              // Still redirect to dashboard - Clerk is authenticated
-              navigate('/dashboard', { replace: true })
-            }
+          const clerkToken = await clerkAuth.getToken()
+
+          if (!clerkToken) {
+            setError('Could not retrieve Clerk session token')
+            setTimeout(() => navigate('/login', { replace: true }), 2000)
+            return
           }
+
+          // Exchange the Clerk JWT for a Savannah Cloud JWT + session cookie.
+          // This finds-or-creates the user/org on the backend.
+          const auth = await api.clerkExchange(clerkToken)
+          login(auth.token, auth.user, auth.org)
+          navigate('/dashboard', { replace: true })
         } else {
           // User not signed in, redirect to login
           navigate('/login', { replace: true })
@@ -48,7 +45,7 @@ export default function ClerkCallback() {
     }
 
     syncClerkWithBackend()
-  }, [clerkAuth.isLoaded, clerkAuth.isSignedIn, clerkAuth.user, clerkAuth.session, login, navigate])
+  }, [clerkAuth.isLoaded, clerkAuth.isSignedIn, clerkAuth.userId, login, navigate])
 
   return (
     <div className="min-h-screen bg-canvas flex items-center justify-center">

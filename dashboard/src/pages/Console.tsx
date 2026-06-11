@@ -1,322 +1,326 @@
-import { useState } from 'react'
-import { Download, Terminal, Zap, Shield, Code2, Github, ExternalLink, Copy, Check } from 'lucide-react'
-import Button from '../components/ui/Button'
+import { useState, useRef, useEffect, KeyboardEvent } from 'react'
+import { Terminal as TerminalIcon, Trash2 } from 'lucide-react'
+import { api } from '../lib/api'
+import { useAuth } from '../context/AuthContext'
+
+type LineKind = 'in' | 'out' | 'err' | 'info' | 'ok'
+interface Line { kind: LineKind; text: string }
+
+const PROMPT_HINT = `Savannah Cloud Console — type "help" for commands.`
 
 export default function Console() {
-  const [copied, setCopied] = useState<string | null>(null)
+  const { user, org } = useAuth()
+  const [lines, setLines] = useState<Line[]>([{ kind: 'info', text: PROMPT_HINT }])
+  const [input, setInput] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [history, setHistory] = useState<string[]>([])
+  const [histIdx, setHistIdx] = useState(-1)
+  const endRef = useRef<HTMLDivElement>(null)
+  const inputRef = useRef<HTMLInputElement>(null)
 
-  function copyToClipboard(text: string, id: string) {
-    navigator.clipboard.writeText(text)
-    setCopied(id)
-    setTimeout(() => setCopied(null), 2000)
+  const slug = org?.slug || 'savannah'
+
+  useEffect(() => {
+    endRef.current?.scrollIntoView({ behavior: 'smooth' })
+  }, [lines, busy])
+
+  function push(...newLines: Line[]) {
+    setLines(prev => [...prev, ...newLines])
+  }
+
+  function out(text: string) { return { kind: 'out' as const, text } }
+  function ok(text: string) { return { kind: 'ok' as const, text } }
+  function err(text: string) { return { kind: 'err' as const, text } }
+
+  async function run(raw: string) {
+    const cmd = raw.trim()
+    push({ kind: 'in', text: `${slug} $ ${cmd}` })
+    if (!cmd) return
+
+    setHistory(prev => [cmd, ...prev].slice(0, 100))
+    setHistIdx(-1)
+
+    const [name, ...args] = cmd.split(/\s+/)
+    setBusy(true)
+    try {
+      await dispatch(name.toLowerCase(), args)
+    } catch (e: any) {
+      push(err(`✗ ${typeof e === 'string' ? e : e?.message || 'command failed'}`))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function dispatch(name: string, args: string[]) {
+    switch (name) {
+      case 'help':
+        push(
+          out('Available commands:'),
+          out('  help                       Show this help'),
+          out('  clear                      Clear the screen'),
+          out('  whoami                     Show current user & org'),
+          out('  status                     Platform component health'),
+          out('  usage                      Account usage metrics'),
+          out('  deployments | deploy ls    List deployments'),
+          out('  deploy new <repo> [branch] Create a deployment'),
+          out('  deploy rm <id>             Delete a deployment'),
+          out('  keys | apikeys             List API keys'),
+          out('  key new <name>             Create an API key'),
+          out('  key rm <id>                Revoke an API key'),
+          out('  domains                    List custom domains'),
+          out('  dns <hostname>             List DNS records for a zone'),
+          out('  members | team             List org members'),
+          out('  sms <to> <message...>      Send an SMS'),
+          out('  version                    Console version'),
+        )
+        return
+
+      case 'clear':
+        setLines([])
+        return
+
+      case 'version':
+        push(out('Savannah Cloud Console v2.0.0 (web)'))
+        return
+
+      case 'whoami':
+        push(
+          out(`user:  ${user?.email ?? '—'}`),
+          out(`role:  ${user?.role ?? '—'}`),
+          out(`org:   ${org?.name ?? '—'} (${slug})`),
+        )
+        return
+
+      case 'status': {
+        const s = await api.status()
+        push(ok('Platform status:'))
+        for (const c of s.components) {
+          const mark = c.status === 'operational' ? '●' : '✗'
+          push(out(`  ${mark} ${c.name.padEnd(40)} ${c.status}`))
+        }
+        return
+      }
+
+      case 'usage': {
+        const u = await api.usage()
+        push(
+          ok('Usage:'),
+          out(`  jobs total:      ${u.jobs_total}`),
+          out(`  jobs completed:  ${u.jobs_completed}`),
+          out(`  jobs failed:     ${u.jobs_failed}`),
+          out(`  emails sent:     ${u.emails_sent}`),
+          out(`  api calls:       ${u.api_calls}`),
+          out(`  storage:         ${formatBytes(u.storage_bytes)}`),
+        )
+        return
+      }
+
+      case 'deployments':
+        return listDeployments()
+
+      case 'deploy': {
+        const sub = (args[0] || '').toLowerCase()
+        if (sub === 'ls' || sub === '') return listDeployments()
+        if (sub === 'new') {
+          const repo = args[1]
+          if (!repo) { push(err('usage: deploy new <repo> [branch]')); return }
+          const d = await api.createDeployment({ repo, branch: args[2] })
+          push(ok(`✓ created deployment ${d.id} (${d.status})`))
+          return
+        }
+        if (sub === 'rm') {
+          const id = args[1]
+          if (!id) { push(err('usage: deploy rm <id>')); return }
+          await api.deleteDeployment(id)
+          push(ok(`✓ deleted deployment ${id}`))
+          return
+        }
+        push(err(`unknown deploy subcommand: ${sub}`))
+        return
+      }
+
+      case 'keys':
+      case 'apikeys':
+        return listKeys()
+
+      case 'key': {
+        const sub = (args[0] || '').toLowerCase()
+        if (sub === 'ls' || sub === '') return listKeys()
+        if (sub === 'new') {
+          const keyName = args.slice(1).join(' ')
+          if (!keyName) { push(err('usage: key new <name>')); return }
+          const res = await api.createAPIKey(keyName)
+          push(ok(`✓ created key "${res.key.name}"`), out(`  ${res.raw_key}`), { kind: 'info', text: '  (copy now — it will not be shown again)' })
+          return
+        }
+        if (sub === 'rm') {
+          const id = args[1]
+          if (!id) { push(err('usage: key rm <id>')); return }
+          await api.deleteAPIKey(id)
+          push(ok(`✓ revoked key ${id}`))
+          return
+        }
+        push(err(`unknown key subcommand: ${sub}`))
+        return
+      }
+
+      case 'domains': {
+        const list = await api.listDomains()
+        if (!list.length) { push(out('(no custom domains)')); return }
+        push(ok(`${list.length} domain(s):`))
+        for (const d of list) push(out(`  ${d.hostname.padEnd(30)} ${d.verified ? 'verified' : 'pending'}`))
+        return
+      }
+
+      case 'dns': {
+        const host = args[0]
+        if (!host) { push(err('usage: dns <hostname>')); return }
+        const records = await api.listDNSRecords(host)
+        if (!records.length) { push(out('(no records)')); return }
+        push(ok(`DNS records for ${host}:`))
+        for (const r of records) {
+          const contents = r.records.map(x => x.content).join(', ')
+          push(out(`  ${r.type.padEnd(6)} ${r.name.padEnd(24)} ${contents}`))
+        }
+        return
+      }
+
+      case 'members':
+      case 'team': {
+        const members = await api.listMembers()
+        push(ok(`${members.length} member(s):`))
+        for (const m of members) push(out(`  ${m.email.padEnd(32)} ${m.role}`))
+        return
+      }
+
+      case 'sms': {
+        const to = args[0]
+        const message = args.slice(1).join(' ')
+        if (!to || !message) { push(err('usage: sms <to> <message...>')); return }
+        await api.sendSMS(to, message)
+        push(ok(`✓ SMS queued to ${to}`))
+        return
+      }
+
+      default:
+        push(err(`command not found: ${name} — type "help"`))
+    }
+  }
+
+  async function listDeployments() {
+    const list = await api.listDeployments()
+    if (!list.length) { push(out('(no deployments)')); return }
+    push(ok(`${list.length} deployment(s):`))
+    for (const d of list) {
+      push(out(`  ${d.id.slice(0, 8)}  ${(d.name || d.repo).padEnd(28)} ${d.status.padEnd(10)} ${d.url || ''}`))
+    }
+  }
+
+  async function listKeys() {
+    const list = await api.listAPIKeys()
+    if (!list.length) { push(out('(no API keys)')); return }
+    push(ok(`${list.length} key(s):`))
+    for (const k of list) {
+      push(out(`  ${k.id.slice(0, 8)}  ${(k.name || '—').padEnd(24)} ${(k.prefix || '').padEnd(12)} [${k.scopes.join(',')}]`))
+    }
+  }
+
+  function onKeyDown(e: KeyboardEvent<HTMLInputElement>) {
+    if (e.key === 'Enter' && !busy) {
+      const val = input
+      setInput('')
+      run(val)
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault()
+      if (history.length === 0) return
+      const next = Math.min(histIdx + 1, history.length - 1)
+      setHistIdx(next)
+      setInput(history[next])
+    } else if (e.key === 'ArrowDown') {
+      e.preventDefault()
+      const next = histIdx - 1
+      if (next < 0) { setHistIdx(-1); setInput(''); return }
+      setHistIdx(next)
+      setInput(history[next])
+    } else if (e.key === 'l' && e.ctrlKey) {
+      e.preventDefault()
+      setLines([])
+    }
+  }
+
+  const colorFor: Record<LineKind, string> = {
+    in: 'text-emerald-300',
+    out: 'text-slate-300',
+    err: 'text-rose-400',
+    info: 'text-slate-500',
+    ok: 'text-emerald-400',
   }
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-ink via-canvas to-surface">
-      {/* Hero Section */}
-      <div className="max-w-6xl mx-auto px-4 py-20 sm:py-32">
-        <div className="text-center mb-16">
-          <div className="inline-flex items-center gap-2 bg-accent/10 border border-accent/20 rounded-full px-4 py-2 mb-6">
-            <Terminal className="w-4 h-4 text-accent" />
-            <span className="text-accent text-sm font-semibold">First CLI Engine in Kenya</span>
-          </div>
-          
-          <h1 className="text-5xl sm:text-7xl font-black text-ink mb-6 tracking-tight">
-            Savannah Cloud Console
-          </h1>
-          
-          <p className="text-xl text-ink-tertiary max-w-2xl mx-auto mb-8">
-            The most powerful command-line interface for managing cloud infrastructure. 
-            Built in Go, designed for speed, built for Africa.
-          </p>
-
-          <div className="flex flex-col sm:flex-row gap-4 justify-center mb-12">
-            <Button 
-              size="lg" 
-              icon={<Download className="w-5 h-5" />}
-              onClick={() => window.location.href = '#download'}
-            >
-              Download Now
-            </Button>
-            <Button 
-              size="lg" 
-              variant="secondary"
-              icon={<Github className="w-5 h-5" />}
-              onClick={() => window.open('https://github.com/Mbuthia71/distributed-task-queue', '_blank')}
-            >
-              View on GitHub
-            </Button>
-          </div>
-
-          {/* Version Badge */}
-          <div className="inline-flex items-center gap-2 text-sm text-ink-tertiary">
-            <span className="inline-block w-2 h-2 bg-green-500 rounded-full animate-pulse"></span>
-            Version 1.0.0 • Production Ready
-          </div>
+    <div className="max-w-5xl">
+      <div className="flex items-center justify-between mb-6 sm:mb-8 gap-3">
+        <div>
+          <h1 className="text-ink text-2xl sm:text-4xl font-black tracking-tight">Console</h1>
+          <p className="text-ink-tertiary text-xs sm:text-sm mt-1">Run live commands against your Savannah Cloud account</p>
         </div>
-
-        {/* Terminal Preview */}
-        <div className="bg-ink rounded-2xl border border-border overflow-hidden shadow-2xl mb-20">
-          <div className="bg-ink-secondary px-6 py-4 flex items-center gap-3 border-b border-border">
-            <div className="flex gap-2">
-              <div className="w-3 h-3 rounded-full bg-red-500"></div>
-              <div className="w-3 h-3 rounded-full bg-yellow-500"></div>
-              <div className="w-3 h-3 rounded-full bg-green-500"></div>
-            </div>
-            <span className="text-ink-tertiary text-sm font-mono">savannah-console</span>
-          </div>
-          <div className="bg-ink p-6 font-mono text-sm text-green-400 overflow-x-auto">
-            <div className="mb-2">$ <span className="text-ink">savannah</span></div>
-            <div className="mb-4 text-ink-tertiary whitespace-pre">
-{`Welcome to Savannah Cloud Console v1.0.0
-Type 'help' for commands or 'exit' to quit`}
-            </div>
-            <div className="mb-2"><span className="text-cyan-400">savannah&gt;</span> <span className="text-ink">send sms to +254712345678 message "Hello World"</span></div>
-            <div className="mb-4 text-green-400">✓ SMS sent to +254712345678</div>
-            <div className="mb-2"><span className="text-cyan-400">savannah&gt;</span> <span className="text-ink">list dns records for example.com</span></div>
-            <div className="text-green-400">✓ DNS Records for example.com:</div>
-            <div className="text-ink-tertiary ml-2 whitespace-pre">
-{`  name: example.com.
-  type: A
-  ttl: 3600
-  records: [1.2.3.4]`}
-            </div>
-          </div>
-        </div>
-      </div>
-
-      {/* Features Section */}
-      <div className="max-w-6xl mx-auto px-4 py-20">
-        <h2 className="text-4xl font-black text-ink mb-12 text-center">Why Savannah Console?</h2>
-        
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-          {[
-            {
-              icon: <Zap className="w-6 h-6" />,
-              title: "Lightning Fast",
-              desc: "Built in Go for maximum performance. Commands execute in milliseconds."
-            },
-            {
-              icon: <Terminal className="w-6 h-6" />,
-              title: "Natural Language DSL",
-              desc: "Write commands in plain English. No complex syntax to memorize."
-            },
-            {
-              icon: <Shield className="w-6 h-6" />,
-              title: "Secure by Default",
-              desc: "API keys are hashed. All communication is encrypted over HTTPS."
-            },
-            {
-              icon: <Code2 className="w-6 h-6" />,
-              title: "Scriptable",
-              desc: "Run batch operations from .savannah files. Perfect for automation."
-            },
-            {
-              icon: <ExternalLink className="w-6 h-6" />,
-              title: "Full API Access",
-              desc: "Control SMS, Email, DNS, API Keys, and Domains from the command line."
-            },
-            {
-              icon: <Github className="w-6 h-6" />,
-              title: "Open Source",
-              desc: "100% open source. Contribute, fork, and customize as needed."
-            }
-          ].map((feature, i) => (
-            <div key={i} className="bg-surface rounded-xl border border-border p-6 hover:border-accent/50 transition-all">
-              <div className="text-accent mb-4">{feature.icon}</div>
-              <h3 className="text-ink font-bold text-lg mb-2">{feature.title}</h3>
-              <p className="text-ink-tertiary text-sm">{feature.desc}</p>
-            </div>
-          ))}
-        </div>
-      </div>
-
-      {/* Commands Section */}
-      <div className="max-w-6xl mx-auto px-4 py-20">
-        <h2 className="text-4xl font-black text-ink mb-12 text-center">Powerful Commands</h2>
-        
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
-          {[
-            {
-              category: "SMS & Email",
-              commands: [
-                "send sms to +254712345678 message \"Hello\"",
-                "send email to user@example.com subject \"Test\" body \"Welcome\""
-              ]
-            },
-            {
-              category: "DNS Management",
-              commands: [
-                "list dns records for example.com",
-                "add dns record to example.com name www type A value \"1.2.3.4\""
-              ]
-            },
-            {
-              category: "API Keys",
-              commands: [
-                "list api keys",
-                "create api key name \"Production\" scopes \"sms,email\""
-              ]
-            },
-            {
-              category: "Domains",
-              commands: [
-                "list domains",
-                "add domain example.com delegated"
-              ]
-            }
-          ].map((section, i) => (
-            <div key={i} className="bg-surface rounded-xl border border-border p-6">
-              <h3 className="text-ink font-bold text-lg mb-4">{section.category}</h3>
-              <div className="space-y-3">
-                {section.commands.map((cmd, j) => (
-                  <div key={j} className="bg-ink rounded-lg p-3 flex items-center justify-between gap-2 group hover:bg-ink-secondary transition-all">
-                    <code className="text-green-400 text-sm font-mono flex-1 overflow-x-auto">{cmd}</code>
-                    <button
-                      onClick={() => copyToClipboard(cmd, `cmd-${i}-${j}`)}
-                      className="flex-shrink-0 p-2 hover:bg-ink-secondary rounded transition-all"
-                    >
-                      {copied === `cmd-${i}-${j}` ? (
-                        <Check className="w-4 h-4 text-green-400" />
-                      ) : (
-                        <Copy className="w-4 h-4 text-ink-tertiary group-hover:text-ink" />
-                      )}
-                    </button>
-                  </div>
-                ))}
-              </div>
-            </div>
-          ))}
-        </div>
-      </div>
-
-      {/* Download Section */}
-      <div id="download" className="max-w-6xl mx-auto px-4 py-20">
-        <div className="bg-gradient-to-r from-accent/10 to-accent/5 border border-accent/20 rounded-2xl p-12">
-          <h2 className="text-4xl font-black text-ink mb-8 text-center">Get Started in 3 Steps</h2>
-          
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-8 mb-12">
-            {[
-              {
-                step: "1",
-                title: "Download",
-                desc: "Get the latest binary for your OS"
-              },
-              {
-                step: "2",
-                title: "Install",
-                desc: "Move to /usr/local/bin or add to PATH"
-              },
-              {
-                step: "3",
-                title: "Run",
-                desc: "Set API key and start using commands"
-              }
-            ].map((item, i) => (
-              <div key={i} className="text-center">
-                <div className="inline-flex items-center justify-center w-12 h-12 bg-accent text-ink rounded-full font-bold text-lg mb-4">
-                  {item.step}
-                </div>
-                <h3 className="text-ink font-bold text-lg mb-2">{item.title}</h3>
-                <p className="text-ink-tertiary text-sm">{item.desc}</p>
-              </div>
-            ))}
-          </div>
-
-          <div className="space-y-4 max-w-2xl mx-auto">
-            <div>
-              <p className="text-ink-tertiary text-sm mb-2">macOS / Linux</p>
-              <div className="bg-ink rounded-lg p-4 flex items-center justify-between gap-2">
-                <code className="text-green-400 font-mono text-sm">curl -sL https://releases.savannahcloud.com/install.sh | bash</code>
-                <button
-                  onClick={() => copyToClipboard('curl -sL https://releases.savannahcloud.com/install.sh | bash', 'install-unix')}
-                  className="flex-shrink-0 p-2 hover:bg-ink-secondary rounded transition-all"
-                >
-                  {copied === 'install-unix' ? (
-                    <Check className="w-4 h-4 text-green-400" />
-                  ) : (
-                    <Copy className="w-4 h-4 text-ink-tertiary hover:text-ink" />
-                  )}
-                </button>
-              </div>
-            </div>
-
-            <div>
-              <p className="text-ink-tertiary text-sm mb-2">Windows (PowerShell)</p>
-              <div className="bg-ink rounded-lg p-4 flex items-center justify-between gap-2">
-                <code className="text-green-400 font-mono text-sm">iwr https://releases.savannahcloud.com/install.ps1 | iex</code>
-                <button
-                  onClick={() => copyToClipboard('iwr https://releases.savannahcloud.com/install.ps1 | iex', 'install-win')}
-                  className="flex-shrink-0 p-2 hover:bg-ink-secondary rounded transition-all"
-                >
-                  {copied === 'install-win' ? (
-                    <Check className="w-4 h-4 text-green-400" />
-                  ) : (
-                    <Copy className="w-4 h-4 text-ink-tertiary hover:text-ink" />
-                  )}
-                </button>
-              </div>
-            </div>
-
-            <div>
-              <p className="text-ink-tertiary text-sm mb-2">Set API Key</p>
-              <div className="bg-ink rounded-lg p-4 flex items-center justify-between gap-2">
-                <code className="text-green-400 font-mono text-sm">export SAVANNAH_API_KEY="rtq_your_key"</code>
-                <button
-                  onClick={() => copyToClipboard('export SAVANNAH_API_KEY="rtq_your_key"', 'apikey')}
-                  className="flex-shrink-0 p-2 hover:bg-ink-secondary rounded transition-all"
-                >
-                  {copied === 'apikey' ? (
-                    <Check className="w-4 h-4 text-green-400" />
-                  ) : (
-                    <Copy className="w-4 h-4 text-ink-tertiary hover:text-ink" />
-                  )}
-                </button>
-              </div>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      {/* Stats Section */}
-      <div className="max-w-6xl mx-auto px-4 py-20">
-        <div className="grid grid-cols-2 md:grid-cols-4 gap-6">
-          {[
-            { label: "Lines of Code", value: "1,550+" },
-            { label: "Commands", value: "10+" },
-            { label: "Platforms", value: "5+" },
-            { label: "Users", value: "Growing" }
-          ].map((stat, i) => (
-            <div key={i} className="bg-surface rounded-xl border border-border p-6 text-center">
-              <p className="text-accent font-black text-3xl mb-2">{stat.value}</p>
-              <p className="text-ink-tertiary text-sm">{stat.label}</p>
-            </div>
-          ))}
-        </div>
-      </div>
-
-      {/* CTA Section */}
-      <div className="max-w-6xl mx-auto px-4 py-20 text-center">
-        <h2 className="text-4xl font-black text-ink mb-6">Ready to Revolutionize Your Workflow?</h2>
-        <p className="text-ink-tertiary text-lg mb-8 max-w-2xl mx-auto">
-          Join developers across Kenya using Savannah Cloud Console to manage their infrastructure faster than ever before.
-        </p>
-        <Button 
-          size="lg"
-          icon={<Download className="w-5 h-5" />}
-          onClick={() => window.location.href = '#download'}
+        <button
+          onClick={() => setLines([])}
+          className="flex items-center gap-2 px-3 py-2 rounded-lg text-sm font-semibold text-ink-tertiary hover:text-ink hover:bg-surface border border-border transition-colors"
         >
-          Download Console v1.0.0
-        </Button>
+          <Trash2 className="w-4 h-4" />
+          <span className="hidden sm:inline">Clear</span>
+        </button>
       </div>
 
-      {/* Footer */}
-      <div className="border-t border-border mt-20 py-12">
-        <div className="max-w-6xl mx-auto px-4 text-center text-ink-tertiary text-sm">
-          <p>Made with ❤️ in Kenya by Savannah Cloud</p>
-          <p className="mt-2">© 2024 Savannah Cloud. All rights reserved.</p>
+      <div
+        className="bg-[#0c0f14] rounded-xl border border-border overflow-hidden shadow-2xl"
+        onClick={() => inputRef.current?.focus()}
+      >
+        <div className="bg-[#161b22] px-4 py-3 flex items-center gap-3 border-b border-white/5">
+          <div className="flex gap-2">
+            <div className="w-3 h-3 rounded-full bg-red-500/80" />
+            <div className="w-3 h-3 rounded-full bg-yellow-500/80" />
+            <div className="w-3 h-3 rounded-full bg-green-500/80" />
+          </div>
+          <span className="text-slate-400 text-xs font-mono flex items-center gap-1.5">
+            <TerminalIcon className="w-3.5 h-3.5" /> {slug}@savannah-cloud
+          </span>
+        </div>
+
+        <div className="p-4 font-mono text-[13px] leading-relaxed h-[60vh] overflow-y-auto">
+          {lines.map((l, i) => (
+            <div key={i} className={`whitespace-pre-wrap break-words ${colorFor[l.kind]}`}>{l.text}</div>
+          ))}
+
+          <div className="flex items-center gap-2 mt-1">
+            <span className="text-emerald-400 flex-shrink-0">{slug} $</span>
+            <input
+              ref={inputRef}
+              autoFocus
+              value={input}
+              disabled={busy}
+              onChange={e => setInput(e.target.value)}
+              onKeyDown={onKeyDown}
+              spellCheck={false}
+              autoComplete="off"
+              className="flex-1 bg-transparent text-slate-200 outline-none caret-emerald-400 disabled:opacity-50"
+            />
+            {busy && <span className="text-slate-500 animate-pulse">running…</span>}
+          </div>
+          <div ref={endRef} />
         </div>
       </div>
+
+      <p className="text-ink-tertiary text-xs mt-3">
+        Tip: use <kbd className="px-1.5 py-0.5 bg-surface border border-border rounded text-[11px]">↑</kbd> / <kbd className="px-1.5 py-0.5 bg-surface border border-border rounded text-[11px]">↓</kbd> for history, <kbd className="px-1.5 py-0.5 bg-surface border border-border rounded text-[11px]">Ctrl+L</kbd> to clear.
+      </p>
     </div>
   )
+}
+
+function formatBytes(bytes: number): string {
+  if (!bytes) return '0 B'
+  const units = ['B', 'KB', 'MB', 'GB', 'TB']
+  const i = Math.floor(Math.log(bytes) / Math.log(1024))
+  return `${(bytes / Math.pow(1024, i)).toFixed(i === 0 ? 0 : 1)} ${units[i]}`
 }

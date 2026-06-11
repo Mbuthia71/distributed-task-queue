@@ -1,4 +1,4 @@
-import type { Job, APIKey, Member, UsageData, User, Org, Deployment, Integration, CustomDomain, DNSRecord, Nameserver, BillingPlan, Subscription, BillingTransaction } from '../types'
+import type { Job, APIKey, Member, UsageData, User, Org, Deployment, Integration, CustomDomain, DNSRecord, Nameserver, BillingPlan, Subscription, BillingTransaction, SystemStatus } from '../types'
 
 type AuthResponse = { token: string; user: User; org: Org }
 
@@ -46,6 +46,20 @@ export const api = {
   },
   me: () =>
     req<{ user: User; org: Org }>('GET', '/auth/me'),
+  // Exchange a Clerk session JWT for a Savannah Cloud JWT + session cookie
+  clerkExchange: async (clerkToken: string): Promise<AuthResponse> => {
+    const res = await fetch(`${BASE}/auth/clerk-exchange`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${clerkToken}` },
+      credentials: 'include',
+    })
+    const data = await res.json().catch(() => null)
+    if (!res.ok) throw new Error(data?.error || `HTTP ${res.status}`)
+    return data as AuthResponse
+  },
+
+  // System status (public)
+  status: () => req<SystemStatus>('GET', '/status'),
 
   // Jobs
   listJobs: (status?: string) =>

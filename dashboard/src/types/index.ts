@@ -11,6 +11,8 @@ export interface Org {
   name: string
   slug: string
   created_at: string
+  email_domain?: string
+  email_domain_verified?: boolean
 }
 
 export interface AuthState {
@@ -145,4 +147,15 @@ export interface BillingTransaction {
   status: 'pending' | 'success' | 'failed'
   ps_reference: string
   created_at: string
+}
+
+export interface StatusComponent {
+  id: string
+  name: string
+  status: 'operational' | 'degraded_performance' | 'partial_outage' | 'major_outage'
+  history: string[]
+}
+
+export interface SystemStatus {
+  components: StatusComponent[]
 }

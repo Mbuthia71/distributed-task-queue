@@ -33,6 +33,17 @@ const timeAgo = (d: Date) => {
 
 type MobileView = 'folders' | 'list' | 'detail'
 
+// Persist the sent-mail cache per organization in localStorage so it survives
+// page refreshes AND logout/login (sessionStorage was wiped on both).
+function emailCacheKey(): string {
+  try {
+    const o = JSON.parse(localStorage.getItem('sc_org') || 'null')
+    return o?.id ? `sc_sent_emails_${o.id}` : 'sc_sent_emails'
+  } catch {
+    return 'sc_sent_emails'
+  }
+}
+
 export default function Email() {
   const { toast } = useToast()
   const [folder, setFolder] = useState<Folder>('inbox')
@@ -40,7 +51,7 @@ export default function Email() {
   const [mobileView, setMobileView] = useState<MobileView>('list')
   const [emails, setEmails] = useState<EmailItem[]>(() => {
     try {
-      const raw = JSON.parse(sessionStorage.getItem('sc_sent_emails') ?? '[]')
+      const raw = JSON.parse(localStorage.getItem(emailCacheKey()) ?? '[]')
       return raw.map((e: any) => ({ ...e, date: new Date(e.date) }))
     } catch { return [] }
   })
@@ -69,7 +80,9 @@ export default function Email() {
 
   useEffect(() => {
     setLoading(true)
-    api.listJobs('done')
+    // Source of truth is the backend: fetch every send_email job regardless of
+    // status so the list reliably repopulates after a refresh or re-login.
+    api.listJobs()
       .then(jobs => {
         const sent: EmailItem[] = (jobs ?? [])
           .filter(j => j.type === 'send_email')
@@ -93,7 +106,7 @@ export default function Email() {
           const ids = new Set(sent.map(e => e.id))
           const optimistic = prev.filter(e => !ids.has(e.id))
           const merged = [...sent, ...optimistic]
-          try { sessionStorage.setItem('sc_sent_emails', JSON.stringify(merged)) } catch {}
+          try { localStorage.setItem(emailCacheKey(), JSON.stringify(merged)) } catch {}
           return merged
         })
       })
@@ -118,7 +131,7 @@ export default function Email() {
       }
       setEmails(prev => {
         const next = [sent, ...prev]
-        try { sessionStorage.setItem('sc_sent_emails', JSON.stringify(next)) } catch {}
+        try { localStorage.setItem(emailCacheKey(), JSON.stringify(next)) } catch {}
         return next
       })
       setForm(f => ({ ...f, to: '', subject: '', body: '' }))

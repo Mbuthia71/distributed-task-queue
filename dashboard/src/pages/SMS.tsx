@@ -14,11 +14,36 @@ interface SentSMS {
   status: 'sent' | 'failed'
 }
 
+// Persist SMS history per organization in localStorage so it survives page
+// refreshes AND logout/login.
+function smsCacheKey(): string {
+  try {
+    const o = JSON.parse(localStorage.getItem('sc_org') || 'null')
+    return o?.id ? `sc_sms_history_${o.id}` : 'sc_sms_history'
+  } catch {
+    return 'sc_sms_history'
+  }
+}
+
+function loadHistory(): SentSMS[] {
+  try {
+    const raw = JSON.parse(localStorage.getItem(smsCacheKey()) ?? '[]')
+    return raw.map((s: any) => ({ ...s, sentAt: new Date(s.sentAt) }))
+  } catch {
+    return []
+  }
+}
+
 export default function SMS() {
   const { toast } = useToast()
   const [form, setForm] = useState({ to: '', message: '' })
   const [loading, setLoading] = useState(false)
-  const [history, setHistory] = useState<SentSMS[]>([])
+  const [history, setHistory] = useState<SentSMS[]>(loadHistory)
+
+  function persist(next: SentSMS[]) {
+    try { localStorage.setItem(smsCacheKey(), JSON.stringify(next.slice(0, 100))) } catch {}
+    return next
+  }
 
   async function handleSend(e: FormEvent) {
     e.preventDefault()
@@ -26,23 +51,23 @@ export default function SMS() {
     try {
       await api.sendSMS(form.to, form.message)
       toast(`SMS sent to ${form.to}`, 'success')
-      setHistory(prev => [{
+      setHistory(prev => persist([{
         id: Date.now().toString(),
         to: form.to,
         message: form.message,
         sentAt: new Date(),
         status: 'sent',
-      }, ...prev])
+      }, ...prev]))
       setForm({ to: '', message: '' })
     } catch (err) {
       toast((err as Error).message, 'error')
-      setHistory(prev => [{
+      setHistory(prev => persist([{
         id: Date.now().toString(),
         to: form.to,
         message: form.message,
         sentAt: new Date(),
         status: 'failed',
-      }, ...prev])
+      }, ...prev]))
     } finally {
       setLoading(false)
     }
@@ -54,14 +79,14 @@ export default function SMS() {
     <div className="max-w-4xl">
       <div className="mb-6 sm:mb-8">
         <h1 className="text-ink text-2xl sm:text-4xl font-black tracking-tight">SMS</h1>
-        <p className="text-ink-tertiary text-xs sm:text-sm mt-1">Send SMS messages via Africa's Talking</p>
+        <p className="text-ink-tertiary text-xs sm:text-sm mt-1">Send SMS messages across Africa with the Savannah Cloud SMS Engine</p>
       </div>
 
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-6 sm:mb-8">
         {[
           { label: 'Sent today', value: String(history.filter(s => s.status === 'sent').length) },
           { label: 'Failed', value: String(history.filter(s => s.status === 'failed').length) },
-          { label: 'Provider', value: "Africa's Talking" },
+          { label: 'Network', value: 'Savannah Cloud' },
         ].map(s => (
           <div key={s.label} className="bg-surface rounded-card shadow-card border border-border p-5">
             <p className="text-ink-tertiary text-xs font-semibold uppercase tracking-wider mb-2">{s.label}</p>
@@ -113,14 +138,14 @@ export default function SMS() {
               <div className="flex items-center justify-between p-3 bg-accent-bg rounded-card">
                 <div className="flex items-center gap-2">
                   <CheckCircle className="w-4 h-4 text-accent" />
-                  <span className="text-sm text-accent font-semibold">Africa's Talking</span>
+                  <span className="text-sm text-accent font-semibold">Savannah SMS Engine</span>
                 </div>
                 <Badge variant="active">Active</Badge>
               </div>
               <div>
                 <p className="text-ink-tertiary text-xs font-bold uppercase tracking-wider mb-2">Sender ID</p>
                 <p className="text-ink text-sm font-mono bg-canvas rounded-card px-3 py-2 border border-border">
-                  Default (AT)
+                  SAVANNAH
                 </p>
               </div>
               <div>

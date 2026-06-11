@@ -133,7 +133,7 @@ export default function Deployments() {
         </Button>
       </div>
 
-      {loading ? <SkeletonTable rows={3} cols={4} /> : deployments.length === 0 ? (
+      {loading ? <SkeletonTable rows={3} /> : deployments.length === 0 ? (
         <div className="bg-surface rounded-card border border-border p-12 text-center">
           <GitBranch className="w-10 h-10 text-ink-disabled mx-auto mb-3" />
           <p className="text-ink font-semibold mb-1">No deployments yet</p>

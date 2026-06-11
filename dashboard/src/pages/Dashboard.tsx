@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react'
-import { Activity, Zap, MoreHorizontal, Rocket, Globe, Mail, Key, ExternalLink } from 'lucide-react'
+import { Activity, Zap, MoreHorizontal, Rocket, Globe, Mail, Key, ExternalLink, CheckCircle2, AlertTriangle } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { api } from '../lib/api'
 import { useWebSocket } from '../hooks/useWebSocket'
@@ -11,19 +11,34 @@ import Button from '../components/ui/Button'
 import DropdownMenu from '../components/ui/DropdownMenu'
 import { Skeleton } from '../components/ui/Skeleton'
 
-function StatCard({ label, value, sub, loading }: { label: string; value: string | number; sub?: string; loading?: boolean }) {
+type StatColor = 'emerald' | 'blue' | 'violet' | 'rose' | 'amber'
+
+const STAT_COLORS: Record<StatColor, { ring: string; icon: string; glow: string }> = {
+  emerald: { ring: 'bg-emerald-500/10 text-emerald-600', icon: 'text-emerald-500', glow: 'from-emerald-500/10' },
+  blue:    { ring: 'bg-sky-500/10 text-sky-600',         icon: 'text-sky-500',     glow: 'from-sky-500/10' },
+  violet:  { ring: 'bg-violet-500/10 text-violet-600',   icon: 'text-violet-500',  glow: 'from-violet-500/10' },
+  rose:    { ring: 'bg-rose-500/10 text-rose-600',       icon: 'text-rose-500',    glow: 'from-rose-500/10' },
+  amber:   { ring: 'bg-amber-500/10 text-amber-600',     icon: 'text-amber-500',   glow: 'from-amber-500/10' },
+}
+
+function StatCard({ label, value, sub, loading, icon, color = 'blue' }: { label: string; value: string | number; sub?: string; loading?: boolean; icon?: React.ReactNode; color?: StatColor }) {
   if (loading) return (
     <div className="bg-gradient-to-br from-surface-raised to-surface rounded-lg shadow-md border border-border p-6">
-      <Skeleton className="h-3.5 w-24 mb-4" />
+      <Skeleton className="h-8 w-8 mb-4" rounded />
       <Skeleton className="h-8 w-16 mb-2" />
       <Skeleton className="h-3 w-20" />
     </div>
   )
+  const c = STAT_COLORS[color]
   return (
-    <div className="bg-gradient-to-br from-surface-raised to-surface rounded-lg shadow-md border border-border p-6 hover:shadow-lg hover:border-accent/30 transition-all duration-300 hover-lift">
-      <p className="text-ink-tertiary text-xs font-semibold uppercase tracking-wider mb-3">{label}</p>
-      <p className="text-ink text-3xl font-black tracking-tight">{value}</p>
-      {sub && <p className="text-ink-tertiary text-xs mt-1.5">{sub}</p>}
+    <div className={`relative overflow-hidden bg-gradient-to-br from-surface-raised to-surface rounded-lg shadow-md border border-border p-6 hover:shadow-xl hover:border-accent/30 transition-all duration-300 hover-lift`}>
+      <div className={`absolute -top-8 -right-8 w-24 h-24 rounded-full bg-gradient-to-br ${c.glow} to-transparent blur-xl`} />
+      <div className="relative flex items-center justify-between mb-3">
+        <p className="text-ink-tertiary text-xs font-semibold uppercase tracking-wider">{label}</p>
+        {icon && <span className={`w-7 h-7 rounded-lg flex items-center justify-center ${c.ring}`}>{icon}</span>}
+      </div>
+      <p className="relative text-ink text-3xl font-black tracking-tight">{value}</p>
+      {sub && <p className="relative text-ink-tertiary text-xs mt-1.5">{sub}</p>}
     </div>
   )
 }
@@ -85,11 +100,11 @@ export default function Dashboard() {
 
       {/* Stats */}
       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3 sm:gap-4 mb-6 sm:mb-8">
-        <StatCard label="Live Deployments" value={deployments.filter(d => d.status === 'live').length} sub="running now" loading={loading} />
-        <StatCard label="Active Jobs" value={active} sub="in queue" loading={loading} />
-        <StatCard label="Completed" value={completed} sub="all time" loading={loading} />
-        <StatCard label="Failed" value={failed} sub="needs attention" loading={loading} />
-        <StatCard label="Emails sent" value={usage?.emails_sent ?? 0} sub="this month" loading={loading} />
+        <StatCard label="Live Deployments" value={deployments.filter(d => d.status === 'live').length} sub="running now" loading={loading} color="emerald" icon={<Rocket className="w-4 h-4" />} />
+        <StatCard label="Active Jobs" value={active} sub="in queue" loading={loading} color="blue" icon={<Zap className="w-4 h-4" />} />
+        <StatCard label="Completed" value={completed} sub="all time" loading={loading} color="violet" icon={<CheckCircle2 className="w-4 h-4" />} />
+        <StatCard label="Failed" value={failed} sub="needs attention" loading={loading} color="rose" icon={<AlertTriangle className="w-4 h-4" />} />
+        <StatCard label="Emails sent" value={usage?.emails_sent ?? 0} sub="this month" loading={loading} color="amber" icon={<Mail className="w-4 h-4" />} />
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">

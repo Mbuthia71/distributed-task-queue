@@ -23,16 +23,16 @@ export default function Billing() {
   const [transactions, setTransactions] = useState<BillingTransaction[]>([])
   const [loading, setLoading] = useState(true)
   const [upgrading, setUpgrading] = useState<string | null>(null)
-  const { addToast } = useToast()
+  const { toast } = useToast()
   const [searchParams, setSearchParams] = useSearchParams()
 
   useEffect(() => {
     const status = searchParams.get('status')
     if (status === 'success') {
-      addToast('Payment successful! Your plan has been upgraded.', 'success')
+      toast('Payment successful! Your plan has been upgraded.', 'success')
       setSearchParams({})
     } else if (status === 'failed') {
-      addToast('Payment failed or was cancelled. Please try again.', 'error')
+      toast('Payment failed or was cancelled. Please try again.', 'error')
       setSearchParams({})
     }
   }, [])
@@ -51,7 +51,7 @@ export default function Billing() {
         setCurrentPlan(subRes.plan)
         setTransactions(txRes)
       } catch {
-        addToast('Failed to load billing info', 'error')
+        toast('Failed to load billing info', 'error')
       } finally {
         setLoading(false)
       }
@@ -66,13 +66,13 @@ export default function Billing() {
       if (res.authorization_url) {
         window.location.href = res.authorization_url
       } else {
-        addToast('Switched to Starter plan', 'success')
+        toast('Switched to Starter plan', 'success')
         const subRes = await api.getSubscription()
         setSubscription(subRes.subscription)
         setCurrentPlan(subRes.plan)
       }
     } catch (e: any) {
-      addToast(typeof e === 'string' ? e : e?.message || 'Failed to initialize payment', 'error')
+      toast(typeof e === 'string' ? e : e?.message || 'Failed to initialize payment', 'error')
     } finally {
       setUpgrading(null)
     }
@@ -213,7 +213,7 @@ export default function Billing() {
       <div className="mt-6 flex items-start gap-3 p-4 bg-gradient-to-br from-surface-raised to-surface border border-border rounded-lg text-sm text-ink-secondary shadow-sm">
         <AlertCircle className="w-4 h-4 text-ink-tertiary flex-shrink-0 mt-0.5" />
         <p>
-          Payments are processed securely via <strong className="text-ink">Paystack</strong>.
+          Payments are processed securely by <strong className="text-ink">Savannah Cloud</strong>.
           All prices are in <strong className="text-ink">KES</strong> and billed monthly.
           For billing support contact <strong className="text-ink">support@savannahcloud.com</strong>.
         </p>
