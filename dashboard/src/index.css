@@ -10,11 +10,22 @@
   }
 
   html {
-    font-family: 'Inter', system-ui, sans-serif;
+    /* Real SF Pro on Apple devices; Inter as the cross-platform look-alike fallback */
+    font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'SF Pro Display',
+      'Inter', system-ui, 'Segoe UI', Roboto, sans-serif;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
+    text-rendering: optimizeLegibility;
+    font-feature-settings: 'cv11', 'ss01';
+    letter-spacing: -0.011em;
     scroll-behavior: smooth;
   }
+
+  /* iOS-style tightened display type for headings */
+  h1, h2, h3, h4 {
+    letter-spacing: -0.022em;
+  }
+  h1 { letter-spacing: -0.028em; }
 
   body {
     background-color: #eef1fb;

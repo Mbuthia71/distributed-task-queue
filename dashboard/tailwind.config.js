@@ -4,7 +4,17 @@ export default {
   theme: {
     extend: {
       fontFamily: {
-        sans: ['Inter', 'system-ui', 'sans-serif'],
+        sans: [
+          '-apple-system',
+          'BlinkMacSystemFont',
+          'SF Pro Text',
+          'SF Pro Display',
+          'Inter',
+          'system-ui',
+          'Segoe UI',
+          'Roboto',
+          'sans-serif',
+        ],
       },
       colors: {
         canvas: 'rgba(255,255,255,0.40)',
@@ -41,14 +51,14 @@ export default {
         info: '#3B82F6',
       },
       boxShadow: {
-        card: '0 4px 24px rgba(31,38,135,0.10), inset 0 1px 0 rgba(255,255,255,0.65)',
-        'card-md': '0 8px 32px rgba(31,38,135,0.14), inset 0 1px 0 rgba(255,255,255,0.75)',
-        dropdown: '0 16px 48px rgba(31,38,135,0.20), inset 0 1px 0 rgba(255,255,255,0.8)',
-        glass: '0 8px 32px rgba(31,38,135,0.12), inset 0 1px 0 rgba(255,255,255,0.7)',
+        card: '0 2px 8px rgba(31,38,135,0.06), 0 8px 28px rgba(31,38,135,0.08), inset 0 1px 0 rgba(255,255,255,0.7)',
+        'card-md': '0 4px 12px rgba(31,38,135,0.08), 0 14px 40px rgba(31,38,135,0.12), inset 0 1px 0 rgba(255,255,255,0.8)',
+        dropdown: '0 8px 24px rgba(31,38,135,0.12), 0 24px 56px rgba(31,38,135,0.18), inset 0 1px 0 rgba(255,255,255,0.85)',
+        glass: '0 4px 16px rgba(31,38,135,0.08), 0 16px 40px rgba(31,38,135,0.10), inset 0 1px 0 rgba(255,255,255,0.75)',
       },
       borderRadius: {
         pill: '9999px',
-        card: '16px',
+        card: '18px',
       },
       keyframes: {
         'fade-in': { from: { opacity: '0' }, to: { opacity: '1' } },
