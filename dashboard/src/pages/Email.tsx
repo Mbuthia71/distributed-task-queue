@@ -159,7 +159,7 @@ export default function Email() {
     .filter(e => !search || [e.subject, e.to, e.from].some(f => f.toLowerCase().includes(search.toLowerCase())))
 
   return (
-    <div className="relative flex overflow-hidden rounded-xl border border-border shadow-card"
+    <div className="relative flex overflow-hidden rounded-card glass-frosted"
       style={{ height: 'calc(100vh - 160px)' }}
       // on md+ use 110px offset, on mobile account for top+bottom bars
     >
