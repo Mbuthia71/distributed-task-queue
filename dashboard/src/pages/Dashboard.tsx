@@ -23,7 +23,7 @@ const STAT_COLORS: Record<StatColor, { ring: string; icon: string; glow: string 
 
 function StatCard({ label, value, sub, loading, icon, color = 'blue' }: { label: string; value: string | number; sub?: string; loading?: boolean; icon?: React.ReactNode; color?: StatColor }) {
   if (loading) return (
-    <div className="bg-gradient-to-br from-surface-raised to-surface rounded-lg shadow-md border border-border p-6">
+    <div className="glass-clear rounded-card p-6">
       <Skeleton className="h-8 w-8 mb-4" rounded />
       <Skeleton className="h-8 w-16 mb-2" />
       <Skeleton className="h-3 w-20" />
@@ -31,7 +31,7 @@ function StatCard({ label, value, sub, loading, icon, color = 'blue' }: { label:
   )
   const c = STAT_COLORS[color]
   return (
-    <div className={`relative overflow-hidden bg-gradient-to-br from-surface-raised to-surface rounded-lg shadow-md border border-border p-6 hover:shadow-xl hover:border-accent/30 transition-all duration-300 hover-lift`}>
+    <div className={`relative overflow-hidden glass-clear rounded-card p-6 transition-all duration-300 hover:-translate-y-1 hover:shadow-card-md`}>
       <div className={`absolute -top-8 -right-8 w-24 h-24 rounded-full bg-gradient-to-br ${c.glow} to-transparent blur-xl`} />
       <div className="relative flex items-center justify-between mb-3">
         <p className="text-ink-tertiary text-xs font-semibold uppercase tracking-wider">{label}</p>
@@ -109,7 +109,7 @@ export default function Dashboard() {
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         {/* Recent jobs */}
-        <div className="lg:col-span-2 bg-gradient-to-br from-surface-raised to-surface rounded-lg shadow-md border border-border overflow-hidden">
+        <div className="lg:col-span-2 glass-clear rounded-card overflow-hidden">
           <div className="flex items-center justify-between px-6 py-5 border-b border-border/50 bg-gradient-to-r from-transparent to-accent/5">
             <h2 className="text-ink font-bold text-base">Recent Jobs</h2>
             <Link to="/deployments" className="text-xs text-accent hover:text-accent/80 font-semibold transition-colors">View all →</Link>
@@ -188,7 +188,7 @@ export default function Dashboard() {
         {/* Right column */}
         <div className="space-y-6">
           {/* Quick actions */}
-          <div className="bg-gradient-to-br from-surface-raised to-surface rounded-lg shadow-md border border-border p-6 overflow-hidden">
+            <div className="relative glass-clear rounded-card p-6 overflow-hidden">
             <div className="absolute top-0 right-0 w-32 h-32 bg-accent/5 rounded-full -mr-16 -mt-16" />
             <h2 className="text-ink font-bold text-base mb-4 relative z-10">Quick Actions</h2>
             <div className="space-y-2 relative z-10">
@@ -212,7 +212,7 @@ export default function Dashboard() {
 
           {/* Live feed */}
           {events.length > 0 && (
-            <div className="bg-gradient-to-br from-surface-raised to-surface rounded-lg shadow-md border border-border p-6 overflow-hidden">
+          <div className="relative glass-clear rounded-card p-6 overflow-hidden">
               <div className="absolute top-0 left-0 w-1 h-full bg-gradient-to-b from-accent to-transparent" />
               <div className="flex items-center gap-2 mb-4">
                 <span className="w-2 h-2 rounded-full bg-accent animate-pulse" />
