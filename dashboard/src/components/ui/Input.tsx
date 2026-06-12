@@ -25,7 +25,7 @@ const Input = forwardRef<HTMLInputElement, InputProps>(
           <input
             ref={ref}
             className={`
-              w-full h-10 rounded-lg border border-border bg-surface-raised text-ink text-sm
+              w-full h-10 rounded-lg border border-white/70 bg-white/55 backdrop-blur-md text-ink text-sm
               placeholder:text-ink-tertiary
               transition-all duration-200
               focus:outline-none focus:border-accent focus:ring-2 focus:ring-accent/20 focus:shadow-md

@@ -17,9 +17,42 @@
   }
 
   body {
-    background-color: #FFFFFF;
+    background-color: #eef1fb;
     color: #1F1F1F;
     min-height: 100vh;
+  }
+
+  /* Soft animated pastel gradient — fixed layer behind everything (Image 4) */
+  body::before {
+    content: '';
+    position: fixed;
+    inset: 0;
+    z-index: -1;
+    background: linear-gradient(
+      135deg,
+      #c7d2fe 0%,
+      #e0e7ff 16%,
+      #fbcfe8 34%,
+      #fed7aa 52%,
+      #fde68a 66%,
+      #bae6fd 84%,
+      #a5b4fc 100%
+    );
+    background-size: 300% 300%;
+    animation: gradient-drift 15s ease infinite;
+  }
+
+  @keyframes gradient-drift {
+    0% { background-position: 0% 50%; }
+    50% { background-position: 100% 50%; }
+    100% { background-position: 0% 50%; }
+  }
+
+  /* Auto-glass: every existing card already carries one of these shadows,
+     so they all pick up the frosted backdrop blur without per-page edits. */
+  .shadow-card, .shadow-card-md, .shadow-dropdown, .shadow-glass, .shadow-md, .shadow-lg {
+    backdrop-filter: blur(14px) saturate(1.5);
+    -webkit-backdrop-filter: blur(14px) saturate(1.5);
   }
 
   ::-webkit-scrollbar {
@@ -30,11 +63,11 @@
     background: transparent;
   }
   ::-webkit-scrollbar-thumb {
-    background: #D0D0D0;
+    background: rgba(255,255,255,0.75);
     border-radius: 3px;
   }
   ::-webkit-scrollbar-thumb:hover {
-    background: #B0B0B0;
+    background: rgba(255,255,255,0.95);
   }
 
   *:focus-visible {
@@ -48,12 +81,35 @@
   .skeleton {
     background: linear-gradient(
       90deg,
-      #F0F0F0 25%,
-      #F5F5F5 50%,
-      #F0F0F0 75%
+      rgba(255,255,255,0.45) 25%,
+      rgba(255,255,255,0.7) 50%,
+      rgba(255,255,255,0.45) 75%
     );
     background-size: 800px 100%;
     animation: shimmer 1.4s ease infinite;
+  }
+
+  /* ── Glass hierarchy (Image 2: Frosted / Clear / Blur) ─────────── */
+  .glass-frosted {
+    background: rgba(255,255,255,0.68);
+    backdrop-filter: blur(20px) saturate(1.6);
+    -webkit-backdrop-filter: blur(20px) saturate(1.6);
+    border: 1px solid rgba(255,255,255,0.8);
+    box-shadow: 0 8px 32px rgba(31,38,135,0.14), inset 0 1px 0 rgba(255,255,255,0.85);
+  }
+  .glass-clear {
+    background: rgba(255,255,255,0.5);
+    backdrop-filter: blur(8px) saturate(1.4);
+    -webkit-backdrop-filter: blur(8px) saturate(1.4);
+    border: 1px solid rgba(255,255,255,0.65);
+    box-shadow: 0 4px 24px rgba(31,38,135,0.10), inset 0 1px 0 rgba(255,255,255,0.7);
+  }
+  .glass-light {
+    background: rgba(255,255,255,0.32);
+    backdrop-filter: blur(12px) saturate(1.3);
+    -webkit-backdrop-filter: blur(12px) saturate(1.3);
+    border: 1px solid rgba(255,255,255,0.5);
+    box-shadow: 0 2px 16px rgba(31,38,135,0.08), inset 0 1px 0 rgba(255,255,255,0.55);
   }
 
   .page-enter {
@@ -129,7 +185,7 @@
 
   /* Glass morphism effect */
   .glass {
-    @apply backdrop-blur-md bg-white/80 border border-white/20;
+    @apply backdrop-blur-md bg-white/60 border border-white/60;
   }
 
   /* Gradient backgrounds */

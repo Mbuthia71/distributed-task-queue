@@ -43,7 +43,7 @@ function NSCard({ ns }: { ns: Nameserver }) {
     <div className="bg-canvas border border-border rounded-xl p-4 flex items-center justify-between gap-3">
       <div className="flex items-center gap-3 min-w-0">
         <div className="w-8 h-8 bg-ink rounded-lg flex items-center justify-center flex-shrink-0">
-          <Server className="w-4 h-4 text-surface" />
+          <Server className="w-4 h-4 text-white" />
         </div>
         <div className="min-w-0">
           <p className="text-ink font-bold text-sm">{ns.host}</p>
@@ -440,7 +440,7 @@ export default function Domains() {
 
               {/* Option 1 */}
               <div className="flex gap-4">
-                <div className="w-7 h-7 rounded-full bg-ink text-surface flex items-center justify-center text-xs font-black flex-shrink-0 mt-0.5">1</div>
+                <div className="w-7 h-7 rounded-full bg-ink text-white flex items-center justify-center text-xs font-black flex-shrink-0 mt-0.5">1</div>
                 <div>
                   <p className="text-ink font-bold text-sm mb-1">Log in to your domain registrar</p>
                   <p className="text-ink-tertiary text-sm">
@@ -451,7 +451,7 @@ export default function Domains() {
 
               {/* Option 2 */}
               <div className="flex gap-4">
-                <div className="w-7 h-7 rounded-full bg-ink text-surface flex items-center justify-center text-xs font-black flex-shrink-0 mt-0.5">2</div>
+                <div className="w-7 h-7 rounded-full bg-ink text-white flex items-center justify-center text-xs font-black flex-shrink-0 mt-0.5">2</div>
                 <div>
                   <p className="text-ink font-bold text-sm mb-2">Replace the current nameservers</p>
                   <p className="text-ink-tertiary text-sm mb-3">Remove any existing nameservers and add ours:</p>
@@ -471,7 +471,7 @@ export default function Domains() {
 
               {/* Option 3 */}
               <div className="flex gap-4">
-                <div className="w-7 h-7 rounded-full bg-ink text-surface flex items-center justify-center text-xs font-black flex-shrink-0 mt-0.5">3</div>
+                <div className="w-7 h-7 rounded-full bg-ink text-white flex items-center justify-center text-xs font-black flex-shrink-0 mt-0.5">3</div>
                 <div>
                   <p className="text-ink font-bold text-sm mb-1">Register glue records (if needed)</p>
                   <p className="text-ink-tertiary text-sm">
@@ -486,7 +486,7 @@ export default function Domains() {
 
               {/* Option 4 */}
               <div className="flex gap-4">
-                <div className="w-7 h-7 rounded-full bg-ink text-surface flex items-center justify-center text-xs font-black flex-shrink-0 mt-0.5">4</div>
+                <div className="w-7 h-7 rounded-full bg-ink text-white flex items-center justify-center text-xs font-black flex-shrink-0 mt-0.5">4</div>
                 <div>
                   <p className="text-ink font-bold text-sm mb-1">Add your domain here</p>
                   <p className="text-ink-tertiary text-sm">

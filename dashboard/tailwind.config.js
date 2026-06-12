@@ -7,11 +7,11 @@ export default {
         sans: ['Inter', 'system-ui', 'sans-serif'],
       },
       colors: {
-        canvas: '#FFFFFF',
-        surface: '#F9FAFB',
-        'surface-raised': '#FFFFFF',
-        border: '#E5E7EB',
-        'border-strong': '#D1D5DB',
+        canvas: 'rgba(255,255,255,0.40)',
+        surface: 'rgba(255,255,255,0.55)',
+        'surface-raised': 'rgba(255,255,255,0.78)',
+        border: 'rgba(255,255,255,0.65)',
+        'border-strong': 'rgba(255,255,255,0.95)',
         ink: '#111827',
         'ink-secondary': '#4B5563',
         'ink-tertiary': '#9CA3AF',
@@ -21,7 +21,7 @@ export default {
           DEFAULT: '#FF6B35',
           light: '#FF8C5A',
           muted: '#FFB8A3',
-          bg: '#FFF5F0',
+          bg: 'rgba(255,107,53,0.12)',
         },
         primary: {
           50: '#F0F9FF',
@@ -41,13 +41,14 @@ export default {
         info: '#3B82F6',
       },
       boxShadow: {
-        card: '0 1px 3px rgba(0,0,0,0.08), 0 1px 2px rgba(0,0,0,0.04)',
-        'card-md': '0 4px 12px rgba(0,0,0,0.08), 0 1px 4px rgba(0,0,0,0.04)',
-        dropdown: '0 8px 24px rgba(0,0,0,0.12), 0 2px 8px rgba(0,0,0,0.06)',
+        card: '0 4px 24px rgba(31,38,135,0.10), inset 0 1px 0 rgba(255,255,255,0.65)',
+        'card-md': '0 8px 32px rgba(31,38,135,0.14), inset 0 1px 0 rgba(255,255,255,0.75)',
+        dropdown: '0 16px 48px rgba(31,38,135,0.20), inset 0 1px 0 rgba(255,255,255,0.8)',
+        glass: '0 8px 32px rgba(31,38,135,0.12), inset 0 1px 0 rgba(255,255,255,0.7)',
       },
       borderRadius: {
         pill: '9999px',
-        card: '10px',
+        card: '16px',
       },
       keyframes: {
         'fade-in': { from: { opacity: '0' }, to: { opacity: '1' } },
@@ -62,6 +63,10 @@ export default {
           '60%': { transform: 'translateX(-5px)' },
           '80%': { transform: 'translateX(5px)' },
         },
+        'pulse-dot': {
+          '0%, 100%': { opacity: '1', transform: 'scale(1)' },
+          '50%': { opacity: '0.55', transform: 'scale(0.8)' },
+        },
       },
       animation: {
         'fade-in': 'fade-in 0.3s ease',
@@ -70,6 +75,7 @@ export default {
         'slide-up': 'slide-up 0.25s ease',
         'shimmer': 'shimmer 1.4s ease infinite',
         'shake': 'shake 0.45s ease-in-out',
+        'pulse-dot': 'pulse-dot 2s ease-in-out infinite',
       },
     },
   },

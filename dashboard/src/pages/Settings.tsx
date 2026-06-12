@@ -111,7 +111,7 @@ export default function Settings() {
               <div>
                 <h2 className="text-ink font-bold text-base mb-5">Profile</h2>
                 <div className="w-12 h-12 rounded-full bg-ink flex items-center justify-center mb-5">
-                  <span className="text-surface font-black text-lg">{user?.email?.[0]?.toUpperCase()}</span>
+                  <span className="text-white font-black text-lg">{user?.email?.[0]?.toUpperCase()}</span>
                 </div>
               </div>
               <Input label="Email address" type="email" defaultValue={user?.email} disabled
@@ -313,7 +313,7 @@ function IntegrationsTab() {
         <div className="flex items-center justify-between px-4 py-3 border-b border-border bg-canvas/40">
           <div className="flex items-center gap-2.5">
             <div className="w-8 h-8 rounded-lg bg-ink flex items-center justify-center flex-shrink-0">
-              <span className="text-surface text-xs font-black">SB</span>
+              <span className="text-white text-xs font-black">SB</span>
             </div>
             <div>
               <p className="text-ink text-sm font-semibold">Supabase</p>

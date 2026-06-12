@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react'
 import { Routes, Route, Navigate, useLocation } from 'react-router-dom'
 import Sidebar from './components/Sidebar'
+import NotificationCenter from './components/NotificationCenter'
 import ProtectedRoute from './components/ProtectedRoute'
 import SplashScreen from './components/SplashScreen'
 import TopProgressBar from './components/TopProgressBar'
@@ -20,6 +21,7 @@ import SMS from './pages/SMS'
 import Infrastructure from './pages/Infrastructure'
 import Monitoring from './pages/Monitoring'
 import Console from './pages/Console'
+import Workflows from './pages/Workflows'
 import Support from './pages/Support'
 
 function PageWrapper({ children }: { children: React.ReactNode }) {
@@ -33,9 +35,10 @@ function PageWrapper({ children }: { children: React.ReactNode }) {
 
 function AppShell({ children }: { children: React.ReactNode }) {
   return (
-    <div className="min-h-screen bg-canvas flex">
+    <div className="min-h-screen flex">
       <TopProgressBar />
       <Sidebar />
+      <NotificationCenter />
       <main className="flex-1 p-4 sm:p-6 md:p-8 md:ml-56 min-h-screen max-w-full pb-20 md:pb-8">
         {children}
       </main>
@@ -74,6 +77,7 @@ export default function App() {
           <Route path="/dashboard"   element={<Shell page={<Dashboard />} />} />
           <Route path="/deployments" element={<Shell page={<Deployments />} />} />
           <Route path="/pipelines"   element={<Shell page={<Pipelines />} />} />
+          <Route path="/workflows"   element={<Shell page={<Workflows />} />} />
           <Route path="/domains"        element={<Shell page={<Domains />} />} />
           <Route path="/infrastructure" element={<Shell page={<Infrastructure />} />} />
           <Route path="/monitoring"     element={<Shell page={<Monitoring />} />} />

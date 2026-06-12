@@ -217,7 +217,7 @@ export default function APIKeys() {
                     onClick={() => setScopes(['*'])}
                     className={`px-2.5 py-1 rounded-full text-xs font-semibold border transition-colors ${
                       scopes.includes('*')
-                        ? 'bg-ink text-surface border-ink'
+                        ? 'bg-ink text-white border-ink'
                         : 'border-border text-ink-tertiary hover:border-ink'
                     }`}
                   >
@@ -230,7 +230,7 @@ export default function APIKeys() {
                       onClick={() => toggleScope(s)}
                       className={`px-2.5 py-1 rounded-full text-xs font-semibold border transition-colors ${
                         !scopes.includes('*') && scopes.includes(s)
-                          ? 'bg-ink text-surface border-ink'
+                          ? 'bg-ink text-white border-ink'
                           : 'border-border text-ink-tertiary hover:border-ink'
                       }`}
                     >

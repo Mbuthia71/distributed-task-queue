@@ -26,9 +26,9 @@ const icons: Record<ToastType, React.ElementType> = {
 }
 
 const styles: Record<ToastType, string> = {
-  success: 'border-accent/30 bg-surface-raised',
-  error: 'border-danger/30 bg-surface-raised',
-  info: 'border-border bg-surface-raised',
+  success: 'glass-frosted !border-emerald-400/40',
+  error: 'glass-frosted !border-red-400/40',
+  info: 'glass-frosted',
 }
 
 const iconStyles: Record<ToastType, string> = {

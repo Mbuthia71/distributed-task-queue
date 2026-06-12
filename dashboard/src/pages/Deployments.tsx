@@ -155,7 +155,7 @@ export default function Deployments() {
                     {isActive ? <Loader2 className="w-4 h-4 text-amber-500 animate-spin" />
                       : d.status === 'live' ? <CheckCircle2 className="w-4 h-4 text-accent" />
                       : d.status === 'failed' ? <XCircle className="w-4 h-4 text-danger" />
-                      : <GitBranch className="w-4 h-4 text-surface" />}
+                      : <GitBranch className="w-4 h-4 text-white" />}
                   </div>
                   <div className="flex-1 min-w-0">
                     <p className="text-ink text-sm font-semibold truncate">{d.name || d.repo}</p>
@@ -198,7 +198,7 @@ export default function Deployments() {
                               ? <CheckCircle2 className="w-4 h-4 text-accent" />
                               : d.status === 'failed'
                                 ? <XCircle className="w-4 h-4 text-danger" />
-                                : <GitBranch className="w-4 h-4 text-surface" />}
+                                : <GitBranch className="w-4 h-4 text-white" />}
                         </div>
                         <div>
                           <p className="text-ink font-semibold">{d.name || d.repo}</p>
@@ -323,7 +323,7 @@ function DeploymentDetailPanel({
                   ? <CheckCircle2 className="w-4 h-4 text-accent" />
                   : dep.status === 'failed'
                     ? <XCircle className="w-4 h-4 text-danger" />
-                    : <GitBranch className="w-4 h-4 text-surface" />}
+                    : <GitBranch className="w-4 h-4 text-white" />}
             </div>
             <div className="min-w-0">
               <div className="flex items-center gap-2 flex-wrap">

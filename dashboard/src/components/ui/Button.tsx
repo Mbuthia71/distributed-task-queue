@@ -15,8 +15,8 @@ const base = 'inline-flex items-center justify-center gap-2 font-semibold rounde
 
 const variants: Record<Variant, string> = {
   primary: 'bg-gradient-to-r from-accent to-orange-500 text-white hover:shadow-lg hover:-translate-y-0.5 active:scale-[0.98] shadow-md',
-  secondary: 'bg-surface-raised text-ink border border-border hover:border-accent/50 hover:bg-surface hover:shadow-md active:scale-[0.98]',
-  ghost: 'bg-transparent text-ink-secondary hover:bg-surface hover:text-accent hover:shadow-sm active:scale-[0.98]',
+  secondary: 'bg-white/55 backdrop-blur-md text-ink border border-white/70 hover:border-accent/50 hover:bg-white/75 hover:shadow-md active:scale-[0.98]',
+  ghost: 'bg-transparent text-ink-secondary hover:bg-white/45 hover:text-accent hover:shadow-sm active:scale-[0.98]',
   danger: 'bg-gradient-to-r from-red-500 to-red-600 text-white hover:shadow-lg hover:-translate-y-0.5 active:scale-[0.98] shadow-md',
 }
 

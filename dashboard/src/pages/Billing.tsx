@@ -110,7 +110,7 @@ export default function Billing() {
         </div>
         <div className="flex items-center gap-3">
           {subscription?.status === 'active' && subscription.plan_id !== 'starter' && (
-            <span className="text-surface/60 text-xs">
+            <span className="text-white/60 text-xs">
               Renews {subscription.current_period_end ? fmtDate(subscription.current_period_end) : '—'}
             </span>
           )}

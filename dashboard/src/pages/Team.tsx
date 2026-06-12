@@ -125,7 +125,7 @@ export default function Team() {
           {tabs.map(t => (
             <button key={t.id} onClick={() => setTab(t.id)}
               className={`px-3.5 py-1.5 rounded-pill text-sm font-semibold transition-all duration-150 ${
-                tab === t.id ? 'bg-ink text-surface shadow-card' : 'text-ink-tertiary hover:text-ink'
+                tab === t.id ? 'bg-ink text-white shadow-card' : 'text-ink-tertiary hover:text-ink'
               }`}>
               {t.label}
             </button>
@@ -157,7 +157,7 @@ export default function Team() {
                 {/* Name */}
                 <div className="flex items-center gap-3 min-w-0">
                   <div className="w-8 h-8 rounded-full bg-ink flex items-center justify-center flex-shrink-0">
-                    <span className="text-surface text-xs font-black">{m.email[0].toUpperCase()}</span>
+                    <span className="text-white text-xs font-black">{m.email[0].toUpperCase()}</span>
                   </div>
                   <div className="min-w-0">
                     <p className="text-ink text-sm font-semibold truncate">{m.email}</p>
