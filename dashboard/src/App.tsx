@@ -71,6 +71,7 @@ export default function App() {
       {!showSplash && (
         <Routes>
           <Route path="/login"          element={<Login />} />
+          <Route path="/auth"           element={<Login />} />
           <Route path="/auth/callback"  element={<ClerkCallback />} />
           <Route path="/join"           element={<Join />} />
           <Route path="/" element={<Navigate to="/dashboard" replace />} />
