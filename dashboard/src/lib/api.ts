@@ -115,6 +115,14 @@ export const api = {
   verifyDeploymentDomain: (id: string) =>
     req<{ status: string }>('POST', `/deployments/${id}/domain/verify`),
 
+  // Deployment history & rollback
+  getDeploymentHistory: (id: string) => req<Deployment[]>('GET', `/deployments/${id}/history`),
+  rollbackDeployment: (id: string, target_commit_sha: string) =>
+    req<{ job_id: string; status: string }>('POST', `/deployments/${id}/rollback`, { target_commit_sha }),
+
+  // SSE logs stream URL helper (used with native EventSource)
+  deploymentLogsStreamUrl: (id: string) => `${BASE}/deployments/${id}/logs/stream`,
+
   // Integrations
   listIntegrations: () => req<Integration[]>('GET', '/integrations'),
   upsertIntegration: (body: { type: string; name?: string; config: Record<string, string> }) =>

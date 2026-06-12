@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef, FormEvent } from 'react'
 import {
   GitBranch, Plus, ExternalLink, RefreshCw, Trash2, X,
-  AlertCircle, Loader2, CheckCircle2, XCircle, Clock, Terminal, KeyRound, Globe, Check,
+  AlertCircle, Loader2, CheckCircle2, XCircle, Clock, Terminal, KeyRound, Globe, Check, History, RotateCcw,
 } from 'lucide-react'
 import Badge from '../components/ui/Badge'
 import Button from '../components/ui/Button'
@@ -9,6 +9,7 @@ import Input from '../components/ui/Input'
 import DropdownMenu from '../components/ui/DropdownMenu'
 import { SkeletonTable } from '../components/ui/Skeleton'
 import { useToast } from '../components/ui/Toast'
+import DeploymentLogs from '../components/DeploymentLogs'
 import { api } from '../lib/api'
 import type { Deployment } from '../types/index'
 
@@ -279,8 +280,9 @@ function DeploymentDetailPanel({
 }) {
   const { toast } = useToast()
   const [dep, setDep] = useState(initial)
-  const [tab, setTab] = useState<'build' | 'env' | 'domain'>('build')
-  const logsEndRef = useRef<HTMLDivElement>(null)
+  const [tab, setTab] = useState<'build' | 'env' | 'domain' | 'history'>('build')
+  const [history, setHistory] = useState<Deployment[]>([])
+  const [historyLoading, setHistoryLoading] = useState(false)
   const pollRef = useRef<ReturnType<typeof setInterval> | null>(null)
 
   useEffect(() => { setDep(initial) }, [initial.id])
@@ -299,13 +301,8 @@ function DeploymentDetailPanel({
     return () => { if (pollRef.current) clearInterval(pollRef.current) }
   }, [dep.id, isActive])
 
-  useEffect(() => {
-    logsEndRef.current?.scrollIntoView({ behavior: 'smooth' })
-  }, [dep.build_logs])
-
   const steps = parseSteps(dep.build_logs || '', dep.status)
   const errMsg = dep.status === 'failed' ? errorSummary(dep.build_logs || '') : null
-  const logLines = (dep.build_logs || '').split('\n')
 
   return (
     <div className="fixed inset-0 bg-ink/40 backdrop-blur-sm flex items-center justify-center z-50 p-4">
@@ -350,7 +347,8 @@ function DeploymentDetailPanel({
         <div className="flex gap-0 px-6 border-b border-border flex-shrink-0">
           {([['build', <Terminal className="w-3.5 h-3.5" />, 'Build logs'] as const,
             ['env',   <KeyRound className="w-3.5 h-3.5" />, 'Env vars']  as const,
-            ['domain', <GitBranch className="w-3.5 h-3.5" />, 'Custom domain'] as const,
+            ['domain', <Globe className="w-3.5 h-3.5" />, 'Custom domain'] as const,
+            ['history', <History className="w-3.5 h-3.5" />, 'History'] as const,
           ]).map(([key, icon, label]) => (
             <button
               key={key}
@@ -419,31 +417,24 @@ function DeploymentDetailPanel({
                 ))}
               </div>
             </div>
-            {/* Terminal log */}
-            <div className="flex-1 overflow-y-auto bg-[#0d1117] rounded-b-card p-5 min-h-0">
-              {!(dep.build_logs || '').trim() ? (
-                <div className="flex items-center gap-2 text-gray-500 text-xs font-mono">
-                  {isActive ? <><Loader2 className="w-3.5 h-3.5 animate-spin" />Waiting for build to start...</> : 'No build output captured.'}
-                </div>
-              ) : (
-                <pre className="text-xs font-mono whitespace-pre-wrap leading-relaxed">
-                  {logLines.map((line, i) => {
-                    const isErr  = /error|fatal/i.test(line) && !/warning|warn/i.test(line)
-                    const isOk   = /✓|built in|live at|deployed to/i.test(line)
-                    const isWarn = /\bwarn\b/i.test(line)
-                    const cls = isErr ? 'text-red-400' : isOk ? 'text-green-400' : isWarn ? 'text-yellow-500/70' : 'text-gray-400'
-                    return <span key={i} className={cls}>{line}{'\n'}</span>
-                  })}
-                  {isActive && <span className="text-amber-400 animate-pulse">▋</span>}
-                </pre>
-              )}
-              <div ref={logsEndRef} />
-            </div>
+            <DeploymentLogs
+              deploymentId={dep.id}
+              isActive={isActive}
+              staticLogs={dep.build_logs}
+            />
           </>
         ) : tab === 'env' ? (
           <EnvVarsPanel deploymentId={dep.id} toast={toast} />
-        ) : (
+        ) : tab === 'domain' ? (
           <CustomDomainPanel deployment={dep} toast={toast} onUpdate={onUpdate} />
+        ) : (
+          <HistoryPanel deploymentId={dep.id} toast={toast} history={history} loading={historyLoading}
+            onLoad={async () => {
+              setHistoryLoading(true)
+              try { setHistory(await api.getDeploymentHistory(dep.id)) } catch {}
+              finally { setHistoryLoading(false) }
+            }}
+          />
         )}
       </div>
     </div>
@@ -786,6 +777,87 @@ function NewDeployModal({ onClose, onCreate }: { onClose: () => void; onCreate: 
           </div>
         </form>
       </div>
+    </div>
+  )
+}
+
+function HistoryPanel({
+  deploymentId, toast, history, loading, onLoad,
+}: {
+  deploymentId: string
+  toast: (msg: string, type?: 'success' | 'error') => void
+  history: Deployment[]
+  loading: boolean
+  onLoad: () => void
+}) {
+  const [rolling, setRolling] = useState<string | null>(null)
+
+  useEffect(() => { onLoad() }, [deploymentId])
+
+  async function handleRollback(sha: string) {
+    if (!sha) { toast('No commit SHA for this snapshot', 'error'); return }
+    setRolling(sha)
+    try {
+      await api.rollbackDeployment(deploymentId, sha)
+      toast('Rollback queued — a new deploy is building', 'success')
+    } catch (e) {
+      toast((e as Error).message, 'error')
+    } finally {
+      setRolling(null)
+    }
+  }
+
+  return (
+    <div className="flex-1 overflow-y-auto p-6 min-h-0">
+      <p className="text-ink-tertiary text-xs mb-5">
+        Past deploys for this project. Roll back to any previous commit SHA.
+      </p>
+      {loading ? (
+        <div className="flex items-center gap-2 text-ink-tertiary text-sm">
+          <Loader2 className="w-4 h-4 animate-spin" /> Loading history…
+        </div>
+      ) : history.length === 0 ? (
+        <div className="text-ink-tertiary text-sm">No completed deploys yet.</div>
+      ) : (
+        <div className="border border-border rounded-card overflow-hidden">
+          <table className="w-full text-sm">
+            <thead>
+              <tr className="border-b border-border bg-canvas">
+                <th className="text-left px-4 py-2.5 text-ink-tertiary font-semibold text-xs uppercase tracking-wide">Commit</th>
+                <th className="text-left px-4 py-2.5 text-ink-tertiary font-semibold text-xs uppercase tracking-wide">Status</th>
+                <th className="text-left px-4 py-2.5 text-ink-tertiary font-semibold text-xs uppercase tracking-wide">When</th>
+                <th className="w-28" />
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-border">
+              {history.map(h => (
+                <tr key={h.id + h.commit_sha} className="group hover:bg-canvas/50 transition-colors">
+                  <td className="px-4 py-3 font-mono text-xs text-ink">
+                    {h.commit_sha ? h.commit_sha.slice(0, 8) : '—'}
+                  </td>
+                  <td className="px-4 py-3">
+                    <Badge variant={h.status === 'live' ? 'active' : 'failed'}>{h.status}</Badge>
+                  </td>
+                  <td className="px-4 py-3 text-ink-tertiary text-xs">{fmtDate(h.updated_at)}</td>
+                  <td className="px-4 py-3 text-right">
+                    <button
+                      onClick={() => handleRollback(h.commit_sha)}
+                      disabled={!!rolling}
+                      className="flex items-center gap-1.5 text-xs text-ink-tertiary hover:text-accent disabled:opacity-50 transition-colors ml-auto"
+                      title="Roll back to this commit"
+                    >
+                      {rolling === h.commit_sha
+                        ? <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                        : <RotateCcw className="w-3.5 h-3.5" />}
+                      Rollback
+                    </button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
     </div>
   )
 }

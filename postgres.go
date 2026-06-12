@@ -296,6 +296,11 @@ func NewPostgresStore(dsn string) (*PostgresStore, error) {
 	if err := db.Ping(); err != nil {
 		return nil, fmt.Errorf("ping postgres: %w", err)
 	}
+	// Connection pool tuning
+	db.SetMaxOpenConns(25)
+	db.SetMaxIdleConns(10)
+	db.SetConnMaxLifetime(5 * time.Minute)
+	db.SetConnMaxIdleTime(2 * time.Minute)
 	if _, err := db.Exec(schema); err != nil {
 		return nil, fmt.Errorf("apply schema: %w", err)
 	}
@@ -886,4 +891,31 @@ func (s *PostgresStore) GetUsageStats(orgID string) (UsageStats, error) {
 		st.SuccessRate = float64(st.Done) / float64(st.Total) * 100
 	}
 	return st, nil
+}
+
+// GetDeploymentHistory returns the last `limit` completed deploy snapshots for a deployment.
+func (s *PostgresStore) GetDeploymentHistory(deploymentID, orgID string, limit int) ([]Deployment, error) {
+	rows, err := s.db.Query(`
+		SELECT id, org_id, repo, branch, slug, status,
+		       COALESCE(commit_sha,''), COALESCE(url,''), created_at, updated_at
+		FROM deployments
+		WHERE (id = $1 OR slug = $1) AND org_id = $2
+		  AND status IN ('live','failed')
+		ORDER BY updated_at DESC
+		LIMIT $3`,
+		deploymentID, orgID, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []Deployment
+	for rows.Next() {
+		var d Deployment
+		if err := rows.Scan(&d.ID, &d.OrgID, &d.Repo, &d.Branch, &d.Slug, &d.Status,
+			&d.CommitSHA, &d.URL, &d.CreatedAt, &d.UpdatedAt); err != nil {
+			continue
+		}
+		out = append(out, d)
+	}
+	return out, rows.Err()
 }

@@ -427,7 +427,11 @@ const serveDir = "/var/deployments"
 // integration env vars, and writes the dist/ output to
 // /var/deployments/{slug}.savannahcloud.com/ so that the nginx wildcard
 // server block serves it immediately — no container restart needed.
-func NewViteDeployHandler(pg *PostgresStore) HandlerFunc {
+func NewViteDeployHandler(pg *PostgresStore, hub ...*DeploymentLogHub) HandlerFunc {
+	var logHub *DeploymentLogHub
+	if len(hub) > 0 {
+		logHub = hub[0]
+	}
 	return func(payload []byte) error {
 		var dp DeployPayload
 		if err := json.Unmarshal(payload, &dp); err != nil {
@@ -443,6 +447,9 @@ func NewViteDeployHandler(pg *PostgresStore) HandlerFunc {
 			slog.Info("vite_deploy", "deployment_id", dp.DeploymentID, "msg", msg)
 			if pg != nil && dp.DeploymentID != "" {
 				_ = pg.AppendDeploymentLogs(dp.DeploymentID, msg+"\n")
+			}
+			if logHub != nil && dp.DeploymentID != "" {
+				logHub.BroadcastLog(dp.DeploymentID, "info", msg)
 			}
 		}
 

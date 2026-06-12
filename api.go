@@ -17,30 +17,35 @@ import (
 
 // Server exposes the task queue over HTTP.
 type Server struct {
-	queue    Queue
-	store    JobStore
-	tenants  TenantStore
-	sessions *SessionManager
-	pdns     *PowerDNSClient
-	paystack *PaystackClient
-	mux      *http.ServeMux
-	limiter  *rateLimiter
+	queue            Queue
+	store            JobStore
+	tenants          TenantStore
+	sessions         *SessionManager
+	pdns             *PowerDNSClient
+	paystack         *PaystackClient
+	mux              *http.ServeMux
+	limiter          *rateLimiter
+	deploymentLogHub *DeploymentLogHub
 }
 
 func NewServer(queue Queue, store JobStore, tenants TenantStore, sessions *SessionManager) *Server {
 	s := &Server{
-		queue:    queue,
-		store:    store,
-		tenants:  tenants,
-		sessions: sessions,
-		pdns:     NewPowerDNSClient(),
-		paystack: NewPaystackClient(),
-		mux:      http.NewServeMux(),
-		limiter:  newRateLimiter(100, time.Minute),
+		queue:            queue,
+		store:            store,
+		tenants:          tenants,
+		sessions:         sessions,
+		pdns:             NewPowerDNSClient(),
+		paystack:         NewPaystackClient(),
+		mux:              http.NewServeMux(),
+		limiter:          newRateLimiter(100, time.Minute),
+		deploymentLogHub: NewDeploymentLogHub(),
 	}
 	s.routes()
 	return s
 }
+
+// DeploymentLogHub returns the server's SSE hub so worker handlers can broadcast logs.
+func (s *Server) DeploymentLogHub() *DeploymentLogHub { return s.deploymentLogHub }
 
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// Only allow specific trusted origins
@@ -120,6 +125,11 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("GET /deployments/{id}/domain", sm(s.handleGetDeploymentDomain))
 	s.mux.HandleFunc("DELETE /deployments/{id}/domain", sm(s.handleDeleteDeploymentDomain))
 	s.mux.HandleFunc("POST /deployments/{id}/domain/verify", sm(s.handleVerifyDeploymentDomain))
+
+	// Deployment logs stream, history, rollback
+	s.mux.HandleFunc("GET /deployments/{id}/logs/stream", sm(s.handleDeploymentLogsStream))
+	s.mux.HandleFunc("GET /deployments/{id}/history", sm(s.handleGetDeploymentHistory))
+	s.mux.HandleFunc("POST /deployments/{id}/rollback", sm(s.handleRollbackDeployment))
 
 	// Integrations
 	s.mux.HandleFunc("GET /integrations", sm(s.handleListIntegrations))
@@ -475,7 +485,24 @@ func (s *Server) handleDeleteAPIKey(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-const emailMonthlyLimit = 100
+// getEmailLimit returns the monthly email send limit based on the org's plan.
+func getEmailLimit(orgID string, pg *PostgresStore) int {
+	if pg == nil || orgID == "" {
+		return 1000
+	}
+	sub, err := pg.GetSubscription(orgID)
+	if err != nil || sub == nil {
+		return 1000 // Starter default
+	}
+	switch sub.PlanID {
+	case "pro":
+		return 10000
+	case "business":
+		return 100000
+	default:
+		return 1000
+	}
+}
 
 // POST /jobs
 func (s *Server) handlePushJob(w http.ResponseWriter, r *http.Request) {
@@ -495,9 +522,10 @@ func (s *Server) handlePushJob(w http.ResponseWriter, r *http.Request) {
 	}
 	if job.Type == "send_email" && orgID != "" {
 		if pg, ok := s.store.(*PostgresStore); ok {
+			limit := getEmailLimit(orgID, pg)
 			count, err := pg.CountEmailJobsThisMonth(orgID)
-			if err == nil && count >= emailMonthlyLimit {
-				writeErr(w, http.StatusTooManyRequests, fmt.Sprintf("monthly email limit of %d reached — upgrade your plan", emailMonthlyLimit))
+			if err == nil && count >= limit {
+				writeErr(w, http.StatusTooManyRequests, fmt.Sprintf("monthly email limit of %d reached — upgrade your plan", limit))
 				return
 			}
 		}
@@ -648,8 +676,6 @@ func (s *Server) handleInvite(w http.ResponseWriter, r *http.Request) {
 	if body.Role == "" {
 		body.Role = "member"
 	}
-	tokenBytes := make([]byte, 24)
-	_, _ = strings.NewReader("").Read(tokenBytes)
 	raw, _, err := GenerateAPIKey()
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, "token error")
@@ -1239,4 +1265,86 @@ func (s *Server) handleVerifyOrgEmailDomain(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]string{"status": "verified"})
+}
+
+// GET /deployments/{id}/logs/stream — SSE stream of live build logs
+func (s *Server) handleDeploymentLogsStream(w http.ResponseWriter, r *http.Request) {
+	claims, _ := ClaimsFromCtx(r.Context())
+	pg, ok := s.tenants.(*PostgresStore)
+	if !ok {
+		http.Error(w, "not supported", http.StatusNotImplemented)
+		return
+	}
+	deploymentID := r.PathValue("id")
+	_, err := pg.GetDeployment(deploymentID, claims.OrgID)
+	if err != nil {
+		http.Error(w, "deployment not found", http.StatusNotFound)
+		return
+	}
+	s.deploymentLogHub.Subscribe(w, r, deploymentID)
+}
+
+// GET /deployments/{id}/history — last 10 deploys of a deployment for rollback
+func (s *Server) handleGetDeploymentHistory(w http.ResponseWriter, r *http.Request) {
+	claims, _ := ClaimsFromCtx(r.Context())
+	pg, ok := s.tenants.(*PostgresStore)
+	if !ok {
+		writeErr(w, http.StatusNotImplemented, "not supported")
+		return
+	}
+	history, err := pg.GetDeploymentHistory(r.PathValue("id"), claims.OrgID, 10)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	if history == nil {
+		history = []Deployment{}
+	}
+	writeJSON(w, http.StatusOK, history)
+}
+
+// POST /deployments/{id}/rollback — re-queue deploy from a specific commit SHA
+func (s *Server) handleRollbackDeployment(w http.ResponseWriter, r *http.Request) {
+	claims, _ := ClaimsFromCtx(r.Context())
+	pg, ok := s.tenants.(*PostgresStore)
+	if !ok {
+		writeErr(w, http.StatusNotImplemented, "not supported")
+		return
+	}
+	var body struct {
+		TargetCommitSHA string `json:"target_commit_sha"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil || body.TargetCommitSHA == "" {
+		writeErr(w, http.StatusBadRequest, "target_commit_sha is required")
+		return
+	}
+	d, err := pg.GetDeployment(r.PathValue("id"), claims.OrgID)
+	if err != nil {
+		writeErr(w, http.StatusNotFound, "deployment not found")
+		return
+	}
+	jobID := "rollback-" + GenerateID()
+	dp, _ := json.Marshal(DeployPayload{
+		JobID:        jobID,
+		DeploymentID: d.ID,
+		OrgID:        claims.OrgID,
+		Repo:         d.Repo,
+		Branch:       d.Branch,
+		CommitSHA:    body.TargetCommitSHA,
+		Slug:         d.Slug,
+	})
+	now := time.Now()
+	job := Job{
+		ID:         jobID,
+		OrgID:      claims.OrgID,
+		Type:       "git_deploy",
+		Payload:    dp,
+		Status:     StatusPending,
+		MaxRetries: 2,
+		CreatedAt:  now,
+		UpdatedAt:  now,
+	}
+	_ = s.store.Save(job)
+	_ = s.queue.Push(job)
+	writeJSON(w, http.StatusAccepted, map[string]string{"job_id": jobID, "status": "rollback_queued"})
 }

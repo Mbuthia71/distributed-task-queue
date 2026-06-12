@@ -116,8 +116,13 @@ func (h *GitHubWebhookHandler) ServeHTTP(w http.ResponseWriter, r *http.Request)
 		UpdatedAt:  now,
 	}
 
-	// 5. Persist + enqueue. Errors are absorbed so GitHub always gets 202 back;
-	//    a valid webhook should never cause a non-2xx that triggers a retry storm.
+	// 5. Dedup: if a job with the same ID already exists, skip it.
+	if _, err := h.store.GetByID(jobID); err == nil {
+		writeJSON(w, http.StatusAccepted, map[string]string{"job_id": jobID, "status": "duplicate_ignored"})
+		return
+	}
+	// Persist + enqueue. Errors are absorbed so GitHub always gets 202 back;
+	// a valid webhook should never cause a non-2xx that triggers a retry storm.
 	_ = h.store.Save(job)
 	_ = h.queue.Push(job)
 
