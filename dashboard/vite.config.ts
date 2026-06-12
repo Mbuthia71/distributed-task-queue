@@ -8,4 +8,7 @@ export default defineConfig({
       '@': '/src',
     },
   },
+  server: {
+    allowedHosts: ['sb-4df6q3jb5q6y.vercel.run', '.vercel.run'],
+  },
 })
