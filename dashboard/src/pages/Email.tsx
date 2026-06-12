@@ -165,7 +165,7 @@ export default function Email() {
     >
 
       {/* ── LEFT SIDEBAR ──────────────────────────────────── */}
-      <div className={`flex-shrink-0 flex flex-col bg-surface rounded-l-xl
+      <div className={`flex-shrink-0 flex flex-col bg-white/35 rounded-l-card
         ${mobileView === 'folders' ? 'flex w-full md:w-52' : 'hidden md:flex md:w-52'}`}>
         <div className="px-4 pt-5 pb-4 flex items-center gap-2.5">
           <div className="w-7 h-7 rounded-lg bg-accent flex items-center justify-center">
@@ -216,7 +216,7 @@ export default function Email() {
       </div>
 
       {/* ── EMAIL LIST ─────────────────────────────────────── */}
-      <div className={`flex-shrink-0 flex flex-col border-r border-border bg-surface overflow-hidden
+      <div className={`flex-shrink-0 flex flex-col border-r border-white/40 bg-white/55 overflow-hidden
         ${mobileView === 'list' ? 'flex w-full md:w-72' : 'hidden md:flex md:w-72'}`}>
         <div className="px-4 pt-4 pb-3 flex items-center gap-2 justify-between border-b border-border">
           <div className="flex items-center gap-1">
@@ -291,7 +291,7 @@ export default function Email() {
       </div>
 
       {/* ── DETAIL / COMPOSE ──────────────────────────────── */}
-      <div className={`flex-col bg-surface overflow-hidden flex-1
+      <div className={`flex-col bg-white/70 overflow-hidden flex-1
         ${mobileView === 'detail' || composing ? 'flex' : 'hidden md:flex'}`}>
         {composing ? (
           <>
