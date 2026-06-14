@@ -1,6 +1,6 @@
-import { useState } from 'react'
+import { useState, useEffect } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { useSignIn } from '@clerk/clerk-react'
+import { useSignIn, useAuth as useClerkAuth } from '@clerk/clerk-react'
 import { useAuth } from '../context/AuthContext'
 import { api } from '../lib/api'
 
@@ -13,6 +13,24 @@ export default function Login() {
   const navigate = useNavigate()
   const { login } = useAuth()
   const { signIn, isLoaded: clerkLoaded } = useSignIn()
+  const { isSignedIn: clerkSignedIn, isLoaded: clerkAuthLoaded, getToken } = useClerkAuth()
+
+  // If already signed into Clerk (stale session), auto-exchange for backend JWT
+  useEffect(() => {
+    if (!clerkAuthLoaded || !clerkSignedIn) return
+    const autoLogin = async () => {
+      try {
+        const clerkToken = await getToken()
+        if (!clerkToken) return
+        const auth = await api.clerkExchange(clerkToken)
+        login(auth.token, auth.user, auth.org)
+        navigate('/dashboard', { replace: true })
+      } catch {
+        // Token exchange failed — stale session, let user sign in normally
+      }
+    }
+    autoLogin()
+  }, [clerkAuthLoaded, clerkSignedIn])
 
   const handleOAuth = async (provider: 'oauth_google' | 'oauth_github') => {
     if (!clerkLoaded || !signIn) return
@@ -151,11 +169,8 @@ export default function Login() {
             </button>
 
             <div className="mt-6 pt-6 border-t border-white/70">
-              <p className="text-center text-ink-secondary text-sm">
-                Don&apos;t have an account?{' '}
-                <a href="/join" className="text-accent hover:text-accent-light font-semibold">
-                  Sign up
-                </a>
+              <p className="text-center text-ink-tertiary text-xs">
+                New here? Use Google or GitHub above to create your account.
               </p>
             </div>
           </div>
