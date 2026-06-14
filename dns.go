@@ -362,6 +362,12 @@ func (s *Server) handleUpsertDNSRecord(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusServiceUnavailable, "DNS service unavailable")
 		return
 	}
+	// Ensure zone exists in PowerDNS before patching (may not exist if domain
+	// was originally added without DNS delegation).
+	if err := s.pdns.CreateZone(d.Zone); err != nil {
+		writeErr(w, http.StatusInternalServerError, "failed to ensure DNS zone: "+err.Error())
+		return
+	}
 	if err := s.pdns.UpsertRecord(d.Zone, body.Name, body.Type, body.TTL, body.Contents); err != nil {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
