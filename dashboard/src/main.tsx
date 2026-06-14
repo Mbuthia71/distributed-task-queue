@@ -12,7 +12,14 @@ const CLERK_KEY = import.meta.env.VITE_CLERK_PUBLISHABLE_KEY as string
 ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>
     <BrowserRouter>
-      <ClerkProvider publishableKey={CLERK_KEY} signInFallbackRedirectUrl="/auth/callback" signUpFallbackRedirectUrl="/auth/callback">
+      <ClerkProvider
+          publishableKey={CLERK_KEY}
+          signInUrl="/auth"
+          signUpUrl="/join"
+          afterSignOutUrl="/auth"
+          signInFallbackRedirectUrl="/auth/callback"
+          signUpFallbackRedirectUrl="/auth/callback"
+        >
         <AuthProvider>
           <ToastProvider>
             <App />
