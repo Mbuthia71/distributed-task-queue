@@ -173,6 +173,10 @@ export default function Domains() {
     }
   }
 
+  const filteredDomains = domains.filter(d =>
+    d.hostname.toLowerCase().includes(search.toLowerCase())
+  )
+
   const tabs: { key: Tab; label: string }[] = [
     { key: 'domains', label: 'Domains' },
     { key: 'records', label: selectedDomain ? `Records · ${selectedDomain.hostname}` : 'DNS Records' },
@@ -285,20 +289,18 @@ export default function Domains() {
                 <p className="text-ink font-semibold mb-1">No custom domains yet</p>
                 <p className="text-ink-tertiary text-sm">Add your first domain to get started.</p>
               </div>
-            ) : (() => {
-              const filtered = domains.filter(d => d.hostname.toLowerCase().includes(search.toLowerCase()))
-              return (
+            ) : (
               <>
                 <div className="grid grid-cols-[2fr_100px_120px_76px] items-center px-5 py-3 border-b border-border">
                   {['Domain', 'Delegated', 'Status', ''].map((h, i) => (
                     <p key={i} className="text-ink-tertiary text-xs font-bold uppercase tracking-wider">{h}</p>
                   ))}
                 </div>
-                {filtered.length === 0 && (
+                {filteredDomains.length === 0 && (
                   <div className="p-8 text-center text-ink-tertiary text-sm">No domains match "{search}"</div>
                 )}
                 <div className="divide-y divide-border">
-                  {filtered.map(d => (
+                  {filteredDomains.map(d => (
                     <div
                       key={d.id}
                       className="grid grid-cols-[2fr_100px_120px_76px] items-center px-5 py-4 hover:bg-canvas/60 transition-colors cursor-pointer"
@@ -345,8 +347,7 @@ export default function Domains() {
                   ))}
                 </div>
               </>
-              )
-            })()}
+            )}
           </div>
         </>
       )}
