@@ -869,7 +869,92 @@ func (s *Server) handleCreateDeployment(w http.ResponseWriter, r *http.Request) 
 	_ = s.store.Save(job)
 	_ = s.queue.Push(job)
 
+	// Auto-register GitHub webhook so future pushes trigger auto-deploy.
+	// Run in background — don't block or fail the response if GitHub is slow.
+	go func() {
+		if err := registerGitHubRepoWebhook(body.Repo); err != nil {
+			slog.Warn("could not register GitHub webhook", "repo", body.Repo, "err", err)
+		}
+	}()
+
 	writeJSON(w, http.StatusCreated, d)
+}
+
+// registerGitHubRepoWebhook calls the GitHub API to create a push webhook on
+// the given repo (format "owner/repo") pointing at our /webhooks/github endpoint.
+// It is idempotent: if an identical hook already exists it does nothing.
+func registerGitHubRepoWebhook(repo string) error {
+	token := os.Getenv("GITHUB_TOKEN")
+	secret := os.Getenv("GITHUB_WEBHOOK_SECRET")
+	if token == "" {
+		return fmt.Errorf("GITHUB_TOKEN not set — skipping webhook registration")
+	}
+
+	apiURL := os.Getenv("APP_URL")
+	if apiURL == "" {
+		apiURL = "https://api.savannahcloud.com"
+	}
+	hookURL := strings.TrimRight(apiURL, "/") + "/webhooks/github"
+
+	// Check existing hooks to avoid duplicates.
+	listURL := "https://api.github.com/repos/" + repo + "/hooks"
+	req, _ := http.NewRequest("GET", listURL, nil)
+	req.Header.Set("Authorization", "Bearer "+token)
+	req.Header.Set("Accept", "application/vnd.github+json")
+	req.Header.Set("X-GitHub-Api-Version", "2022-11-28")
+
+	client := &http.Client{Timeout: 10 * time.Second}
+	resp, err := client.Do(req)
+	if err != nil {
+		return fmt.Errorf("list hooks: %w", err)
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode == http.StatusOK {
+		var hooks []struct {
+			Config struct {
+				URL string `json:"url"`
+			} `json:"config"`
+		}
+		if json.NewDecoder(resp.Body).Decode(&hooks) == nil {
+			for _, h := range hooks {
+				if h.Config.URL == hookURL {
+					return nil // already registered
+				}
+			}
+		}
+	}
+
+	// Create the webhook.
+	payload, _ := json.Marshal(map[string]any{
+		"name":   "web",
+		"active": true,
+		"events": []string{"push"},
+		"config": map[string]string{
+			"url":          hookURL,
+			"content_type": "json",
+			"secret":       secret,
+			"insecure_ssl": "0",
+		},
+	})
+	createReq, _ := http.NewRequest("POST", listURL, strings.NewReader(string(payload)))
+	createReq.Header.Set("Authorization", "Bearer "+token)
+	createReq.Header.Set("Accept", "application/vnd.github+json")
+	createReq.Header.Set("X-GitHub-Api-Version", "2022-11-28")
+	createReq.Header.Set("Content-Type", "application/json")
+
+	createResp, err := client.Do(createReq)
+	if err != nil {
+		return fmt.Errorf("create hook: %w", err)
+	}
+	defer createResp.Body.Close()
+
+	if createResp.StatusCode >= 300 {
+		body, _ := io.ReadAll(createResp.Body)
+		return fmt.Errorf("GitHub returned %d: %s", createResp.StatusCode, string(body))
+	}
+	slog.Info("GitHub webhook registered", "repo", repo, "url", hookURL)
+	return nil
 }
 
 // GET /deployments/{id}
