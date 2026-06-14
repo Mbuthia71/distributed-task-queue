@@ -39,6 +39,12 @@ type DeployPayload struct {
 	Framework    FrameworkType `json:"framework,omitempty"`
 }
 
+// deploymentLookup is the subset of PostgresStore the webhook handler needs.
+type deploymentLookup interface {
+	GetDeploymentsByRepoBranch(repo, branch string) ([]Deployment, error)
+	UpdateDeploymentStatus(id, status, url, commitSHA string) error
+}
+
 // GitHubWebhookHandler handles POST /webhooks/github.
 // It verifies the HMAC-SHA256 signature, parses push events, and enqueues a
 // "git_deploy" job so Savannah Cloud can react to every push without making
@@ -47,13 +53,15 @@ type GitHubWebhookHandler struct {
 	secret []byte
 	queue  Queue
 	store  JobStore
+	pg     deploymentLookup // may be nil if no Postgres store is wired
 }
 
-func NewGitHubWebhookHandler(secret string, queue Queue, store JobStore) *GitHubWebhookHandler {
+func NewGitHubWebhookHandler(secret string, queue Queue, store JobStore, pg deploymentLookup) *GitHubWebhookHandler {
 	return &GitHubWebhookHandler{
 		secret: []byte(secret),
 		queue:  queue,
 		store:  store,
+		pg:     pg,
 	}
 }
 
@@ -84,51 +92,84 @@ func (h *GitHubWebhookHandler) ServeHTTP(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
-	// 4. Build the deploy job.
+	// 4. Resolve the pushed branch and commit.
 	branch := strings.TrimPrefix(push.Ref, "refs/heads/")
-	repoSlug := strings.ReplaceAll(push.Repository.FullName, "/", "-")
 	sha := push.HeadCommit.ID
-	shaPrefix := sha
-	if len(shaPrefix) > 8 {
-		shaPrefix = shaPrefix[:8]
+	repoFull := push.Repository.FullName
+
+	// 5. Look up every deployment registered for this repo+branch so we can
+	//    enqueue targeted jobs with the correct slug, org, and deployment ID.
+	var matchedIDs []string
+	if h.pg != nil {
+		if deps, err := h.pg.GetDeploymentsByRepoBranch(repoFull, branch); err == nil {
+			for _, dep := range deps {
+				shaPrefix := sha
+				if len(shaPrefix) > 8 {
+					shaPrefix = shaPrefix[:8]
+				}
+				jobID := fmt.Sprintf("deploy-%s-%s", dep.ID, shaPrefix)
+
+				// Dedup: skip if this exact job was already queued.
+				if _, err := h.store.GetByID(jobID); err == nil {
+					matchedIDs = append(matchedIDs, jobID)
+					continue
+				}
+
+				// Clear previous logs and mark deployment as queued.
+				_ = h.pg.UpdateDeploymentStatus(dep.ID, "queued", dep.URL, "")
+
+				payload, _ := json.Marshal(DeployPayload{
+					JobID:        jobID,
+					DeploymentID: dep.ID,
+					OrgID:        dep.OrgID,
+					Repo:         repoFull,
+					Branch:       branch,
+					CommitSHA:    sha,
+					Slug:         dep.Slug,
+					Pusher:       push.Pusher.Name,
+					Framework:    dep.Framework,
+				})
+				now := time.Now()
+				job := Job{
+					ID: jobID, OrgID: dep.OrgID, Type: "git_deploy",
+					Payload: payload, Status: StatusPending, MaxRetries: 3,
+					CreatedAt: now, UpdatedAt: now,
+				}
+				_ = h.store.Save(job)
+				_ = h.queue.Push(job)
+				matchedIDs = append(matchedIDs, jobID)
+			}
+		}
 	}
 
-	jobID := fmt.Sprintf("deploy-%s-%s", repoSlug, shaPrefix)
-	deployPayload, err := json.Marshal(DeployPayload{
-		JobID:     jobID,
-		Repo:      push.Repository.FullName,
-		Branch:    branch,
-		CommitSHA: sha,
-		Pusher:    push.Pusher.Name,
-	})
-	if err != nil {
-		writeErr(w, http.StatusInternalServerError, "failed to build payload")
-		return
+	// 6. Fallback: no Postgres or no registered deployments — enqueue a generic
+	//    job derived from the repo name so the pipeline still runs.
+	if len(matchedIDs) == 0 {
+		repoSlug := strings.ToLower(strings.ReplaceAll(repoFull, "/", "-"))
+		shaPrefix := sha
+		if len(shaPrefix) > 8 {
+			shaPrefix = shaPrefix[:8]
+		}
+		jobID := fmt.Sprintf("deploy-%s-%s", repoSlug, shaPrefix)
+		if _, err := h.store.GetByID(jobID); err != nil {
+			payload, _ := json.Marshal(DeployPayload{
+				JobID: jobID, Repo: repoFull, Branch: branch,
+				CommitSHA: sha, Pusher: push.Pusher.Name,
+			})
+			now := time.Now()
+			job := Job{
+				ID: jobID, Type: "git_deploy", Payload: payload,
+				Status: StatusPending, MaxRetries: 3,
+				CreatedAt: now, UpdatedAt: now,
+			}
+			_ = h.store.Save(job)
+			_ = h.queue.Push(job)
+			matchedIDs = append(matchedIDs, jobID)
+		}
 	}
-
-	now := time.Now()
-	job := Job{
-		ID:         jobID,
-		Type:       "git_deploy",
-		Payload:    deployPayload,
-		Status:     StatusPending,
-		MaxRetries: 3,
-		CreatedAt:  now,
-		UpdatedAt:  now,
-	}
-
-	// 5. Dedup: if a job with the same ID already exists, skip it.
-	if _, err := h.store.GetByID(jobID); err == nil {
-		writeJSON(w, http.StatusAccepted, map[string]string{"job_id": jobID, "status": "duplicate_ignored"})
-		return
-	}
-	// Persist + enqueue. Errors are absorbed so GitHub always gets 202 back;
-	// a valid webhook should never cause a non-2xx that triggers a retry storm.
-	_ = h.store.Save(job)
-	_ = h.queue.Push(job)
 
 	// Return immediately — the deploy pipeline runs asynchronously.
-	writeJSON(w, http.StatusAccepted, map[string]string{"job_id": job.ID})
+	writeJSON(w, http.StatusAccepted, map[string]any{"job_ids": matchedIDs})
 }
 
 // verifyGitHubSignature returns nil when sigHeader is a valid HMAC-SHA256 of

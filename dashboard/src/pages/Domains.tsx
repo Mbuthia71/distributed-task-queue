@@ -1,7 +1,8 @@
 import { useState, useEffect, FormEvent } from 'react'
+import { Link } from 'react-router-dom'
 import {
   Globe, Plus, Copy, Check, Server, ChevronRight, Trash2,
-  ArrowRight, MoreHorizontal, AlertCircle, Database,
+  ArrowRight, MoreHorizontal, AlertCircle, Database, Search, Rocket, ExternalLink,
 } from 'lucide-react'
 import Button from '../components/ui/Button'
 import Input from '../components/ui/Input'
@@ -68,6 +69,7 @@ export default function Domains() {
   const [appIP, setAppIP] = useState('178.105.152.34')
   const [domains, setDomains] = useState<CustomDomain[]>([])
   const [loading, setLoading] = useState(true)
+  const [search, setSearch] = useState('')
 
   // Add domain form
   const [showAdd, setShowAdd] = useState(false)
@@ -89,14 +91,14 @@ export default function Domains() {
   const [addingRecord, setAddingRecord] = useState(false)
 
   useEffect(() => {
-    Promise.all([api.getNameservers(), api.listDomains()])
-      .then(([ns, doms]) => {
-        setNameservers(ns.nameservers)
-        setAppIP(ns.app_ip)
-        setDomains(doms)
-      })
-      .catch(() => toast('Failed to load DNS data', 'error'))
-      .finally(() => setLoading(false))
+    Promise.all([
+      api.getNameservers().catch(() => null),
+      api.listDomains().catch(() => null),
+    ]).then(([ns, doms]) => {
+      setNameservers(ns?.nameservers ?? [])
+      setAppIP(ns?.app_ip ?? '178.105.152.34')
+      setDomains(doms ?? [])
+    }).finally(() => setLoading(false))
   }, [])
 
   async function loadRecords(d: CustomDomain) {
@@ -248,6 +250,32 @@ export default function Domains() {
             </div>
           </div>
 
+          {/* Connect-to-project callout */}
+          <div className="bg-canvas border border-border rounded-xl px-4 py-3.5 mb-4 flex items-start gap-3">
+            <Rocket className="w-4 h-4 text-ink-tertiary flex-shrink-0 mt-0.5" />
+            <div className="flex-1 min-w-0">
+              <p className="text-ink text-sm font-bold">Connecting a domain to a project?</p>
+              <p className="text-ink-tertiary text-xs mt-0.5">
+                Go to <Link to="/deployments" className="text-accent font-semibold hover:underline">Deployments</Link>, open your project, then click the <strong>Custom Domain</strong> tab to attach any domain to that deployment.
+              </p>
+            </div>
+            <Link to="/deployments" className="flex items-center gap-1 text-accent text-xs font-bold hover:underline flex-shrink-0">
+              Open <ExternalLink className="w-3 h-3" />
+            </Link>
+          </div>
+
+          {/* Search */}
+          <div className="relative mb-4">
+            <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-ink-disabled" />
+            <input
+              type="text"
+              placeholder="Search domains…"
+              value={search}
+              onChange={e => setSearch(e.target.value)}
+              className="w-full bg-canvas border border-border rounded-xl pl-9 pr-4 py-2.5 text-ink text-sm focus:outline-none focus:ring-1 focus:ring-ink focus:border-ink"
+            />
+          </div>
+
           <div className="bg-surface rounded-card shadow-card border border-border overflow-hidden">
             {loading ? (
               <div className="p-10 text-center text-ink-tertiary text-sm">Loading…</div>
@@ -257,15 +285,20 @@ export default function Domains() {
                 <p className="text-ink font-semibold mb-1">No custom domains yet</p>
                 <p className="text-ink-tertiary text-sm">Add your first domain to get started.</p>
               </div>
-            ) : (
+            ) : (() => {
+              const filtered = domains.filter(d => d.hostname.toLowerCase().includes(search.toLowerCase()))
+              return (
               <>
                 <div className="grid grid-cols-[2fr_100px_120px_76px] items-center px-5 py-3 border-b border-border">
                   {['Domain', 'Delegated', 'Status', ''].map((h, i) => (
                     <p key={i} className="text-ink-tertiary text-xs font-bold uppercase tracking-wider">{h}</p>
                   ))}
                 </div>
+                {filtered.length === 0 && (
+                  <div className="p-8 text-center text-ink-tertiary text-sm">No domains match "{search}"</div>
+                )}
                 <div className="divide-y divide-border">
-                  {domains.map(d => (
+                  {filtered.map(d => (
                     <div
                       key={d.id}
                       className="grid grid-cols-[2fr_100px_120px_76px] items-center px-5 py-4 hover:bg-canvas/60 transition-colors cursor-pointer"
@@ -312,7 +345,8 @@ export default function Domains() {
                   ))}
                 </div>
               </>
-            )}
+              )
+            })()}
           </div>
         </>
       )}

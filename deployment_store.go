@@ -14,6 +14,7 @@ type Deployment struct {
 	Repo                 string            `json:"repo"`
 	Branch               string            `json:"branch"`
 	Slug                 string            `json:"slug"`
+	Framework            FrameworkType     `json:"framework,omitempty"`
 	Status               string            `json:"status"`
 	URL                  string            `json:"url"`
 	BuildLogs            string            `json:"build_logs,omitempty"`
@@ -41,6 +42,12 @@ type Integration struct {
 // --- Deployments ----------------------------------------------------------
 
 func (s *PostgresStore) CreateDeployment(d Deployment) error {
+	if d.EnvVars == nil {
+		d.EnvVars = map[string]string{}
+	}
+	if d.Framework != "" {
+		d.EnvVars["_sc_framework"] = string(d.Framework)
+	}
 	envJSON, _ := json.Marshal(d.EnvVars)
 	if envJSON == nil {
 		envJSON = []byte("{}")
@@ -71,6 +78,9 @@ func (s *PostgresStore) GetDeployment(id, orgID string) (Deployment, error) {
 		return d, ErrJobNotFound
 	}
 	_ = json.Unmarshal([]byte(envJSON), &d.EnvVars)
+	if fw, ok := d.EnvVars["_sc_framework"]; ok {
+		d.Framework = FrameworkType(fw)
+	}
 	return d, err
 }
 
@@ -93,6 +103,39 @@ func (s *PostgresStore) ListDeployments(orgID string) ([]Deployment, error) {
 			return nil, err
 		}
 		_ = json.Unmarshal([]byte(envJSON), &d.EnvVars)
+		if fw, ok := d.EnvVars["_sc_framework"]; ok {
+			d.Framework = FrameworkType(fw)
+		}
+		list = append(list, d)
+	}
+	return list, rows.Err()
+}
+
+// GetDeploymentsByRepoBranch returns all deployments that match the given repo and branch.
+// Used by the GitHub webhook to resolve which deployments to re-trigger on push.
+func (s *PostgresStore) GetDeploymentsByRepoBranch(repo, branch string) ([]Deployment, error) {
+	rows, err := s.db.Query(`
+		SELECT id, org_id, name, repo, branch, slug, status, url, build_logs, commit_sha, job_id, env_vars,
+		       custom_domain, custom_domain_verified, custom_domain_ssl, created_at, updated_at
+		FROM deployments WHERE repo=$1 AND branch=$2`, repo, branch)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var list []Deployment
+	for rows.Next() {
+		var d Deployment
+		var envJSON string
+		if err := rows.Scan(&d.ID, &d.OrgID, &d.Name, &d.Repo, &d.Branch, &d.Slug,
+			&d.Status, &d.URL, &d.BuildLogs, &d.CommitSHA, &d.JobID,
+			&envJSON, &d.CustomDomain, &d.CustomDomainVerified, &d.CustomDomainSSL,
+			&d.CreatedAt, &d.UpdatedAt); err != nil {
+			return nil, err
+		}
+		_ = json.Unmarshal([]byte(envJSON), &d.EnvVars)
+		if fw, ok := d.EnvVars["_sc_framework"]; ok {
+			d.Framework = FrameworkType(fw)
+		}
 		list = append(list, d)
 	}
 	return list, rows.Err()

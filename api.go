@@ -190,7 +190,11 @@ func (s *Server) RegisterHub(hub *Hub) {
 // The HMAC secret is read from the GITHUB_WEBHOOK_SECRET environment variable.
 func (s *Server) RegisterGitHubWebhook() {
 	secret := os.Getenv("GITHUB_WEBHOOK_SECRET")
-	h := NewGitHubWebhookHandler(secret, s.queue, s.store)
+	var pg deploymentLookup
+	if ps, ok := s.tenants.(*PostgresStore); ok {
+		pg = ps
+	}
+	h := NewGitHubWebhookHandler(secret, s.queue, s.store, pg)
 	s.mux.Handle("POST /webhooks/github", h)
 }
 
