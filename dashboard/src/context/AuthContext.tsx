@@ -1,4 +1,5 @@
 import { createContext, useContext, useState, useEffect, ReactNode } from 'react'
+import { useClerk } from '@clerk/clerk-react'
 import type { User, Org } from '../types'
 
 interface AuthContextValue {
@@ -17,6 +18,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [org, setOrg] = useState<Org | null>(null)
   const [token, setToken] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
+  const clerk = useClerk()
 
   useEffect(() => {
     const t = localStorage.getItem('sc_token')
@@ -53,7 +55,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setUser(null)
     setOrg(null)
     try { await fetch(`${import.meta.env.VITE_API_BASE || 'http://localhost:8080'}/auth/logout`, { method: 'POST', credentials: 'include' }) } catch {}
-    window.location.href = '/login'
+    try { await clerk.signOut() } catch {}
+    window.location.href = '/auth'
   }
 
   return (
