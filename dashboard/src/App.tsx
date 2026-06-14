@@ -6,7 +6,7 @@ import ProtectedRoute from './components/ProtectedRoute'
 import SplashScreen from './components/SplashScreen'
 import TopProgressBar from './components/TopProgressBar'
 import Login from './pages/Login'
-import ClerkCallback from './pages/ClerkCallback'
+import ClerkCallback, { AfterOAuth } from './pages/ClerkCallback'
 import Join from './pages/Join'
 import Dashboard from './pages/Dashboard'
 import Deployments from './pages/Deployments'
@@ -70,9 +70,10 @@ export default function App() {
       {showSplash && <SplashScreen onDone={() => setShowSplash(false)} />}
       {!showSplash && (
         <Routes>
-          <Route path="/login"          element={<Login />} />
-          <Route path="/auth"           element={<Login />} />
-          <Route path="/auth/callback"  element={<ClerkCallback />} />
+          <Route path="/login"              element={<Login />} />
+          <Route path="/auth"              element={<Login />} />
+          <Route path="/auth/callback"     element={<ClerkCallback />} />
+          <Route path="/auth/callback/done" element={<AfterOAuth />} />
           <Route path="/join"           element={<Join />} />
           <Route path="/" element={<Navigate to="/dashboard" replace />} />
           <Route path="/dashboard"   element={<Shell page={<Dashboard />} />} />

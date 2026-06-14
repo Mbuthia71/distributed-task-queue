@@ -46,29 +46,33 @@ export default function Login() {
   }
 
   return (
-    <div className="min-h-screen w-full flex">
-      {/* ── LEFT: brand hero ── */}
-      <div className="relative hidden lg:flex lg:w-1/2 xl:w-[55%] h-screen sticky top-0 overflow-hidden">
+    <div className="h-screen w-full flex overflow-hidden">
+      {/* ── LEFT: brand hero (fixed, full height) ── */}
+      <div className="relative hidden lg:block lg:w-1/2 xl:w-[55%] flex-shrink-0">
         <img
           src="/login-hero.png"
           alt="Savannah Cloud — built for what's next, always on"
           className="absolute inset-0 h-full w-full object-cover object-center"
         />
-        <div className="absolute inset-0 bg-gradient-to-t from-black/30 via-transparent to-transparent" />
+        <div className="absolute inset-0 bg-gradient-to-t from-black/50 via-black/10 to-transparent" />
+        <div className="absolute bottom-10 left-10 right-10 text-white">
+          <p className="text-3xl font-black tracking-tight leading-tight drop-shadow-lg">Built for what's next.</p>
+          <p className="text-3xl font-black tracking-tight leading-tight drop-shadow-lg opacity-80">Always on.</p>
+        </div>
       </div>
 
-      {/* ── RIGHT: sign-in ───────────────────────────────── */}
-      <div className="flex-1 flex flex-col items-center justify-center px-5 py-10 sm:px-10">
+      {/* ── RIGHT: sign-in (scrollable) ── */}
+      <div className="flex-1 flex flex-col items-center justify-center px-5 py-10 sm:px-10 overflow-y-auto">
         <div className="w-full max-w-sm">
           {/* compact brand for small screens */}
           <div className="lg:hidden flex items-center gap-3 mb-8">
             <img src="/sav.png" alt="Savannah Cloud" className="h-9 w-auto object-contain" />
-            <span className="text-lg font-semibold tracking-tight text-ink">Savannah Cloud</span>
+            <span className="text-xl font-black tracking-tight text-ink">Savannah Cloud</span>
           </div>
 
           <div className="glass-frosted rounded-card p-8 animate-scale-in">
-            <h1 className="text-2xl font-semibold text-ink tracking-tight">Welcome back</h1>
-            <p className="text-ink-secondary text-sm mt-1.5 mb-7">Sign in to your cloud workspace</p>
+            <h1 className="text-3xl font-black text-ink tracking-tight leading-tight">Welcome back</h1>
+            <p className="text-ink-secondary text-sm mt-2 mb-7 font-medium">Sign in to your cloud workspace</p>
 
             {error && (
               <div className="mb-5 p-3 rounded-xl bg-red-500/10 border border-red-400/30 animate-shake">
