@@ -702,20 +702,65 @@ function CustomDomainPanel({
   )
 }
 
+const FRAMEWORKS = [
+  // Static
+  { id: 'vite',           name: 'Vite',              emoji: '⚡', buildCmd: 'npm run build',       outDir: 'dist/',            cat: 'Static' },
+  { id: 'next',           name: 'Next.js (Static)',   emoji: '▲', buildCmd: 'npx next build',       outDir: 'out/',             cat: 'Static' },
+  { id: 'cra',            name: 'Create React App',   emoji: '⚛', buildCmd: 'npm run build',       outDir: 'build/',           cat: 'Static' },
+  { id: 'astro',          name: 'Astro',              emoji: '🚀', buildCmd: 'npm run build',       outDir: 'dist/',            cat: 'Static' },
+  { id: 'tanstack-start', name: 'TanStack Start',     emoji: '🔥', buildCmd: 'npm run build',       outDir: '.output/public/',  cat: 'Static' },
+  // Full-stack
+  { id: 'next-ssr',       name: 'Next.js (SSR)',      emoji: '▲', buildCmd: 'npx next build',       outDir: '.next/',           cat: 'Full-stack' },
+  { id: 'nuxt',           name: 'Nuxt',               emoji: '💚', buildCmd: 'npm run build',       outDir: '.output/',         cat: 'Full-stack' },
+  { id: 'sveltekit',      name: 'SvelteKit',          emoji: '🧡', buildCmd: 'npm run build',       outDir: 'build/',           cat: 'Full-stack' },
+  { id: 'remix',          name: 'Remix',              emoji: '💿', buildCmd: 'npm run build',       outDir: 'build/',           cat: 'Full-stack' },
+  { id: 'nestjs',         name: 'NestJS',             emoji: '🐱', buildCmd: 'npm run build',       outDir: 'dist/',            cat: 'Full-stack' },
+  // Backend
+  { id: 'go',             name: 'Go',                 emoji: '🐹', buildCmd: 'go build -o app .',   outDir: 'binary',           cat: 'Backend' },
+  { id: 'python',         name: 'Python',             emoji: '🐍', buildCmd: 'pip install -r requirements.txt', outDir: 'N/A', cat: 'Backend' },
+  { id: 'fastapi',        name: 'FastAPI',            emoji: '⚡', buildCmd: 'pip install -r requirements.txt', outDir: 'N/A', cat: 'Backend' },
+  { id: 'django',         name: 'Django',             emoji: '🎸', buildCmd: 'python manage.py collectstatic', outDir: 'N/A',  cat: 'Backend' },
+  { id: 'laravel',        name: 'Laravel',            emoji: '🔴', buildCmd: 'composer install',    outDir: 'public/',          cat: 'Backend' },
+  { id: 'springboot',     name: 'Spring Boot',        emoji: '🍃', buildCmd: 'mvn clean package',   outDir: 'target/',          cat: 'Backend' },
+  { id: 'rust',           name: 'Rust',               emoji: '🦀', buildCmd: 'cargo build --release', outDir: 'target/release/', cat: 'Backend' },
+] as const
+
+type FrameworkId = typeof FRAMEWORKS[number]['id']
+
 function NewDeployModal({ onClose, onCreate }: { onClose: () => void; onCreate: (d: Deployment) => void }) {
   const { toast } = useToast()
   const [repo, setRepo] = useState('')
   const [branch, setBranch] = useState('main')
   const [slug, setSlug] = useState('')
+  const [framework, setFramework] = useState<FrameworkId | 'auto'>('auto')
+  const [firebase, setFirebase] = useState(false)
+  const [fbConfig, setFbConfig] = useState({ apiKey: '', authDomain: '', projectId: '', storageBucket: '', messagingSenderId: '', appId: '' })
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
+
+  const selectedFw = FRAMEWORKS.find(f => f.id === framework)
+  const liveSlug = slug || repo.split('/').pop()?.toLowerCase().replace(/_/g, '-') || 'my-app'
 
   async function handleSubmit(e: FormEvent) {
     e.preventDefault()
     setError('')
     setLoading(true)
     try {
-      const d = await api.createDeployment({ repo, branch, slug: slug || undefined })
+      const env_vars: Record<string, string> = {}
+      if (firebase && fbConfig.apiKey) {
+        if (fbConfig.apiKey)           env_vars['VITE_FIREBASE_API_KEY']            = fbConfig.apiKey
+        if (fbConfig.authDomain)       env_vars['VITE_FIREBASE_AUTH_DOMAIN']        = fbConfig.authDomain
+        if (fbConfig.projectId)        env_vars['VITE_FIREBASE_PROJECT_ID']         = fbConfig.projectId
+        if (fbConfig.storageBucket)    env_vars['VITE_FIREBASE_STORAGE_BUCKET']     = fbConfig.storageBucket
+        if (fbConfig.messagingSenderId) env_vars['VITE_FIREBASE_MESSAGING_SENDER_ID'] = fbConfig.messagingSenderId
+        if (fbConfig.appId)            env_vars['VITE_FIREBASE_APP_ID']             = fbConfig.appId
+      }
+      const d = await api.createDeployment({
+        repo, branch,
+        slug: slug || undefined,
+        framework: framework === 'auto' ? undefined : framework,
+        env_vars: Object.keys(env_vars).length > 0 ? env_vars : undefined,
+      })
       toast('Deployment queued — watching build…', 'success')
       onCreate(d)
     } catch (err) {
@@ -725,57 +770,153 @@ function NewDeployModal({ onClose, onCreate }: { onClose: () => void; onCreate: 
     }
   }
 
+  const cats = ['Static', 'Full-stack', 'Backend'] as const
+
   return (
-    <div className="fixed inset-0 bg-ink/30 backdrop-blur-sm flex items-center justify-center z-50 p-4">
-      <div className="bg-surface rounded-card shadow-dropdown border border-border w-full max-w-md">
-        <div className="flex items-center justify-between px-6 py-5 border-b border-border">
-          <h2 className="text-ink font-bold text-base">New deployment</h2>
-          <button onClick={onClose} className="text-ink-tertiary hover:text-ink p-1 rounded-lg">
+    <div className="fixed inset-0 bg-ink/40 backdrop-blur-sm flex items-center justify-center z-50 p-4">
+      <div className="bg-surface rounded-card shadow-dropdown border border-border w-full max-w-2xl max-h-[92vh] flex flex-col">
+
+        {/* Header */}
+        <div className="flex items-center justify-between px-6 py-5 border-b border-border flex-shrink-0">
+          <div>
+            <h2 className="text-ink font-black text-lg">New deployment</h2>
+            <p className="text-ink-tertiary text-xs mt-0.5">Connect a GitHub repo and we'll build and deploy it automatically.</p>
+          </div>
+          <button onClick={onClose} className="text-ink-tertiary hover:text-ink p-1.5 rounded-lg hover:bg-canvas transition-colors">
             <X className="w-4 h-4" />
           </button>
         </div>
-        <form onSubmit={handleSubmit} className="p-6 space-y-4">
-          {error && (
-            <div className="flex items-start gap-2.5 bg-danger/8 border border-danger/20 text-danger text-sm rounded-card px-4 py-3">
-              <AlertCircle className="w-4 h-4 flex-shrink-0 mt-0.5" />{error}
-            </div>
-          )}
-          <Input
-            label="GitHub repo"
-            placeholder="owner/repository"
-            value={repo}
-            onChange={e => setRepo(e.target.value)}
-            required
-            helper="e.g. acme/my-vite-app"
-          />
-          <Input
-            label="Branch"
-            placeholder="main"
-            value={branch}
-            onChange={e => setBranch(e.target.value)}
-          />
-          <div>
-            <Input
-              label="Subdomain slug"
-              placeholder={repo ? repo.split('/').pop()?.toLowerCase() || '' : 'my-app'}
-              value={slug}
-              onChange={e => setSlug(e.target.value)}
-              helper="Leave blank to auto-derive from repo name"
-            />
-            {(slug || repo) && (
-              <p className="mt-1.5 text-xs text-ink-tertiary">
-                Will be live at:{' '}
-                <span className="font-semibold text-ink">
-                  {(slug || repo.split('/').pop()?.toLowerCase() || 'my-app')}.savannahcloud.com
-                </span>
-              </p>
+
+        <div className="flex-1 overflow-y-auto">
+          <form onSubmit={handleSubmit} className="p-6 space-y-6">
+            {error && (
+              <div className="flex items-start gap-2.5 bg-danger/8 border border-danger/20 text-danger text-sm rounded-xl px-4 py-3">
+                <AlertCircle className="w-4 h-4 flex-shrink-0 mt-0.5" />{error}
+              </div>
             )}
-          </div>
-          <div className="flex gap-3 pt-2">
-            <Button type="button" variant="secondary" className="flex-1" onClick={onClose}>Cancel</Button>
-            <Button type="submit" loading={loading} className="flex-1">Deploy</Button>
-          </div>
-        </form>
+
+            {/* ── Step 1: Repo ── */}
+            <div className="space-y-3">
+              <p className="text-ink text-sm font-black uppercase tracking-wider">Repository</p>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <Input label="GitHub repo" placeholder="owner/repository" value={repo}
+                  onChange={e => setRepo(e.target.value)} required helper="e.g. acme/my-vite-app" />
+                <Input label="Branch" placeholder="main" value={branch}
+                  onChange={e => setBranch(e.target.value)} />
+              </div>
+              <div>
+                <Input label="Subdomain slug (optional)" placeholder={liveSlug}
+                  value={slug} onChange={e => setSlug(e.target.value)}
+                  helper="Leave blank to auto-derive from repo name" />
+                {repo && (
+                  <p className="mt-1.5 text-xs text-ink-tertiary">
+                    Will be live at: <span className="font-bold text-ink">{liveSlug}.savannahcloud.com</span>
+                  </p>
+                )}
+              </div>
+            </div>
+
+            {/* ── Step 2: Framework ── */}
+            <div className="space-y-3">
+              <div className="flex items-center justify-between">
+                <p className="text-ink text-sm font-black uppercase tracking-wider">Framework</p>
+                <button type="button" onClick={() => setFramework('auto')}
+                  className={`text-xs font-semibold px-2.5 py-1 rounded-full transition-colors ${
+                    framework === 'auto' ? 'bg-accent text-white' : 'text-ink-tertiary hover:text-ink border border-border'
+                  }`}>
+                  Auto-detect
+                </button>
+              </div>
+              {cats.map(cat => (
+                <div key={cat}>
+                  <p className="text-ink-disabled text-xs font-bold uppercase tracking-wider mb-2">{cat}</p>
+                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                    {FRAMEWORKS.filter(f => f.cat === cat).map(fw => (
+                      <button
+                        key={fw.id}
+                        type="button"
+                        onClick={() => setFramework(fw.id as FrameworkId)}
+                        className={`flex items-center gap-2.5 px-3 py-2.5 rounded-xl border text-left transition-all ${
+                          framework === fw.id
+                            ? 'border-accent bg-accent/8 text-ink'
+                            : 'border-border hover:border-ink-tertiary bg-canvas hover:bg-surface text-ink-secondary'
+                        }`}
+                      >
+                        <span className="text-base leading-none flex-shrink-0">{fw.emoji}</span>
+                        <div className="min-w-0">
+                          <p className={`text-xs font-semibold truncate ${framework === fw.id ? 'text-accent' : ''}`}>{fw.name}</p>
+                          <p className="text-ink-disabled text-xs font-mono truncate">{fw.outDir}</p>
+                        </div>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              ))}
+              {selectedFw && (
+                <div className="bg-canvas border border-border rounded-xl px-4 py-3 flex items-center gap-3">
+                  <span className="text-lg">{selectedFw.emoji}</span>
+                  <div className="text-xs">
+                    <span className="text-ink font-semibold">{selectedFw.name}</span>
+                    <span className="text-ink-tertiary mx-2">·</span>
+                    <span className="font-mono text-ink-secondary">Build: {selectedFw.buildCmd}</span>
+                    <span className="text-ink-tertiary mx-2">·</span>
+                    <span className="font-mono text-ink-secondary">Output: {selectedFw.outDir}</span>
+                  </div>
+                </div>
+              )}
+            </div>
+
+            {/* ── Step 3: Firebase ── */}
+            <div className="space-y-3">
+              <label className="flex items-center gap-3 cursor-pointer select-none">
+                <div
+                  onClick={() => setFirebase(v => !v)}
+                  className={`w-9 h-5 rounded-full transition-colors relative flex-shrink-0 ${firebase ? 'bg-orange-500' : 'bg-border'}`}
+                >
+                  <span className={`absolute top-0.5 w-4 h-4 bg-white rounded-full shadow transition-transform ${firebase ? 'translate-x-4' : 'translate-x-0.5'}`} />
+                </div>
+                <div>
+                  <span className="text-ink text-sm font-black uppercase tracking-wider">🔥 Firebase</span>
+                  <p className="text-ink-disabled text-xs">Inject Firebase config as VITE_FIREBASE_* env vars</p>
+                </div>
+              </label>
+              {firebase && (
+                <div className="bg-orange-500/5 border border-orange-500/20 rounded-xl p-4 space-y-3">
+                  <p className="text-xs text-orange-600 font-semibold">Paste values from your Firebase project settings → Web app config</p>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    {([
+                      ['apiKey',            'API Key',              'AIzaSy...'],
+                      ['authDomain',        'Auth Domain',          'proj.firebaseapp.com'],
+                      ['projectId',         'Project ID',           'my-project'],
+                      ['storageBucket',     'Storage Bucket',       'my-project.appspot.com'],
+                      ['messagingSenderId', 'Messaging Sender ID',  '123456789'],
+                      ['appId',             'App ID',               '1:123:web:abc'],
+                    ] as const).map(([key, label, placeholder]) => (
+                      <div key={key}>
+                        <label className="block text-ink-secondary text-xs font-semibold mb-1">{label}</label>
+                        <input
+                          type="text"
+                          placeholder={placeholder}
+                          value={fbConfig[key]}
+                          onChange={e => setFbConfig(prev => ({ ...prev, [key]: e.target.value }))}
+                          className="w-full bg-surface border border-border rounded-lg px-3 py-2 text-ink text-xs font-mono focus:outline-none focus:ring-1 focus:ring-orange-400"
+                        />
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+
+            {/* Submit */}
+            <div className="flex gap-3 pt-1 border-t border-border">
+              <Button type="button" variant="secondary" className="flex-1" onClick={onClose}>Cancel</Button>
+              <Button type="submit" loading={loading} className="flex-1" icon={<Rocket className="w-3.5 h-3.5" />}>
+                Deploy
+              </Button>
+            </div>
+          </form>
+        </div>
       </div>
     </div>
   )

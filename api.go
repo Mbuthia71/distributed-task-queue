@@ -796,10 +796,12 @@ func (s *Server) handleCreateDeployment(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	var body struct {
-		Name   string `json:"name"`
-		Repo   string `json:"repo"`
-		Branch string `json:"branch"`
-		Slug   string `json:"slug"`
+		Name      string            `json:"name"`
+		Repo      string            `json:"repo"`
+		Branch    string            `json:"branch"`
+		Slug      string            `json:"slug"`
+		Framework FrameworkType     `json:"framework"`
+		EnvVars   map[string]string `json:"env_vars"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 		writeErr(w, http.StatusBadRequest, "invalid JSON")
@@ -832,6 +834,7 @@ func (s *Server) handleCreateDeployment(w http.ResponseWriter, r *http.Request) 
 		Status:    "queued",
 		URL:       "https://" + body.Slug + ".savannahcloud.com",
 		JobID:     jobID,
+		EnvVars:   body.EnvVars,
 		CreatedAt: now,
 		UpdatedAt: now,
 	}
@@ -847,6 +850,7 @@ func (s *Server) handleCreateDeployment(w http.ResponseWriter, r *http.Request) 
 		Repo:         body.Repo,
 		Branch:       body.Branch,
 		Slug:         body.Slug,
+		Framework:    body.Framework,
 	})
 	job := Job{
 		ID:         jobID,

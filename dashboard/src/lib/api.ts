@@ -96,7 +96,7 @@ export const api = {
   // Deployments
   listDeployments: () => req<Deployment[]>('GET', '/deployments'),
   getDeployment: (id: string) => req<Deployment>('GET', `/deployments/${id}`),
-  createDeployment: (body: { name?: string; repo: string; branch?: string; slug?: string }) =>
+  createDeployment: (body: { name?: string; repo: string; branch?: string; slug?: string; framework?: string; env_vars?: Record<string, string> }) =>
     req<Deployment>('POST', '/deployments', body),
   deleteDeployment: (id: string) => req<void>('DELETE', `/deployments/${id}`),
 

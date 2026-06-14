@@ -487,9 +487,15 @@ func NewViteDeployHandler(pg *PostgresStore, hub ...*DeploymentLogHub) HandlerFu
 		shaOut, _ := runCapture(dir, "git", "rev-parse", "HEAD")
 		commitSHA := strings.TrimSpace(shaOut)
 
-		// 2. Detect framework
-		fw := detectFramework(dir)
-		logf(fmt.Sprintf("Detected framework: %s", fw))
+		// 2. Detect (or use caller-specified) framework
+		var fw FrameworkType
+		if dp.Framework != "" {
+			fw = dp.Framework
+			logf(fmt.Sprintf("Using specified framework: %s", fw))
+		} else {
+			fw = detectFramework(dir)
+			logf(fmt.Sprintf("Detected framework: %s", fw))
+		}
 
 		// Python and Go use container-based deployment (different pipeline)
 		if fw == FrameworkPython || fw == FrameworkGo {
