@@ -141,20 +141,35 @@ func (c *PowerDNSClient) GetZone(name string) (*PDNSZone, error) {
 	return &z, json.NewDecoder(resp.Body).Decode(&z)
 }
 
+// qualifyName ensures the record name is a fully-qualified name inside zone.
+// "blog" + "savannahcloud.com" → "blog.savannahcloud.com."
+// "@"  + "savannahcloud.com" → "savannahcloud.com."
+func qualifyName(zone, name string) string {
+	zone = strings.TrimSuffix(zone, ".")
+	name = strings.TrimSuffix(name, ".")
+	if name == "@" || name == "" || name == zone {
+		return fqdn(zone)
+	}
+	if strings.HasSuffix(name, "."+zone) || name == zone {
+		return fqdn(name)
+	}
+	return fqdn(name + "." + zone)
+}
+
 func (c *PowerDNSClient) UpsertRecord(zone, name, rtype string, ttl int, contents []string) error {
 	records := make([]PDNSRecord, len(contents))
 	for i, v := range contents {
 		records[i] = PDNSRecord{Content: v}
 	}
 	return c.patchZone(fqdn(zone), []PDNSRRSet{{
-		Name: fqdn(name), Type: strings.ToUpper(rtype),
+		Name: qualifyName(zone, name), Type: strings.ToUpper(rtype),
 		TTL: ttl, ChangeType: "REPLACE", Records: records,
 	}})
 }
 
 func (c *PowerDNSClient) DeleteRecord(zone, name, rtype string) error {
 	return c.patchZone(fqdn(zone), []PDNSRRSet{{
-		Name: fqdn(name), Type: strings.ToUpper(rtype), ChangeType: "DELETE",
+		Name: qualifyName(zone, name), Type: strings.ToUpper(rtype), ChangeType: "DELETE",
 	}})
 }
 
