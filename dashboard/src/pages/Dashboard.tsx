@@ -48,8 +48,7 @@ function StatCard({ label, value, sub, trend, loading, icon, color = 'blue', to 
   const c = STAT_COLORS[color]
   const inner = (
     <div className={`relative overflow-hidden glass-clear rounded-card p-5 transition-all duration-300 hover:-translate-y-0.5 hover:shadow-card-md group ${to ? 'cursor-pointer' : ''}`}>
-      <div className={`absolute -top-6 -right-6 w-20 h-20 rounded-full bg-gradient-to-br ${c.glow} to-transparent blur-xl`} />
-      <div className="relative flex items-start justify-between mb-3">
+      <div className="flex items-start justify-between mb-3">
         {icon && <span className={`w-8 h-8 rounded-xl flex items-center justify-center ${c.ring} flex-shrink-0`}>{icon}</span>}
         {trend && <span className="text-xs font-bold text-emerald-500 bg-emerald-500/10 px-2 py-0.5 rounded-full">{trend}</span>}
       </div>

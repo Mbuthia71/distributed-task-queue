@@ -1,7 +1,7 @@
 import { useState, useEffect, FormEvent } from 'react'
 import {
   Mail, Send, FileText, Trash2, Plus, Search, Reply,
-  Forward, Trash, Settings, FolderPlus, Star, X, Inbox as InboxIcon, ChevronLeft,
+  Forward, Trash, Settings, Star, X, Inbox as InboxIcon,
 } from 'lucide-react'
 import { api } from '../lib/api'
 import { useToast } from '../components/ui/Toast'
@@ -158,235 +158,216 @@ export default function Email() {
     .filter(e => filter === 'read' ? e.read : filter === 'unread' ? !e.read : true)
     .filter(e => !search || [e.subject, e.to, e.from].some(f => f.toLowerCase().includes(search.toLowerCase())))
 
+  const orgInitials = (form.from.split('<')[0].trim().slice(0, 2) || 'SC').toUpperCase()
+
   return (
-    <div className="relative flex overflow-hidden rounded-card glass-frosted"
-      style={{ height: 'calc(100vh - 160px)' }}
-      // on md+ use 110px offset, on mobile account for top+bottom bars
+    <div
+      className="flex overflow-hidden rounded-2xl border border-black/10 bg-white shadow-card"
+      style={{ height: 'calc(100vh - 140px)' }}
     >
-
-      {/* ── LEFT SIDEBAR ──────────────────────────────────── */}
-      <div className={`flex-shrink-0 flex flex-col bg-white/35 rounded-l-card
-        ${mobileView === 'folders' ? 'flex w-full md:w-52' : 'hidden md:flex md:w-52'}`}>
-        <div className="px-4 pt-5 pb-4 flex items-center gap-2.5">
-          <div className="w-7 h-7 rounded-lg bg-accent flex items-center justify-center">
-            <Mail className="w-3.5 h-3.5 text-white" />
-          </div>
-          <span className="text-ink font-black text-base tracking-tight">Mail</span>
+      {/* ── 1. DARK ICON RAIL (64px) ──────────────────────── */}
+      <div className="hidden md:flex flex-shrink-0 w-16 bg-black text-white flex-col items-center py-4 gap-3">
+        <div className="h-8 w-8 rounded-full bg-white/10 grid place-items-center font-black text-[12px] select-none">
+          {orgInitials}
         </div>
-
-        <div className="px-3 mb-4">
-          <button onClick={() => { setComposing(true); setSelected(null) }}
-            className="w-full flex items-center justify-center gap-2 bg-accent text-white rounded-xl py-2 text-sm font-semibold hover:bg-accent-light transition-colors">
-            <Plus className="w-3.5 h-3.5" /> Compose
+        <div className="h-px w-6 bg-white/15 my-1" />
+        {([
+          { icon: InboxIcon, key: 'inbox'   as Folder },
+          { icon: Send,      key: 'sent'    as Folder },
+          { icon: FileText,  key: 'drafts'  as Folder },
+          { icon: Trash2,    key: 'deleted' as Folder },
+          { icon: Star,      key: null },
+          { icon: Settings,  key: null },
+        ] as const).map(({ icon: Ic, key }, i) => (
+          <button
+            key={i}
+            onClick={() => key && (setFolder(key), setSelected(null))}
+            className={`h-9 w-9 grid place-items-center rounded-lg transition ${
+              key && folder === key ? 'bg-white/15 text-white' : 'text-white/45 hover:text-white hover:bg-white/10'
+            }`}
+          >
+            <Ic className="h-4 w-4" strokeWidth={1.7} />
           </button>
-        </div>
+        ))}
+        <div className="flex-1" />
+        <button
+          onClick={() => { setComposing(true); setSelected(null) }}
+          className="h-9 w-9 grid place-items-center rounded-lg bg-white/15 hover:bg-white/25 transition"
+          title="Compose"
+        >
+          <Plus className="h-4 w-4" strokeWidth={2.2} />
+        </button>
+      </div>
 
-        <nav className="flex-1 px-2 space-y-0.5 overflow-y-auto">
+      {/* ── 2. FOLDERS PANE (220px) ──────────────────────── */}
+      <div className={`flex-shrink-0 border-r border-black/8 flex flex-col
+        ${mobileView === 'folders' ? 'flex w-full md:w-[220px]' : 'hidden md:flex md:w-[220px]'}`}>
+        <div className="px-5 pt-5 pb-4">
+          <h3 className="font-black tracking-[-0.03em] text-[22px] leading-none">Email</h3>
+        </div>
+        <nav className="flex-1 px-3 space-y-0.5 overflow-y-auto">
           {navFolders.map(f => (
-            <button key={f.key} onClick={() => { setFolder(f.key); setSelected(null); setMobileView('list') }}
-              className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-sm font-medium transition-colors ${
-                folder === f.key ? 'bg-accent-bg text-accent' : 'text-ink-tertiary hover:text-ink-secondary hover:bg-surface-raised'
-              }`}>
-              <f.icon className="w-4 h-4 flex-shrink-0" />
-              <span className="flex-1 text-left">{f.label}</span>
+            <button
+              key={f.key}
+              onClick={() => { setFolder(f.key); setSelected(null); setMobileView('list') }}
+              className={`w-full flex items-center gap-2.5 px-2.5 py-2 rounded-md text-[13px] transition text-left ${
+                folder === f.key
+                  ? 'bg-black/[0.05] text-ink font-semibold'
+                  : 'text-ink-tertiary hover:bg-black/[0.03] hover:text-ink'
+              }`}
+            >
+              <f.icon className="h-[15px] w-[15px] flex-shrink-0" strokeWidth={1.7} />
+              <span className="flex-1">{f.label}</span>
               {f.count > 0 && (
-                <span className="bg-accent text-white text-xs font-bold rounded-full px-1.5 py-0.5 leading-none">
-                  {f.count}
-                </span>
+                <span className="text-[10px] tabular-nums bg-black text-white rounded px-1.5 py-0.5 font-bold">{f.count}</span>
               )}
             </button>
           ))}
         </nav>
-
-        <div className="px-3 pb-2 mt-2 border-t border-border pt-3">
-          <div className="flex items-center justify-between px-1 mb-1.5">
-            <span className="text-ink-tertiary text-xs font-bold uppercase tracking-wider">Folders</span>
-            <button className="text-ink-tertiary hover:text-ink-secondary transition-colors"><Settings className="w-3 h-3" /></button>
-          </div>
-          <button className="w-full flex items-center gap-2 px-3 py-1.5 text-ink-tertiary hover:text-ink-secondary text-xs rounded-xl hover:bg-surface-raised transition-colors">
-            <FolderPlus className="w-3.5 h-3.5" /> Add Folder
-          </button>
-        </div>
-
-        <div className="p-3 border-t border-border">
-          <button className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-sm text-ink-tertiary hover:text-ink-secondary hover:bg-surface-raised transition-colors">
-            <Settings className="w-4 h-4" /><span>Settings</span>
+        <div className="px-3 pb-4 pt-3 border-t border-black/8">
+          <button
+            onClick={() => { setComposing(true); setSelected(null); setMobileView('detail') }}
+            className="w-full flex items-center justify-center gap-2 h-9 rounded-md bg-black text-white text-[12.5px] font-semibold hover:opacity-90 transition"
+          >
+            <Plus className="h-3.5 w-3.5" strokeWidth={2.2} /> Compose
           </button>
         </div>
       </div>
 
-      {/* ── EMAIL LIST ─────────────────────────────────────── */}
-      <div className={`flex-shrink-0 flex flex-col border-r border-white/40 bg-white/55 overflow-hidden
-        ${mobileView === 'list' ? 'flex w-full md:w-72' : 'hidden md:flex md:w-72'}`}>
-        <div className="px-4 pt-4 pb-3 flex items-center gap-2 justify-between border-b border-border">
-          <div className="flex items-center gap-1">
-            <button onClick={() => setMobileView('folders')} className="md:hidden w-7 h-7 flex items-center justify-center rounded-lg hover:bg-canvas text-ink-tertiary">
-              <ChevronLeft className="w-4 h-4" />
+      {/* ── 3. EMAIL LIST (280px) ─────────────────────────── */}
+      <div className={`flex-shrink-0 border-r border-black/8 flex flex-col
+        ${mobileView === 'list' ? 'flex w-full md:w-[280px]' : 'hidden md:flex md:w-[280px]'}`}>
+        <div className="px-4 pt-4 pb-3 border-b border-black/8">
+          <div className="flex items-center justify-between mb-3">
+            <h3 className="font-black text-[16px] tracking-tight">
+              {navFolders.find(f => f.key === folder)?.label}
+            </h3>
+            <button
+              onClick={() => { setComposing(true); setSelected(null); setMobileView('detail') }}
+              className="h-7 w-7 grid place-items-center rounded-full bg-black text-white"
+            >
+              <Plus className="h-3.5 w-3.5" strokeWidth={2.4} />
             </button>
-            <h2 className="text-ink font-black text-lg">{navFolders.find(f => f.key === folder)?.label}</h2>
           </div>
-          <button onClick={() => { setComposing(true); setSelected(null) }}
-            className="w-7 h-7 rounded-full bg-accent text-white flex items-center justify-center hover:bg-accent/90 transition-colors">
-            <Plus className="w-3.5 h-3.5" />
-          </button>
-        </div>
-
-        <div className="px-3 py-2.5 border-b border-border">
-          <div className="flex items-center gap-2 bg-canvas rounded-xl px-3 py-1.5 border border-border">
-            <Search className="w-3.5 h-3.5 text-ink-disabled flex-shrink-0" />
-            <input value={search} onChange={e => setSearch(e.target.value)} placeholder="Search"
-              className="flex-1 bg-transparent text-sm text-ink placeholder:text-ink-disabled outline-none" />
+          <div className="relative">
+            <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-ink-disabled" />
+            <input
+              value={search} onChange={e => setSearch(e.target.value)}
+              placeholder="Search"
+              className="w-full h-8 rounded-md bg-black/[0.04] pl-8 pr-2 text-[12px] outline-none placeholder:text-ink-disabled"
+            />
           </div>
         </div>
-
-        <div className="flex border-b border-border px-3">
-          {(['all', 'read', 'unread'] as EmailFilter[]).map(f => (
-            <button key={f} onClick={() => setFilter(f)}
-              className={`py-2 px-3 text-xs font-semibold capitalize transition-colors border-b-2 -mb-px ${
-                filter === f ? 'border-accent text-accent' : 'border-transparent text-ink-tertiary hover:text-ink'
-              }`}>
-              {f}
-            </button>
-          ))}
-        </div>
-
-        <div className="flex-1 overflow-y-auto">
+        <ul className="flex-1 overflow-y-auto divide-y divide-black/[0.05]">
           {loading ? (
-            <div className="flex items-center justify-center h-32 text-ink-tertiary text-sm">Loading…</div>
+            <li className="flex items-center justify-center h-32 text-ink-tertiary text-sm">Loading…</li>
           ) : listEmails.length === 0 ? (
-            <div className="flex flex-col items-center justify-center h-40 text-center px-4 gap-2">
+            <li className="flex flex-col items-center justify-center h-40 text-center px-4 gap-2">
               <InboxIcon className="w-8 h-8 text-ink-disabled" />
               <p className="text-ink-tertiary text-sm">
                 {folder === 'inbox' ? 'No incoming emails yet' : `Nothing in ${navFolders.find(f => f.key === folder)?.label.toLowerCase()}`}
               </p>
-            </div>
-          ) : (
-            listEmails.map(email => (
-              <button key={email.id}
+            </li>
+          ) : listEmails.map(email => (
+            <li key={email.id}>
+              <button
                 onClick={() => { setSelected(email); setComposing(false); setMobileView('detail'); setEmails(prev => prev.map(e => e.id === email.id ? { ...e, read: true } : e)) }}
-                className={`w-full text-left flex gap-3 px-4 py-3.5 hover:bg-canvas transition-colors border-b border-border/40 ${
-                  selected?.id === email.id ? 'bg-accent/5 border-l-2 border-l-accent' : ''
-                }`}>
-                <div className="w-8 h-8 rounded-full flex items-center justify-center text-white text-xs font-bold flex-shrink-0 mt-0.5"
-                  style={{ background: avatarBg(folder === 'sent' ? email.to : email.from) }}>
-                  {initials(folder === 'sent' ? email.to : email.from)}
-                </div>
-                <div className="flex-1 min-w-0">
-                  <div className="flex items-baseline justify-between mb-0.5 gap-1">
-                    <span className={`text-sm truncate ${!email.read ? 'font-bold text-ink' : 'font-medium text-ink-secondary'}`}>
+                className={`w-full text-left px-4 py-3 transition ${
+                  selected?.id === email.id
+                    ? 'border-l-2 border-l-[var(--sun)] bg-[oklch(0.82_0.15_75/0.08)]'
+                    : 'hover:bg-black/[0.02]'
+                }`}
+              >
+                <div className="flex items-center justify-between gap-2 mb-0.5">
+                  <span className="inline-flex items-center gap-1.5 min-w-0">
+                    {!email.read && <span className="h-1.5 w-1.5 rounded-full flex-shrink-0" style={{ background: 'var(--herb)' }} />}
+                    <span className={`text-[12.5px] truncate ${!email.read ? 'font-bold text-ink' : 'font-medium text-ink-secondary'}`}>
                       {folder === 'sent' ? email.to : email.from}
                     </span>
-                    <span className="text-xs text-ink-disabled flex-shrink-0">{timeAgo(email.date)}</span>
-                  </div>
-                  <p className={`text-xs truncate mb-0.5 ${!email.read ? 'font-semibold text-ink' : 'text-ink-secondary'}`}>
-                    {email.subject}
-                  </p>
-                  <p className="text-xs text-ink-tertiary truncate">{email.preview || '(empty)'}</p>
+                  </span>
+                  <span className="text-[10.5px] text-ink-disabled shrink-0 tabular-nums">{timeAgo(email.date)}</span>
                 </div>
-                {!email.read && <div className="w-2 h-2 rounded-full bg-accent mt-2 flex-shrink-0" />}
+                <p className={`text-[12px] truncate ${!email.read ? 'font-semibold text-ink' : 'text-ink-secondary'}`}>{email.subject}</p>
+                <p className="text-[11.5px] text-ink-tertiary truncate mt-0.5">{email.preview || '(empty)'}</p>
               </button>
-            ))
-          )}
-        </div>
+            </li>
+          ))}
+        </ul>
       </div>
 
-      {/* ── DETAIL / COMPOSE ──────────────────────────────── */}
-      <div className={`flex-col bg-white/70 overflow-hidden flex-1
+      {/* ── 4. READER / COMPOSE (flex-1) ─────────────────── */}
+      <div className={`flex-col flex-1 overflow-hidden bg-white
         ${mobileView === 'detail' || composing ? 'flex' : 'hidden md:flex'}`}>
         {composing ? (
           <>
-            <div className="flex items-center justify-between px-5 py-3 border-b border-border bg-surface">
-              <div className="flex items-center gap-2">
-                <button onClick={() => { setComposing(false); setMobileView('list') }} className="md:hidden text-ink-tertiary hover:text-ink transition-colors">
-                  <ChevronLeft className="w-4 h-4" />
-                </button>
-                <span className="text-ink font-semibold text-sm">New Message</span>
-              </div>
-              <button onClick={() => { setComposing(false); setMobileView('list') }} className="text-ink-tertiary hover:text-ink transition-colors">
+            <div className="flex items-center justify-between px-5 py-3 border-b border-black/8">
+              <span className="text-[13px] font-semibold text-ink">New Message</span>
+              <button onClick={() => { setComposing(false); setMobileView('list') }} className="text-ink-tertiary hover:text-ink transition">
                 <X className="w-4 h-4" />
               </button>
             </div>
             <form onSubmit={handleSend} className="flex flex-col flex-1 overflow-hidden">
               <select value={form.from} onChange={e => setForm(f => ({ ...f, from: e.target.value }))}
-                className="px-5 py-3 text-sm border-b border-border bg-transparent text-ink outline-none cursor-pointer">
+                className="px-5 py-3 text-[13px] border-b border-black/8 bg-transparent text-ink outline-none cursor-pointer">
                 {senderOptions.map(o => <option key={o} value={o}>{o}</option>)}
               </select>
               <input value={form.to} onChange={e => setForm(f => ({ ...f, to: e.target.value }))}
                 required type="email" placeholder="To"
-                className="px-5 py-3 text-sm border-b border-border bg-transparent text-ink placeholder:text-ink-disabled outline-none" />
+                className="px-5 py-3 text-[13px] border-b border-black/8 bg-transparent text-ink placeholder:text-ink-disabled outline-none" />
               <input value={form.subject} onChange={e => setForm(f => ({ ...f, subject: e.target.value }))}
                 required placeholder="Subject"
-                className="px-5 py-3 text-sm border-b border-border bg-transparent text-ink placeholder:text-ink-disabled outline-none" />
+                className="px-5 py-3 text-[13px] border-b border-black/8 bg-transparent text-ink placeholder:text-ink-disabled outline-none" />
               <textarea value={form.body} onChange={e => setForm(f => ({ ...f, body: e.target.value }))}
                 required placeholder="Write your message here…"
-                className="flex-1 px-5 py-4 text-sm bg-transparent text-ink placeholder:text-ink-disabled outline-none resize-none" />
-              <div className="flex items-center justify-between px-5 py-3 border-t border-border">
+                className="flex-1 px-5 py-4 text-[13px] bg-transparent text-ink placeholder:text-ink-disabled outline-none resize-none" />
+              <div className="flex items-center justify-between px-5 py-3 border-t border-black/8">
                 <button type="submit" disabled={sending}
-                  className="flex items-center gap-2 bg-accent text-white px-5 py-2 rounded-xl text-sm font-semibold hover:bg-accent/90 transition-colors disabled:opacity-60">
+                  className="flex items-center gap-2 bg-black text-white px-5 py-2 rounded-md text-[12.5px] font-semibold hover:opacity-90 transition disabled:opacity-50">
                   {sending ? 'Sending…' : <><Send className="w-3.5 h-3.5" /> Send</>}
                 </button>
-                <button type="button" onClick={() => setComposing(false)}
-                  className="text-ink-tertiary hover:text-red-400 transition-colors p-2">
+                <button type="button" onClick={() => setComposing(false)} className="text-ink-tertiary hover:text-red-400 transition p-2">
                   <Trash2 className="w-4 h-4" />
                 </button>
               </div>
             </form>
           </>
         ) : !selected ? (
-          <div className="flex flex-col items-center justify-center h-full text-center gap-3">
-            <div className="w-16 h-16 bg-canvas rounded-2xl flex items-center justify-center">
-              <Mail className="w-8 h-8 text-ink-disabled" />
-            </div>
-            <div>
-              <p className="text-ink font-bold">Select an email</p>
-              <p className="text-ink-tertiary text-sm mt-0.5">Choose a message from the list to read it here</p>
-            </div>
+          <div className="flex flex-col items-center justify-center h-full text-center gap-3 text-ink-tertiary">
+            <Mail className="w-8 h-8 text-ink-disabled" />
+            <p className="text-[13px] font-semibold text-ink">Select an email</p>
+            <p className="text-[12px] text-ink-tertiary">or</p>
             <button onClick={() => setComposing(true)}
-              className="mt-2 flex items-center gap-2 border border-border text-ink-secondary px-4 py-2 rounded-xl text-sm font-medium hover:bg-canvas transition-colors">
+              className="flex items-center gap-2 border border-black/10 text-ink-secondary px-4 py-2 rounded-md text-[12.5px] font-medium hover:bg-black/[0.03] transition">
               <Plus className="w-3.5 h-3.5" /> Compose new email
             </button>
           </div>
         ) : (
           <>
-            <div className="flex items-center gap-1 px-4 py-3 border-b border-border flex-wrap">
-              <button onClick={() => setMobileView('list')} className="md:hidden flex items-center gap-1 px-2 py-1.5 rounded-xl text-sm text-ink-tertiary hover:bg-canvas transition-colors mr-1">
-                <ChevronLeft className="w-4 h-4" />
-              </button>
-              <button className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-sm text-ink-secondary hover:bg-canvas hover:text-ink transition-colors">
-                <Reply className="w-3.5 h-3.5" /> Reply
-              </button>
-              <button className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-sm text-ink-secondary hover:bg-canvas hover:text-ink transition-colors">
-                <Reply className="w-3.5 h-3.5 -scale-x-100" /> Reply all
-              </button>
-              <button className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-sm text-ink-secondary hover:bg-canvas hover:text-ink transition-colors">
-                <Forward className="w-3.5 h-3.5" /> Forward
-              </button>
-              <div className="flex-1" />
-              <button onClick={() => { setEmails(prev => prev.filter(e => e.id !== selected.id)); setSelected(null) }}
-                className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-sm text-ink-secondary hover:bg-red-50 hover:text-red-500 transition-colors">
-                <Trash className="w-3.5 h-3.5" /> Delete
-              </button>
-              <button className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-sm text-ink-secondary hover:bg-amber-50 hover:text-amber-500 transition-colors">
-                <Star className="w-3.5 h-3.5" /> Star
-              </button>
+            <div className="flex items-center justify-end gap-1 px-4 py-3 border-b border-black/8 text-ink-tertiary">
+              {([Reply, Forward, Star, Trash] as const).map((Ic, i) => (
+                <button key={i}
+                  onClick={i === 3 ? () => { setEmails(prev => prev.filter(e => e.id !== selected.id)); setSelected(null) } : undefined}
+                  className="h-8 w-8 grid place-items-center rounded-md hover:bg-black/[0.04] hover:text-ink transition">
+                  <Ic className="h-3.5 w-3.5" strokeWidth={1.7} />
+                </button>
+              ))}
             </div>
-
             <div className="flex-1 overflow-y-auto px-6 py-5">
-              <h1 className="text-xl font-black text-ink mb-5">{selected.subject}</h1>
-              <div className="flex items-start gap-3 pb-5 border-b border-border">
-                <div className="w-10 h-10 rounded-full flex items-center justify-center text-white text-sm font-bold flex-shrink-0"
+              <h1 className="font-black tracking-[-0.02em] text-[20px] mb-5 text-ink">{selected.subject}</h1>
+              <div className="flex items-start gap-3 pb-5 border-b border-black/8">
+                <div className="h-10 w-10 rounded-full grid place-items-center text-white text-[13px] font-bold flex-shrink-0"
                   style={{ background: avatarBg(selected.from) }}>
                   {initials(selected.from)}
                 </div>
-                <div>
-                  <p className="text-sm font-bold text-ink">{selected.from}</p>
-                  <p className="text-xs text-ink-tertiary mt-0.5">
+                <div className="min-w-0 flex-1">
+                  <p className="text-[13px] font-bold text-ink">{selected.from}</p>
+                  <p className="text-[11.5px] text-ink-tertiary mt-0.5">
                     To: <span className="text-ink-secondary">{selected.to}</span>
                     &nbsp;·&nbsp;{selected.date.toLocaleString('en', { dateStyle: 'medium', timeStyle: 'short' })}
                   </p>
                 </div>
               </div>
-              <div className="mt-5 text-sm text-ink leading-relaxed whitespace-pre-wrap">
+              <div className="mt-5 text-[13.5px] text-ink leading-[1.65] whitespace-pre-wrap">
                 {selected.body || '(empty body)'}
               </div>
             </div>
