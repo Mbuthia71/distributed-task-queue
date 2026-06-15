@@ -4,6 +4,13 @@
 @tailwind components;
 @tailwind utilities;
 
+/* ── Console-preview design tokens ─────────────────────────────────────── */
+:root {
+  --cream: oklch(0.975 0.012 85);
+  --sun:   oklch(0.82 0.15 75);
+  --herb:  oklch(0.55 0.08 145);
+}
+
 @layer base {
   *, *::before, *::after {
     box-sizing: border-box;

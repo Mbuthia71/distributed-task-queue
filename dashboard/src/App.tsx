@@ -23,6 +23,7 @@ import Monitoring from './pages/Monitoring'
 import Console from './pages/Console'
 import Workflows from './pages/Workflows'
 import Support from './pages/Support'
+import ConsolePreview from './pages/ConsolePreview'
 
 function PageWrapper({ children }: { children: React.ReactNode }) {
   const { pathname } = useLocation()
@@ -90,7 +91,8 @@ export default function App() {
           <Route path="/api-keys"    element={<Shell page={<APIKeys />} />} />
           <Route path="/settings"    element={<Shell page={<Settings />} />} />
           <Route path="/console"     element={<Shell page={<Console />} />} />
-          <Route path="/support"     element={<Shell page={<Support />} />} />
+          <Route path="/support"         element={<Shell page={<Support />} />} />
+          <Route path="/console-preview"  element={<ConsolePreview />} />
         </Routes>
       )}
     </>
