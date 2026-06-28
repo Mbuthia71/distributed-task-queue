@@ -22,9 +22,11 @@ import {
   Menu,
   X,
   Command as CmdIcon,
+  Terminal as TerminalIcon,
 } from "lucide-react";
 import { useAuth, useUser } from "@clerk/clerk-react";
-import logoAsset from "@/assets/savannah-cloud-logo.png.asset.json";
+import { Terminal } from "@/components/Terminal";
+import logoAsset from "/logo.png";
 
 export const Route = createFileRoute("/_app")({
   component: AppLayout,
@@ -213,6 +215,7 @@ function AppLayout() {
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [hoveredCat, setHoveredCat] = useState<string | null>(null);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
+  const [terminalOpen, setTerminalOpen] = useState(false);
 
   const currentUser = useMemo(() => ({
     name: user?.fullName || "User",
@@ -430,6 +433,13 @@ function AppLayout() {
               <span className="absolute right-2.5 top-2.5 size-1.5 rounded-full bg-danger" />
             </button>
             <button
+              onClick={() => setTerminalOpen(!terminalOpen)}
+              className="hidden size-10 place-items-center rounded-full border border-border bg-card text-muted-foreground hover:text-foreground md:grid lg:size-11"
+              aria-label="Terminal"
+            >
+              <TerminalIcon className="size-4" />
+            </button>
+            <button
               onClick={handleSignOut}
               className="hidden size-10 place-items-center rounded-full border border-border bg-card text-muted-foreground hover:text-foreground md:grid lg:size-11"
               title="Sign out"
@@ -495,7 +505,7 @@ function AppLayout() {
             >
               <div className="flex items-center justify-between px-5 py-5">
                 <div className="flex items-center gap-3">
-                  <img src={logoAsset.url} alt="" className="size-6" />
+                  <img src={logoAsset} alt="" className="size-6" />
                   <span className="display text-base font-semibold">Savannah Cloud</span>
                 </div>
                 <button
@@ -545,6 +555,9 @@ function AppLayout() {
           </>
         )}
       </AnimatePresence>
+
+      {/* Terminal */}
+      <Terminal isOpen={terminalOpen} onClose={() => setTerminalOpen(false)} />
     </div>
   );
 }

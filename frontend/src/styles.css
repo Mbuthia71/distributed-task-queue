@@ -299,7 +299,7 @@
   object-fit: cover;
   object-position: center;
   background-image:
-    url("/__l5e/assets-v1/eb943a0a-e897-422a-91be-1d2811f31698/hero-painting.jpg");
+    url("/hero-painting.jpg");
   background-size: cover;
   background-position: center;
   background-repeat: no-repeat;
