@@ -7,7 +7,7 @@ Write-Host "Starting Savannah Cloud deployment..." -ForegroundColor Green
 
 # Git configuration
 $REPO_URL = "https://github.com/Mbuthia71/distributed-task-queue.git"
-$BRANCH = "main"
+$BRANCH = "master"
 $COMMIT_MSG = "Update frontend with Savannah Cloud features"
 
 # VPS configuration
