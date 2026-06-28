@@ -14,6 +14,7 @@ RUN bun run build
 FROM node:20-alpine
 WORKDIR /app
 COPY --from=builder /app/.output ./
+COPY --from=builder /app/public ./public
 ENV NODE_ENV=production
 ENV PORT=3000
 EXPOSE 3000
