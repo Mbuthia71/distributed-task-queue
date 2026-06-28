@@ -183,6 +183,61 @@ func (s *Server) handleGetSubscription(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]interface{}{"subscription": sub, "plan": plan})
 }
 
+// GET /billing  — full billing data including usage and invoices
+func (s *Server) handleGetBilling(w http.ResponseWriter, r *http.Request) {
+	claims, _ := ClaimsFromCtx(r.Context())
+	pg, ok := s.tenants.(*PostgresStore)
+	if !ok {
+		writeErr(w, http.StatusNotImplemented, "not supported")
+		return
+	}
+	
+	sub, err := pg.GetSubscription(claims.OrgID)
+	if err != nil || sub == nil {
+		sub = &Subscription{OrgID: claims.OrgID, PlanID: "starter", Status: "active"}
+	}
+	
+	usage, err := pg.GetUsageStats(claims.OrgID)
+	if err != nil {
+		usage = UsageStats{}
+	}
+	
+	txns, err := pg.GetTransactions(claims.OrgID)
+	if err != nil {
+		txns = []BillingTransaction{}
+	}
+	
+	// Convert transactions to invoices format
+	var invoices []map[string]interface{}
+	for _, txn := range txns {
+		invoices = append(invoices, map[string]interface{}{
+			"id":         txn.ID,
+			"period":     txn.CreatedAt.Format("2006-01"),
+			"amount":     txn.Amount,
+			"status":     txn.Status,
+			"issued_at":  txn.CreatedAt,
+		})
+	}
+	
+	renewalDate := time.Now().AddDate(0, 1, 0)
+	if sub.CurrentPeriodEnd != (time.Time{}) {
+		renewalDate = sub.CurrentPeriodEnd
+	}
+	
+	writeJSON(w, http.StatusOK, map[string]interface{}{
+		"plan": sub.PlanID,
+		"seats": 1,
+		"renewalDate": renewalDate,
+		"usage": map[string]interface{}{
+			"buildMinutes": map[string]interface{}{"used": usage.BuildMinutes, "included": 500},
+			"bandwidthGb": map[string]interface{}{"used": usage.BandwidthGB, "included": 50},
+			"edgeInvocationsMillions": map[string]interface{}{"used": usage.EdgeInvocations / 1000000, "included": 100},
+			"serverlessSecondsThousands": map[string]interface{}{"used": usage.ServerlessSeconds / 1000, "included": 1000},
+		},
+		"invoices": invoices,
+	})
+}
+
 // POST /billing/initialize  — start Paystack checkout
 // Body: { "plan_id": "pro" }
 func (s *Server) handleInitializeBilling(w http.ResponseWriter, r *http.Request) {

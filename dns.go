@@ -309,6 +309,47 @@ func (s *Server) handleDeleteDNSZone(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]string{"status": "deleted"})
 }
 
+// GET /dns  — list all DNS records across all zones for the org
+func (s *Server) handleListAllDNSRecords(w http.ResponseWriter, r *http.Request) {
+	claims, _ := ClaimsFromCtx(r.Context())
+	pg, ok := s.tenants.(*PostgresStore)
+	if !ok {
+		writeErr(w, http.StatusNotImplemented, "not supported")
+		return
+	}
+	
+	domains, err := pg.ListCustomDomains(claims.OrgID)
+	if err != nil {
+		writeJSON(w, http.StatusOK, []map[string]interface{}{})
+		return
+	}
+	
+	var allRecords []map[string]interface{}
+	for _, d := range domains {
+		if !s.pdns.available() || !d.DNSDelegated {
+			continue
+		}
+		zone, err := s.pdns.GetZone(d.Zone)
+		if err != nil || zone == nil {
+			continue
+		}
+		for _, rrset := range zone.RRsets {
+			for _, rec := range rrset.Records {
+				allRecords = append(allRecords, map[string]interface{}{
+					"id":     GenerateID(),
+					"name":   rrset.Name,
+					"type":   rrset.Type,
+					"value":  rec.Content,
+					"ttl":    rrset.TTL,
+					"proxied": false,
+				})
+			}
+		}
+	}
+	
+	writeJSON(w, http.StatusOK, allRecords)
+}
+
 // GET /dns/zones/{hostname}/records  — list PowerDNS rrsets for zone
 func (s *Server) handleListDNSRecords(w http.ResponseWriter, r *http.Request) {
 	orgID, ok := dnsOrgID(r, w)

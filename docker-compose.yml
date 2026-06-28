@@ -47,15 +47,14 @@ services:
 
   dashboard:
     build:
-      context: ./dashboard
+      context: ./frontend
       args:
         VITE_API_BASE: "https://api.savannahcloud.com"
         VITE_CLERK_PUBLISHABLE_KEY: "${VITE_CLERK_PUBLISHABLE_KEY:-pk_live_Y2xlcmsuc2F2YW5uYWhjbG91ZC5jb20k}"
     ports:
-      - "80:80"
-    volumes:
-      - deployments_data:/var/deployments:ro
-      - /var/www/releases.savannahcloud.com:/var/www/releases.savannahcloud.com:ro
+      - "3000:3000"
+    environment:
+      PORT: "3000"
     depends_on:
       app:
         condition: service_started

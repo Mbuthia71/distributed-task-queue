@@ -134,6 +134,18 @@ CREATE TABLE IF NOT EXISTS job_logs (
 
 CREATE INDEX IF NOT EXISTS job_logs_job_id_idx ON job_logs(job_id);
 
+CREATE TABLE IF NOT EXISTS audit_events (
+    id          TEXT PRIMARY KEY,
+    org_id      TEXT NOT NULL REFERENCES orgs(id),
+    action      TEXT NOT NULL,
+    actor       TEXT NOT NULL,
+    target      TEXT NOT NULL,
+    created_at  TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS audit_events_org_id_idx ON audit_events(org_id);
+CREATE INDEX IF NOT EXISTS audit_events_created_at_idx ON audit_events(created_at DESC);
+
 CREATE TABLE IF NOT EXISTS deployments (
     id           TEXT PRIMARY KEY,
     org_id       TEXT NOT NULL REFERENCES orgs(id),
@@ -620,6 +632,33 @@ func (s *PostgresStore) GetInviteByToken(token string) (Invite, error) {
 func (s *PostgresStore) AcceptInvite(token, userID string) error {
 	now := time.Now()
 	_, err := s.db.Exec(`UPDATE invites SET accepted_at=$1 WHERE token=$2`, now, token)
+	return err
+}
+
+// --- Audit events -----------------------------------------------------------
+
+func (s *PostgresStore) GetAuditLog(orgID string) ([]AuditEvent, error) {
+	rows, err := s.db.Query(
+		`SELECT id, org_id, action, actor, target, created_at FROM audit_events WHERE org_id=$1 ORDER BY created_at DESC LIMIT 100`, orgID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var events []AuditEvent
+	for rows.Next() {
+		var e AuditEvent
+		if err := rows.Scan(&e.ID, &e.OrgID, &e.Action, &e.Actor, &e.Target, &e.CreatedAt); err != nil {
+			return nil, err
+		}
+		events = append(events, e)
+	}
+	return events, rows.Err()
+}
+
+func (s *PostgresStore) CreateAuditEvent(e AuditEvent) error {
+	_, err := s.db.Exec(
+		`INSERT INTO audit_events (id, org_id, action, actor, target, created_at) VALUES ($1,$2,$3,$4,$5,$6)`,
+		e.ID, e.OrgID, e.Action, e.Actor, e.Target, e.CreatedAt)
 	return err
 }
 
