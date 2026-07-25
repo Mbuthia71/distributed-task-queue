@@ -10,8 +10,6 @@ export const Route = createRootRoute({
 })
 
 function RootComponent() {
-  const { isSignedIn } = useAuth()
-
   if (!clerkPubKey) {
     return (
       <div className="flex min-h-screen items-center justify-center bg-background">
@@ -25,12 +23,20 @@ function RootComponent() {
 
   return (
     <ClerkProvider publishableKey={clerkPubKey}>
-      <div className="flex min-h-screen">
-        {isSignedIn && <Sidebar />}
-        <main className="flex-1 md:ml-56">
-          <Outlet />
-        </main>
-      </div>
+      <AppLayout />
     </ClerkProvider>
+  )
+}
+
+function AppLayout() {
+  const { isSignedIn } = useAuth()
+
+  return (
+    <div className="flex min-h-screen">
+      {isSignedIn && <Sidebar />}
+      <main className="flex-1 md:ml-56">
+        <Outlet />
+      </main>
+    </div>
   )
 }
