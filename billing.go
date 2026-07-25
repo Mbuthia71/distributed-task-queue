@@ -202,22 +202,23 @@ func (s *Server) handleGetBilling(w http.ResponseWriter, r *http.Request) {
 		usage = UsageStats{}
 	}
 	
-	txns, err := pg.GetTransactions(claims.OrgID)
-	if err != nil {
-		txns = []BillingTransaction{}
-	}
+	// TODO: Implement GetTransactions method
+	// txns, err := pg.GetTransactions(claims.OrgID)
+	// if err != nil {
+	// 	txns = []BillingTransaction{}
+	// }
 	
 	// Convert transactions to invoices format
 	var invoices []map[string]interface{}
-	for _, txn := range txns {
-		invoices = append(invoices, map[string]interface{}{
-			"id":         txn.ID,
-			"period":     txn.CreatedAt.Format("2006-01"),
-			"amount":     txn.Amount,
-			"status":     txn.Status,
-			"issued_at":  txn.CreatedAt,
-		})
-	}
+	// for _, txn := range txns {
+	// 	invoices = append(invoices, map[string]interface{}{
+	// 		"id":         txn.ID,
+	// 		"period":     txn.CreatedAt.Format("2006-01"),
+	// 		"amount":     txn.Amount,
+	// 		"status":     txn.Status,
+	// 		"issued_at":  txn.CreatedAt,
+	// 	})
+	// }
 	
 	renewalDate := time.Now().AddDate(0, 1, 0)
 	if sub.CurrentPeriodEnd != (time.Time{}) {
@@ -229,10 +230,10 @@ func (s *Server) handleGetBilling(w http.ResponseWriter, r *http.Request) {
 		"seats": 1,
 		"renewalDate": renewalDate,
 		"usage": map[string]interface{}{
-			"buildMinutes": map[string]interface{}{"used": usage.BuildMinutes, "included": 500},
-			"bandwidthGb": map[string]interface{}{"used": usage.BandwidthGB, "included": 50},
-			"edgeInvocationsMillions": map[string]interface{}{"used": usage.EdgeInvocations / 1000000, "included": 100},
-			"serverlessSecondsThousands": map[string]interface{}{"used": usage.ServerlessSeconds / 1000, "included": 1000},
+			"total": usage.Total,
+			"done": usage.Done,
+			"failed": usage.Failed,
+			"successRate": usage.SuccessRate,
 		},
 		"invoices": invoices,
 	})
