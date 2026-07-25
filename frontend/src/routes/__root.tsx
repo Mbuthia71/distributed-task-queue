@@ -1,5 +1,5 @@
 import { createRootRoute, Outlet } from '@tanstack/react-router'
-import { ClerkProvider, useAuth, RedirectToSignIn } from '@clerk/clerk-react'
+import { ClerkProvider, useAuth, SignIn } from '@clerk/clerk-react'
 import Sidebar from '@/components/Sidebar'
 
 const clerkPubKey = import.meta.env.VITE_CLERK_PUBLISHABLE_KEY
@@ -39,7 +39,11 @@ function AppLayout() {
   }
 
   if (!isSignedIn) {
-    return <RedirectToSignIn />
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-slate-50">
+        <SignIn fallbackRedirectUrl="/" />
+      </div>
+    )
   }
 
   return (
