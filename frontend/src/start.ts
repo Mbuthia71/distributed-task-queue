@@ -1,4 +1,4 @@
-import { createStartHandler, defaultRenderFn } from '@tanstack/react-router-start'
+import { createStartHandler, defaultRenderFn } from '@tanstack/react-start'
 import { createRouter } from './router'
 
 export const createStart = () => {
