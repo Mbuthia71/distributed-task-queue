@@ -7,3 +7,5 @@ export const createStart = () => {
     renderFn: defaultRenderFn,
   })
 }
+
+export const startInstance = createStart()
