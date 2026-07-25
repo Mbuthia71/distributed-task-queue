@@ -1,6 +1,5 @@
 import { createRootRoute, Outlet } from '@tanstack/react-router'
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { ClerkProvider, useAuth } from '@clerk/clerk-react'
+import { ClerkProvider, useAuth, RedirectToSignIn } from '@clerk/clerk-react'
 import Sidebar from '@/components/Sidebar'
 
 const clerkPubKey = import.meta.env.VITE_CLERK_PUBLISHABLE_KEY
@@ -12,10 +11,10 @@ export const Route = createRootRoute({
 function RootComponent() {
   if (!clerkPubKey) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-background">
+      <div className="flex min-h-screen items-center justify-center bg-slate-50">
         <div className="text-center">
-          <h1 className="text-xl font-semibold text-foreground">Configuration Error</h1>
-          <p className="mt-2 text-sm text-muted-foreground">VITE_CLERK_PUBLISHABLE_KEY is not set</p>
+          <h1 className="text-xl font-semibold text-gray-900">Configuration Error</h1>
+          <p className="mt-2 text-sm text-gray-500">VITE_CLERK_PUBLISHABLE_KEY is not set</p>
         </div>
       </div>
     )
@@ -29,12 +28,24 @@ function RootComponent() {
 }
 
 function AppLayout() {
-  const { isSignedIn } = useAuth()
+  const { isSignedIn, isLoaded } = useAuth()
+
+  if (!isLoaded) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-slate-50">
+        <div className="h-8 w-8 animate-spin rounded-full border-4 border-blue-500 border-t-transparent" />
+      </div>
+    )
+  }
+
+  if (!isSignedIn) {
+    return <RedirectToSignIn />
+  }
 
   return (
-    <div className="flex min-h-screen">
-      {isSignedIn && <Sidebar />}
-      <main className="flex-1 md:ml-56">
+    <div className="flex min-h-screen bg-slate-50">
+      <Sidebar />
+      <main className="flex-1 md:ml-56 p-6">
         <Outlet />
       </main>
     </div>
