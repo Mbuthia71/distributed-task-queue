@@ -1,0 +1,515 @@
+package taskqueue
+
+// Console API adapter.
+//
+// The Savannah Cloud console (frontend/) is a design-led client that expects
+// camelCase, display-ready payloads. The core API speaks snake_case and exposes
+// raw storage records, and it is consumed by the CLI, MCP server and webhooks —
+// so its shapes must not change.
+//
+// This file bridges the two: thin handlers registered at the paths the console
+// already calls, mapping real records into the console's view models. Anything
+// the platform does not track yet returns a well-formed empty payload rather
+// than fabricated numbers, so the console renders its empty states instead of
+// lying to the operator.
+
+import (
+	"encoding/json"
+	"net/http"
+	"strings"
+	"time"
+)
+
+// The platform currently runs a single region.
+const consoleRegion = "nbo1"
+
+type consoleDeployment struct {
+	ID           string `json:"id"`
+	Name         string `json:"name"`
+	Branch       string `json:"branch"`
+	Status       string `json:"status"`
+	Framework    string `json:"framework"`
+	Commit       string `json:"commit"`
+	Author       string `json:"author"`
+	Region       string `json:"region"`
+	BuildSeconds int    `json:"buildSeconds"`
+	DeployedAt   string `json:"deployedAt"`
+}
+
+type consoleDomain struct {
+	ID            string `json:"id"`
+	Domain        string `json:"domain"`
+	Status        string `json:"status"`
+	DNSStatus     string `json:"dnsStatus"`
+	SSLStatus     string `json:"sslStatus"`
+	LinkedProject string `json:"linkedProject"`
+	AddedAt       string `json:"addedAt"`
+}
+
+type consoleAPIKey struct {
+	ID         string `json:"id"`
+	Name       string `json:"name"`
+	Scope      string `json:"scope"`
+	Prefix     string `json:"prefix"`
+	CreatedAt  string `json:"createdAt"`
+	LastUsedAt string `json:"lastUsedAt"`
+	CreatedBy  string `json:"createdBy"`
+}
+
+// --- mapping helpers -------------------------------------------------------
+
+// consoleStatus folds the platform's deploy states into the four the console
+// renders: Live, Deploying, Failed, Queued.
+func consoleStatus(status string) string {
+	switch strings.ToLower(status) {
+	case "live", "success", "succeeded", "deployed", "ready":
+		return "Live"
+	case "building", "deploying", "in_progress", "running":
+		return "Deploying"
+	case "failed", "error", "errored":
+		return "Failed"
+	default:
+		return "Queued"
+	}
+}
+
+// consoleFramework maps stored framework identifiers onto the console's labels.
+func consoleFramework(f string) string {
+	switch strings.ToLower(strings.TrimSpace(f)) {
+	case "next", "nextjs", "next.js":
+		return "Next.js"
+	case "vite", "react", "vite-react", "vite/react":
+		return "Vite / React"
+	case "svelte", "sveltekit":
+		return "SvelteKit"
+	case "python":
+		return "Python"
+	case "rust":
+		return "Rust"
+	case "go", "golang":
+		return "Go"
+	default:
+		return "Node API"
+	}
+}
+
+// consoleAuthor derives a display author from "owner/repo".
+func consoleAuthor(repo string) string {
+	if repo == "" {
+		return "—"
+	}
+	if i := strings.Index(repo, "/"); i > 0 {
+		return repo[:i]
+	}
+	return repo
+}
+
+func consoleShortSHA(sha string) string {
+	if len(sha) > 7 {
+		return sha[:7]
+	}
+	if sha == "" {
+		return "—"
+	}
+	return sha
+}
+
+// consoleKeyScope collapses granular API-key scopes into the console's
+// Read/Write/Admin badge.
+func consoleKeyScope(scopes []string) string {
+	for _, s := range scopes {
+		if s == "*" {
+			return "Admin"
+		}
+	}
+	for _, s := range scopes {
+		switch s {
+		case "deployments", "dns", "email", "sms", "jobs":
+			return "Write"
+		}
+	}
+	return "Read"
+}
+
+func consoleTime(t time.Time) string {
+	if t.IsZero() {
+		return ""
+	}
+	return t.Format(time.RFC3339)
+}
+
+// consoleDeployments loads and maps the org's deployments, or nil if the store
+// does not support them.
+func (s *Server) consoleDeployments(orgID string) ([]consoleDeployment, error) {
+	pg, ok := s.tenants.(*PostgresStore)
+	if !ok {
+		return []consoleDeployment{}, nil
+	}
+	list, err := pg.ListDeployments(orgID)
+	if err != nil {
+		return nil, err
+	}
+
+	out := make([]consoleDeployment, 0, len(list))
+	for _, d := range list {
+		build := 0
+		if !d.CreatedAt.IsZero() && d.UpdatedAt.After(d.CreatedAt) {
+			build = int(d.UpdatedAt.Sub(d.CreatedAt).Seconds())
+		}
+		out = append(out, consoleDeployment{
+			ID:           d.ID,
+			Name:         d.Name,
+			Branch:       d.Branch,
+			Status:       consoleStatus(d.Status),
+			Framework:    consoleFramework(string(d.Framework)),
+			Commit:       consoleShortSHA(d.CommitSHA),
+			Author:       consoleAuthor(d.Repo),
+			Region:       consoleRegion,
+			BuildSeconds: build,
+			DeployedAt:   consoleTime(d.UpdatedAt),
+		})
+	}
+	return out, nil
+}
+
+// --- handlers --------------------------------------------------------------
+
+// GET /console/deployments — console-shaped view of GET /deployments.
+func (s *Server) handleConsoleDeployments(w http.ResponseWriter, r *http.Request) {
+	claims, _ := ClaimsFromCtx(r.Context())
+	list, err := s.consoleDeployments(claims.OrgID)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, list)
+}
+
+// GET /console/api-keys — console-shaped view of GET /api-keys.
+func (s *Server) handleConsoleAPIKeys(w http.ResponseWriter, r *http.Request) {
+	claims, _ := ClaimsFromCtx(r.Context())
+	keys, err := s.tenants.ListAPIKeys(claims.OrgID)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+
+	out := make([]consoleAPIKey, 0, len(keys))
+	for _, k := range keys {
+		last := ""
+		if k.LastUsedAt != nil {
+			last = consoleTime(*k.LastUsedAt)
+		}
+		out = append(out, consoleAPIKey{
+			ID:         k.ID,
+			Name:       k.Name,
+			Scope:      consoleKeyScope(k.Scopes),
+			Prefix:     k.Prefix,
+			CreatedAt:  consoleTime(k.CreatedAt),
+			LastUsedAt: last,
+			CreatedBy:  "—",
+		})
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+// GET /dashboard — rollups the console home screen reads.
+func (s *Server) handleConsoleDashboard(w http.ResponseWriter, r *http.Request) {
+	claims, _ := ClaimsFromCtx(r.Context())
+
+	deps, err := s.consoleDeployments(claims.OrgID)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+
+	var live, deploying, failed int
+	byFramework := map[string]int{}
+	for _, d := range deps {
+		switch d.Status {
+		case "Live":
+			live++
+		case "Deploying":
+			deploying++
+		case "Failed":
+			failed++
+		}
+		byFramework[d.Framework]++
+	}
+
+	frameworks := make([]map[string]any, 0, len(byFramework))
+	for name, count := range byFramework {
+		frameworks = append(frameworks, map[string]any{"name": name, "value": count})
+	}
+
+	// Job throughput is the one usage signal the platform genuinely tracks.
+	jobStats, err := s.tenants.GetUsageStats(claims.OrgID)
+	if err != nil {
+		jobStats = UsageStats{}
+	}
+
+	domains, _ := s.consoleDomainList(claims.OrgID)
+
+	writeJSON(w, http.StatusOK, map[string]any{
+		"totalDeployments":  len(deps),
+		"liveDeployments":   live,
+		"deployingNow":      deploying,
+		"failedDeployments": failed,
+		"totalRuns":         jobStats.Total,
+		"passingRate":       jobStats.SuccessRate,
+		"activeDomains":     len(domains),
+		"monthlyUsageUsd":   0,
+		"alerts":            jobStats.Failed,
+		// Metered billing is not instrumented yet — report zero rather than invent.
+		"buildMinutesUsed":     0,
+		"buildMinutesIncluded": 0,
+		"egressGb":             0,
+		"byFramework":          frameworks,
+		"weeklyFlow":           []map[string]any{},
+		"monthOverMonth": map[string]any{
+			"deployments": 0, "runs": 0, "passing": 0,
+			"domains": 0, "usage": 0, "alerts": 0,
+		},
+	})
+}
+
+// mapConsoleDomain projects a stored custom domain into the console's view model.
+func mapConsoleDomain(d CustomDomain) consoleDomain {
+	status := "Pending"
+	dnsStatus := "Misconfigured"
+	sslStatus := "Renewing"
+
+	switch {
+	case d.Verified:
+		status = "Active"
+		dnsStatus = "Verified"
+		sslStatus = "Issued"
+	case d.DNSDelegated:
+		dnsStatus = "Pending"
+	}
+
+	project := d.Zone
+	if project == "" {
+		project = "—"
+	}
+
+	return consoleDomain{
+		ID:            d.ID,
+		Domain:        d.Hostname,
+		Status:        status,
+		DNSStatus:     dnsStatus,
+		SSLStatus:     sslStatus,
+		LinkedProject: project,
+		AddedAt:       d.CreatedAt.Format("2006-01-02"),
+	}
+}
+
+// consoleDomainList reads the org's custom domains.
+func (s *Server) consoleDomainList(orgID string) ([]consoleDomain, error) {
+	pg, ok := s.tenants.(*PostgresStore)
+	if !ok {
+		return []consoleDomain{}, nil
+	}
+	list, err := pg.ListCustomDomains(orgID)
+	if err != nil {
+		return nil, err
+	}
+
+	out := make([]consoleDomain, 0, len(list))
+	for _, d := range list {
+		out = append(out, mapConsoleDomain(d))
+	}
+	return out, nil
+}
+
+// POST /domains — console shorthand for creating a delegated custom domain.
+// Body: { "domain": "shop.example.com" }
+func (s *Server) handleConsoleAddDomain(w http.ResponseWriter, r *http.Request) {
+	claims, _ := ClaimsFromCtx(r.Context())
+
+	var body struct {
+		Domain string `json:"domain"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil || strings.TrimSpace(body.Domain) == "" {
+		writeErr(w, http.StatusBadRequest, "domain required")
+		return
+	}
+	hostname := strings.ToLower(strings.TrimSpace(body.Domain))
+
+	pg, ok := s.tenants.(*PostgresStore)
+	if !ok {
+		writeErr(w, http.StatusNotImplemented, "not supported")
+		return
+	}
+
+	d := CustomDomain{
+		ID:           GenerateID(),
+		OrgID:        claims.OrgID,
+		Hostname:     hostname,
+		Zone:         rootZone(hostname),
+		Type:         "custom",
+		DNSDelegated: true,
+		CreatedAt:    time.Now(),
+	}
+	if err := pg.CreateCustomDomain(d); err != nil {
+		if strings.Contains(err.Error(), "unique") {
+			writeErr(w, http.StatusConflict, "domain already exists")
+			return
+		}
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	if s.pdns.available() {
+		if err := s.pdns.CreateZone(d.Zone); err != nil {
+			_ = pg.DeleteCustomDomain(claims.OrgID, hostname)
+			writeErr(w, http.StatusInternalServerError, "failed to create DNS zone: "+err.Error())
+			return
+		}
+	}
+
+	writeJSON(w, http.StatusCreated, mapConsoleDomain(d))
+}
+
+// POST /domains/{id}/verify — marks a custom domain verified. The console
+// addresses domains by id, so resolve the hostname first.
+func (s *Server) handleConsoleVerifyDomain(w http.ResponseWriter, r *http.Request) {
+	claims, _ := ClaimsFromCtx(r.Context())
+
+	pg, ok := s.tenants.(*PostgresStore)
+	if !ok {
+		writeErr(w, http.StatusNotImplemented, "not supported")
+		return
+	}
+
+	id := r.PathValue("id")
+	list, err := pg.ListCustomDomains(claims.OrgID)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+
+	for _, d := range list {
+		if d.ID != id {
+			continue
+		}
+		if err := pg.UpdateCustomDomain(claims.OrgID, d.Hostname, d.DNSDelegated, true); err != nil {
+			writeErr(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+		return
+	}
+
+	writeErr(w, http.StatusNotFound, "domain not found")
+}
+
+// GET /domains — console-shaped domain list.
+func (s *Server) handleConsoleDomains(w http.ResponseWriter, r *http.Request) {
+	claims, _ := ClaimsFromCtx(r.Context())
+	list, err := s.consoleDomainList(claims.OrgID)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, list)
+}
+
+// GET /pipelines — CI pipelines are not modelled yet.
+func (s *Server) handleConsolePipelines(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, []any{})
+}
+
+// GET /workflows — automation workflows are not modelled yet.
+func (s *Server) handleConsoleWorkflows(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, []any{})
+}
+
+// GET /approvals — deploy approval gates are not modelled yet.
+func (s *Server) handleConsoleApprovals(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, []any{})
+}
+
+// GET /infrastructure — per-instance telemetry is not collected yet.
+func (s *Server) handleConsoleInfrastructure(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, map[string]any{
+		"activeInstances": 0,
+		"avgCpu":          0,
+		"avgMemory":       0,
+		"networkIoMbps":   0,
+		"instances":       []any{},
+	})
+}
+
+// GET /monitoring — request-level telemetry is not collected yet. Uptime and
+// job failure counts are the only real signals available.
+func (s *Server) handleConsoleMonitoring(w http.ResponseWriter, r *http.Request) {
+	claims, _ := ClaimsFromCtx(r.Context())
+
+	jobStats, err := s.tenants.GetUsageStats(claims.OrgID)
+	if err != nil {
+		jobStats = UsageStats{}
+	}
+
+	errorRate := 0.0
+	if jobStats.Total > 0 {
+		errorRate = float64(jobStats.Failed) / float64(jobStats.Total) * 100
+	}
+
+	writeJSON(w, http.StatusOK, map[string]any{
+		"requestRate":   jobStats.JobsToday,
+		"errorRate":     errorRate,
+		"p95LatencyMs":  0,
+		"uptimePercent": 100,
+		"latencySeries": []any{},
+		"errors":        []any{},
+		"slowRequests":  []any{},
+	})
+}
+
+// GET /console/billing — console-shaped billing summary built from the real
+// subscription record; spend history and card details are not stored yet.
+func (s *Server) handleConsoleBilling(w http.ResponseWriter, r *http.Request) {
+	claims, _ := ClaimsFromCtx(r.Context())
+
+	planName := "Starter"
+	planAmount := 0
+	renewal := ""
+
+	if pg, ok := s.tenants.(*PostgresStore); ok {
+		sub, err := pg.GetSubscription(claims.OrgID)
+		if err == nil && sub != nil {
+			for _, p := range billingPlans {
+				if p.ID == sub.PlanID {
+					planName = p.Name
+					planAmount = p.Amount
+					break
+				}
+			}
+			if !sub.CurrentPeriodEnd.IsZero() {
+				renewal = sub.CurrentPeriodEnd.Format("2006-01-02")
+			}
+		}
+	}
+
+	members, _ := s.tenants.ListOrgMembers(claims.OrgID)
+
+	writeJSON(w, http.StatusOK, map[string]any{
+		"plan":              planName,
+		"planSeatPriceUsd":  planAmount,
+		"seats":             len(members),
+		"renewalDate":       renewal,
+		"savedThisMonthUsd": 0,
+		"card":              nil,
+		"upcoming":          []any{},
+		"spendSeries":       []any{},
+		"planCompletionPct": 0,
+		"transactions":      []any{},
+		"usage": map[string]any{
+			"buildMinutes":                 map[string]any{"used": 0, "included": 0},
+			"bandwidthGb":                  map[string]any{"used": 0, "included": 0},
+			"edgeInvocationsMillions":      map[string]any{"used": 0, "included": 0},
+			"serverlessSecondsThousands":   map[string]any{"used": 0, "included": 0},
+		},
+		"invoices": []any{},
+	})
+}

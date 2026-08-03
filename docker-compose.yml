@@ -45,11 +45,11 @@ services:
       - deployments_data:/var/deployments
     restart: unless-stopped
 
-  dashboard:
+  console:
     build:
       context: ./frontend
       args:
-        VITE_API_BASE: "https://api.savannahcloud.com"
+        VITE_API_BASE_URL: "https://api.savannahcloud.com"
         VITE_CLERK_PUBLISHABLE_KEY: "${VITE_CLERK_PUBLISHABLE_KEY:-pk_live_Y2xlcmsuc2F2YW5uYWhjbG91ZC5jb20k}"
     ports:
       - "3000:3000"

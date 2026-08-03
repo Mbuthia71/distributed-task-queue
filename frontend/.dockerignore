@@ -1,0 +1,14 @@
+node_modules
+.output
+.nitro
+.tanstack
+.wrangler
+dist
+dist-ssr
+.env
+.env.*
+*.log
+.git
+.vscode
+.idea
+.DS_Store

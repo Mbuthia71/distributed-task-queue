@@ -213,6 +213,22 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("GET /developer/sdks", sm(s.handleDeveloperSDKs))
 	s.mux.HandleFunc("GET /developer/cli", sm(s.handleDeveloperCLI))
 
+	// Console adapter (see console_api.go) — camelCase, display-ready payloads
+	// for frontend/. The /console/* variants reshape endpoints that already
+	// exist under a different contract used by the CLI, MCP and webhooks.
+	s.mux.HandleFunc("GET /dashboard", sm(s.handleConsoleDashboard))
+	s.mux.HandleFunc("GET /pipelines", sm(s.handleConsolePipelines))
+	s.mux.HandleFunc("GET /workflows", sm(s.handleConsoleWorkflows))
+	s.mux.HandleFunc("GET /domains", sm(s.handleConsoleDomains))
+	s.mux.HandleFunc("POST /domains", sm(s.handleConsoleAddDomain))
+	s.mux.HandleFunc("POST /domains/{id}/verify", sm(s.handleConsoleVerifyDomain))
+	s.mux.HandleFunc("GET /infrastructure", sm(s.handleConsoleInfrastructure))
+	s.mux.HandleFunc("GET /monitoring", sm(s.handleConsoleMonitoring))
+	s.mux.HandleFunc("GET /approvals", sm(s.handleConsoleApprovals))
+	s.mux.HandleFunc("GET /console/deployments", sm(s.handleConsoleDeployments))
+	s.mux.HandleFunc("GET /console/api-keys", sm(s.handleConsoleAPIKeys))
+	s.mux.HandleFunc("GET /console/billing", sm(s.handleConsoleBilling))
+
 	// Networking (mock endpoints)
 	s.mux.HandleFunc("GET /networking", sm(s.handleNetworkingOverview))
 	s.mux.HandleFunc("GET /networking/api-gateway", sm(s.handleNetworkingAPIGateway))
