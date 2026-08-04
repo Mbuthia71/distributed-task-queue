@@ -37,6 +37,8 @@ type DeployPayload struct {
 	Slug         string        `json:"slug,omitempty"`
 	Pusher       string        `json:"pusher,omitempty"`
 	Framework    FrameworkType `json:"framework,omitempty"`
+	BuildCommand string        `json:"build_command,omitempty"`
+	OutputDir    string        `json:"output_dir,omitempty"`
 }
 
 // deploymentLookup is the subset of PostgresStore the webhook handler needs.

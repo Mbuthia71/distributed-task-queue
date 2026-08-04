@@ -26,9 +26,19 @@ const mock = <T,>(value: T) => Promise.resolve(value);
 export const listDeployments = (): Promise<Deployment[]> =>
   USE_REAL_API ? apiFetch<Deployment[]>("/console/deployments") : mock(deployments);
 
-export const createDeployment = (repo: string, branch: string, name: string): Promise<Deployment> =>
+export const createDeployment = (
+  repo: string,
+  branch: string,
+  name: string,
+  framework?: string,
+  buildCommand?: string,
+  outputDir?: string
+): Promise<Deployment> =>
   USE_REAL_API
-    ? apiFetch<Deployment>("/deployments", { method: "POST", body: JSON.stringify({ repo, branch, name }) })
+    ? apiFetch<Deployment>("/deployments", {
+        method: "POST",
+        body: JSON.stringify({ repo, branch, name, framework, buildCommand, outputDir }),
+      })
     : mock({
         id: `dep_${Math.random().toString(36).slice(2, 8)}`,
         name,

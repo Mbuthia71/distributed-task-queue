@@ -1,6 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useState } from "react";
-import { Rocket, Filter, MoreHorizontal, GitBranch, X, Loader2, Github, Terminal, ExternalLink } from "lucide-react";
+import { Rocket, Filter, MoreHorizontal, GitBranch, X, Loader2, Github, Terminal, ExternalLink, ChevronDown, ChevronUp, Settings } from "lucide-react";
 import { SurfaceCard } from "@/components/Card";
 import { PageHeader } from "@/components/PageHeader";
 import { StatusPill } from "@/components/StatusPill";
@@ -24,12 +24,34 @@ const frameworkBadge: Record<string, string> = {
   "SvelteKit": "bg-warning-soft text-warning",
 };
 
+const frameworks = [
+  { value: "vite", label: "Vite / React / Vue / Svelte", outputDir: "dist" },
+  { value: "next", label: "Next.js (Static Export)", outputDir: "out" },
+  { value: "next-ssr", label: "Next.js (SSR - Container)", outputDir: ".next" },
+  { value: "cra", label: "Create React App", outputDir: "build" },
+  { value: "tanstack-start", label: "TanStack Start", outputDir: ".output/public" },
+  { value: "nuxt", label: "Nuxt 3", outputDir: ".output/public" },
+  { value: "sveltekit", label: "SvelteKit", outputDir: ".svelte-kit/output" },
+  { value: "remix", label: "Remix", outputDir: "build" },
+  { value: "astro", label: "Astro", outputDir: "dist" },
+  { value: "python", label: "Python (Container)", outputDir: "" },
+  { value: "go", label: "Go (Container)", outputDir: "" },
+  { value: "rust", label: "Rust (Container)", outputDir: "" },
+  { value: "node-api", label: "Node.js API (Container)", outputDir: "" },
+  { value: "static", label: "Static HTML/CSS/JS", outputDir: "." },
+  { value: "auto", label: "Auto-detect", outputDir: "" },
+];
+
 function DeploymentsPage() {
   const { data: deployments, refetch } = useApiData(listDeployments, mockDeployments, []);
   const [showModal, setShowModal] = useState(false);
   const [repo, setRepo] = useState("");
   const [branch, setBranch] = useState("main");
   const [name, setName] = useState("");
+  const [framework, setFramework] = useState("auto");
+  const [buildCommand, setBuildCommand] = useState("");
+  const [outputDir, setOutputDir] = useState("");
+  const [showAdvanced, setShowAdvanced] = useState(false);
   const [busy, setBusy] = useState(false);
   const [logsModal, setLogsModal] = useState<{ id: string; name: string } | null>(null);
   const [logs, setLogs] = useState("");
@@ -39,16 +61,28 @@ function DeploymentsPage() {
     if (!repo.trim() || !name.trim()) return;
     setBusy(true);
     try {
-      await createDeployment(repo.trim(), branch.trim(), name.trim());
+      await createDeployment(repo.trim(), branch.trim(), name.trim(), framework, buildCommand, outputDir);
       setShowModal(false);
       setRepo("");
       setBranch("main");
       setName("");
+      setFramework("auto");
+      setBuildCommand("");
+      setOutputDir("");
+      setShowAdvanced(false);
       refetch();
     } catch (err) {
       alert(err instanceof Error ? err.message : "Failed to create deployment");
     } finally {
       setBusy(false);
+    }
+  }
+
+  function handleFrameworkChange(value: string) {
+    setFramework(value);
+    const selected = frameworks.find(f => f.value === value);
+    if (selected && selected.outputDir) {
+      setOutputDir(selected.outputDir);
     }
   }
 
@@ -133,6 +167,54 @@ function DeploymentsPage() {
                   />
                 </div>
               </div>
+              <div>
+                <label className="mb-2 block text-sm text-muted-foreground">Framework</label>
+                <div className="relative">
+                  <select
+                    value={framework}
+                    onChange={(e) => handleFrameworkChange(e.target.value)}
+                    className="neu-inset h-12 w-full px-4 text-sm text-foreground focus:outline-none"
+                  >
+                    {frameworks.map((f) => (
+                      <option key={f.value} value={f.value}>
+                        {f.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+              <button
+                onClick={() => setShowAdvanced(!showAdvanced)}
+                className="flex items-center gap-2 text-sm text-muted-foreground hover:text-foreground"
+              >
+                <Settings className="size-4" />
+                Advanced settings
+                {showAdvanced ? <ChevronUp className="size-4" /> : <ChevronDown className="size-4" />}
+              </button>
+              {showAdvanced && (
+                <div className="space-y-4 pt-2">
+                  <div>
+                    <label className="mb-2 block text-sm text-muted-foreground">Build Command (optional)</label>
+                    <input
+                      type="text"
+                      value={buildCommand}
+                      onChange={(e) => setBuildCommand(e.target.value)}
+                      placeholder="npm run build"
+                      className="neu-inset h-12 w-full px-4 text-sm text-foreground placeholder:text-muted-foreground focus:outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-2 block text-sm text-muted-foreground">Output Directory (optional)</label>
+                    <input
+                      type="text"
+                      value={outputDir}
+                      onChange={(e) => setOutputDir(e.target.value)}
+                      placeholder="dist"
+                      className="neu-inset h-12 w-full px-4 text-sm text-foreground placeholder:text-muted-foreground focus:outline-none"
+                    />
+                  </div>
+                </div>
+              )}
               <div className="flex gap-3 pt-2">
                 <button
                   onClick={() => setShowModal(false)}

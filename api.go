@@ -986,12 +986,14 @@ func (s *Server) handleCreateDeployment(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	var body struct {
-		Name      string            `json:"name"`
-		Repo      string            `json:"repo"`
-		Branch    string            `json:"branch"`
-		Slug      string            `json:"slug"`
-		Framework FrameworkType     `json:"framework"`
-		EnvVars   map[string]string `json:"env_vars"`
+		Name         string            `json:"name"`
+		Repo         string            `json:"repo"`
+		Branch       string            `json:"branch"`
+		Slug         string            `json:"slug"`
+		Framework    FrameworkType     `json:"framework"`
+		BuildCommand string            `json:"buildCommand"`
+		OutputDir    string            `json:"outputDir"`
+		EnvVars      map[string]string `json:"env_vars"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 		writeErr(w, http.StatusBadRequest, "invalid JSON")
@@ -1041,6 +1043,8 @@ func (s *Server) handleCreateDeployment(w http.ResponseWriter, r *http.Request) 
 		Branch:       body.Branch,
 		Slug:         body.Slug,
 		Framework:    body.Framework,
+		BuildCommand: body.BuildCommand,
+		OutputDir:    body.OutputDir,
 	})
 	job := Job{
 		ID:         jobID,
