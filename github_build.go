@@ -203,6 +203,7 @@ func (b *GitHubActionsBuilder) pushWorkflowBranch(headSHA, buildBranch, workflow
 	if err := b.ghGet(api+"/git/commits/"+headSHA, &commitResp); err != nil {
 		return fmt.Errorf("get commit: %w", err)
 	}
+	log.Printf("DEBUG: commit tree SHA=%q", commitResp.Tree.SHA)
 
 	// Create new tree
 	var treeResp struct{ SHA string `json:"sha"` }
