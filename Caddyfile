@@ -1,0 +1,12 @@
+
+releases.savannahcloud.com {
+    root * /var/www/releases.savannahcloud.com
+    file_server
+    encode gzip
+}
+
+releases.savannahcloud.com {
+    root * /var/www/releases.savannahcloud.com
+    file_server
+    encode gzip
+}
