@@ -303,7 +303,7 @@ func (b *GitHubActionsBuilder) downloadArtifact(runID int64) ([]byte, error) {
 	dlURL := fmt.Sprintf("https://api.github.com/repos/%s/%s/actions/artifacts/%d/zip",
 		b.owner, b.repo, artifactID)
 	req, _ := http.NewRequest("GET", dlURL, nil)
-	req.Header.Set("Authorization", "Bearer "+b.token)
+	req.Header.Set("Authorization", "token "+b.token)
 	req.Header.Set("Accept", "application/vnd.github+json")
 	client := &http.Client{Timeout: 5 * time.Minute}
 	res, err := client.Do(req)
@@ -318,7 +318,7 @@ func (b *GitHubActionsBuilder) deleteBranch(branch string) {
 	url := fmt.Sprintf("https://api.github.com/repos/%s/%s/git/refs/heads/%s",
 		b.owner, b.repo, branch)
 	req, _ := http.NewRequest("DELETE", url, nil)
-	req.Header.Set("Authorization", "Bearer "+b.token)
+	req.Header.Set("Authorization", "token "+b.token)
 	req.Header.Set("Accept", "application/vnd.github+json")
 	client := &http.Client{Timeout: 30 * time.Second}
 	res, _ := client.Do(req)
@@ -329,7 +329,7 @@ func (b *GitHubActionsBuilder) deleteBranch(branch string) {
 
 func (b *GitHubActionsBuilder) ghGet(url string, out interface{}) error {
 	req, _ := http.NewRequest("GET", url, nil)
-	req.Header.Set("Authorization", "Bearer "+b.token)
+	req.Header.Set("Authorization", "token "+b.token)
 	req.Header.Set("Accept", "application/vnd.github+json")
 	req.Header.Set("X-GitHub-Api-Version", "2022-11-28")
 	client := &http.Client{Timeout: 30 * time.Second}
@@ -351,7 +351,7 @@ func (b *GitHubActionsBuilder) ghPost(url string, body interface{}, out interfac
 		return err
 	}
 	req, _ := http.NewRequest("POST", url, bytes.NewReader(raw))
-	req.Header.Set("Authorization", "Bearer "+b.token)
+	req.Header.Set("Authorization", "token "+b.token)
 	req.Header.Set("Accept", "application/vnd.github+json")
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("X-GitHub-Api-Version", "2022-11-28")
