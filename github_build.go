@@ -181,7 +181,7 @@ func (b *GitHubActionsBuilder) getBranchSHA(branch string) (string, error) {
 }
 
 func (b *GitHubActionsBuilder) pushWorkflowBranch(headSHA, buildBranch, workflowYAML string) error {
-	log.Printf("DEBUG: repo=%q owner=%q", b.repo, b.owner)
+	log.Printf("DEBUG: repo=%q owner=%q headSHA=%q (len=%d)", b.repo, b.owner, headSHA, len(headSHA))
 	api := fmt.Sprintf("https://api.github.com/repos/%s/%s", b.owner, b.repo)
 	log.Printf("DEBUG: api URL=%q", api)
 
