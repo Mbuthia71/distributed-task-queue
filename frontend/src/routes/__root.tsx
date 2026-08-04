@@ -8,10 +8,13 @@ import {
   Scripts,
 } from "@tanstack/react-router";
 import { useEffect, type ReactNode } from "react";
+import { ClerkProvider } from "@clerk/clerk-react";
 
 import appCss from "../styles.css?url";
 import { reportLovableError } from "../lib/lovable-error-reporting";
 import { AuthProvider } from "../lib/auth";
+
+const CLERK_PUBLISHABLE_KEY = import.meta.env["VITE_CLERK_PUBLISHABLE_KEY"] as string | undefined;
 
 
 function NotFoundComponent() {
@@ -128,7 +131,7 @@ function RootShell({ children }: { children: ReactNode }) {
 function RootComponent() {
   const { queryClient } = Route.useRouteContext();
 
-  return (
+  const app = (
     <QueryClientProvider client={queryClient}>
       <AuthProvider>
         {/* Required: nested routes render here. Removing <Outlet /> breaks all child routes. */}
@@ -136,5 +139,10 @@ function RootComponent() {
       </AuthProvider>
     </QueryClientProvider>
   );
+
+  // Google/GitHub sign-in go through Clerk; email/password goes through our
+  // own backend. ClerkProvider is a no-op wrapper if the key isn't configured.
+  if (!CLERK_PUBLISHABLE_KEY) return app;
+  return <ClerkProvider publishableKey={CLERK_PUBLISHABLE_KEY}>{app}</ClerkProvider>;
 }
 

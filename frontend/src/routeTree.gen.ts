@@ -9,9 +9,11 @@
 // Additionally, you should also exclude this file from your linter and/or formatter to prevent it from being checked or modified.
 
 import { Route as rootRouteImport } from './routes/__root'
+import { Route as SsoCallbackRouteImport } from './routes/sso-callback'
 import { Route as AuthRouteImport } from './routes/auth'
 import { Route as AppRouteImport } from './routes/_app'
 import { Route as AppIndexRouteImport } from './routes/_app.index'
+import { Route as AuthClerkCallbackRouteImport } from './routes/auth.clerk-callback'
 import { Route as AppWorkflowsRouteImport } from './routes/_app.workflows'
 import { Route as AppSettingsRouteImport } from './routes/_app.settings'
 import { Route as AppPipelinesRouteImport } from './routes/_app.pipelines'
@@ -19,9 +21,15 @@ import { Route as AppMonitoringRouteImport } from './routes/_app.monitoring'
 import { Route as AppInfrastructureRouteImport } from './routes/_app.infrastructure'
 import { Route as AppDomainsRouteImport } from './routes/_app.domains'
 import { Route as AppDeploymentsRouteImport } from './routes/_app.deployments'
+import { Route as AppConsoleRouteImport } from './routes/_app.console'
 import { Route as AppBillingRouteImport } from './routes/_app.billing'
 import { Route as AppApiKeysRouteImport } from './routes/_app.api-keys'
 
+const SsoCallbackRoute = SsoCallbackRouteImport.update({
+  id: '/sso-callback',
+  path: '/sso-callback',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const AuthRoute = AuthRouteImport.update({
   id: '/auth',
   path: '/auth',
@@ -35,6 +43,11 @@ const AppIndexRoute = AppIndexRouteImport.update({
   id: '/',
   path: '/',
   getParentRoute: () => AppRoute,
+} as any)
+const AuthClerkCallbackRoute = AuthClerkCallbackRouteImport.update({
+  id: '/clerk-callback',
+  path: '/clerk-callback',
+  getParentRoute: () => AuthRoute,
 } as any)
 const AppWorkflowsRoute = AppWorkflowsRouteImport.update({
   id: '/workflows',
@@ -71,6 +84,11 @@ const AppDeploymentsRoute = AppDeploymentsRouteImport.update({
   path: '/deployments',
   getParentRoute: () => AppRoute,
 } as any)
+const AppConsoleRoute = AppConsoleRouteImport.update({
+  id: '/console',
+  path: '/console',
+  getParentRoute: () => AppRoute,
+} as any)
 const AppBillingRoute = AppBillingRouteImport.update({
   id: '/billing',
   path: '/billing',
@@ -84,9 +102,11 @@ const AppApiKeysRoute = AppApiKeysRouteImport.update({
 
 export interface FileRoutesByFullPath {
   '/': typeof AppIndexRoute
-  '/auth': typeof AuthRoute
+  '/auth': typeof AuthRouteWithChildren
+  '/sso-callback': typeof SsoCallbackRoute
   '/api-keys': typeof AppApiKeysRoute
   '/billing': typeof AppBillingRoute
+  '/console': typeof AppConsoleRoute
   '/deployments': typeof AppDeploymentsRoute
   '/domains': typeof AppDomainsRoute
   '/infrastructure': typeof AppInfrastructureRoute
@@ -94,11 +114,14 @@ export interface FileRoutesByFullPath {
   '/pipelines': typeof AppPipelinesRoute
   '/settings': typeof AppSettingsRoute
   '/workflows': typeof AppWorkflowsRoute
+  '/auth/clerk-callback': typeof AuthClerkCallbackRoute
 }
 export interface FileRoutesByTo {
-  '/auth': typeof AuthRoute
+  '/auth': typeof AuthRouteWithChildren
+  '/sso-callback': typeof SsoCallbackRoute
   '/api-keys': typeof AppApiKeysRoute
   '/billing': typeof AppBillingRoute
+  '/console': typeof AppConsoleRoute
   '/deployments': typeof AppDeploymentsRoute
   '/domains': typeof AppDomainsRoute
   '/infrastructure': typeof AppInfrastructureRoute
@@ -106,14 +129,17 @@ export interface FileRoutesByTo {
   '/pipelines': typeof AppPipelinesRoute
   '/settings': typeof AppSettingsRoute
   '/workflows': typeof AppWorkflowsRoute
+  '/auth/clerk-callback': typeof AuthClerkCallbackRoute
   '/': typeof AppIndexRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/_app': typeof AppRouteWithChildren
-  '/auth': typeof AuthRoute
+  '/auth': typeof AuthRouteWithChildren
+  '/sso-callback': typeof SsoCallbackRoute
   '/_app/api-keys': typeof AppApiKeysRoute
   '/_app/billing': typeof AppBillingRoute
+  '/_app/console': typeof AppConsoleRoute
   '/_app/deployments': typeof AppDeploymentsRoute
   '/_app/domains': typeof AppDomainsRoute
   '/_app/infrastructure': typeof AppInfrastructureRoute
@@ -121,6 +147,7 @@ export interface FileRoutesById {
   '/_app/pipelines': typeof AppPipelinesRoute
   '/_app/settings': typeof AppSettingsRoute
   '/_app/workflows': typeof AppWorkflowsRoute
+  '/auth/clerk-callback': typeof AuthClerkCallbackRoute
   '/_app/': typeof AppIndexRoute
 }
 export interface FileRouteTypes {
@@ -128,8 +155,10 @@ export interface FileRouteTypes {
   fullPaths:
     | '/'
     | '/auth'
+    | '/sso-callback'
     | '/api-keys'
     | '/billing'
+    | '/console'
     | '/deployments'
     | '/domains'
     | '/infrastructure'
@@ -137,11 +166,14 @@ export interface FileRouteTypes {
     | '/pipelines'
     | '/settings'
     | '/workflows'
+    | '/auth/clerk-callback'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/auth'
+    | '/sso-callback'
     | '/api-keys'
     | '/billing'
+    | '/console'
     | '/deployments'
     | '/domains'
     | '/infrastructure'
@@ -149,13 +181,16 @@ export interface FileRouteTypes {
     | '/pipelines'
     | '/settings'
     | '/workflows'
+    | '/auth/clerk-callback'
     | '/'
   id:
     | '__root__'
     | '/_app'
     | '/auth'
+    | '/sso-callback'
     | '/_app/api-keys'
     | '/_app/billing'
+    | '/_app/console'
     | '/_app/deployments'
     | '/_app/domains'
     | '/_app/infrastructure'
@@ -163,16 +198,25 @@ export interface FileRouteTypes {
     | '/_app/pipelines'
     | '/_app/settings'
     | '/_app/workflows'
+    | '/auth/clerk-callback'
     | '/_app/'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   AppRoute: typeof AppRouteWithChildren
-  AuthRoute: typeof AuthRoute
+  AuthRoute: typeof AuthRouteWithChildren
+  SsoCallbackRoute: typeof SsoCallbackRoute
 }
 
 declare module '@tanstack/react-router' {
   interface FileRoutesByPath {
+    '/sso-callback': {
+      id: '/sso-callback'
+      path: '/sso-callback'
+      fullPath: '/sso-callback'
+      preLoaderRoute: typeof SsoCallbackRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/auth': {
       id: '/auth'
       path: '/auth'
@@ -193,6 +237,13 @@ declare module '@tanstack/react-router' {
       fullPath: '/'
       preLoaderRoute: typeof AppIndexRouteImport
       parentRoute: typeof AppRoute
+    }
+    '/auth/clerk-callback': {
+      id: '/auth/clerk-callback'
+      path: '/clerk-callback'
+      fullPath: '/auth/clerk-callback'
+      preLoaderRoute: typeof AuthClerkCallbackRouteImport
+      parentRoute: typeof AuthRoute
     }
     '/_app/workflows': {
       id: '/_app/workflows'
@@ -243,6 +294,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppDeploymentsRouteImport
       parentRoute: typeof AppRoute
     }
+    '/_app/console': {
+      id: '/_app/console'
+      path: '/console'
+      fullPath: '/console'
+      preLoaderRoute: typeof AppConsoleRouteImport
+      parentRoute: typeof AppRoute
+    }
     '/_app/billing': {
       id: '/_app/billing'
       path: '/billing'
@@ -263,6 +321,7 @@ declare module '@tanstack/react-router' {
 interface AppRouteChildren {
   AppApiKeysRoute: typeof AppApiKeysRoute
   AppBillingRoute: typeof AppBillingRoute
+  AppConsoleRoute: typeof AppConsoleRoute
   AppDeploymentsRoute: typeof AppDeploymentsRoute
   AppDomainsRoute: typeof AppDomainsRoute
   AppInfrastructureRoute: typeof AppInfrastructureRoute
@@ -276,6 +335,7 @@ interface AppRouteChildren {
 const AppRouteChildren: AppRouteChildren = {
   AppApiKeysRoute: AppApiKeysRoute,
   AppBillingRoute: AppBillingRoute,
+  AppConsoleRoute: AppConsoleRoute,
   AppDeploymentsRoute: AppDeploymentsRoute,
   AppDomainsRoute: AppDomainsRoute,
   AppInfrastructureRoute: AppInfrastructureRoute,
@@ -288,9 +348,20 @@ const AppRouteChildren: AppRouteChildren = {
 
 const AppRouteWithChildren = AppRoute._addFileChildren(AppRouteChildren)
 
+interface AuthRouteChildren {
+  AuthClerkCallbackRoute: typeof AuthClerkCallbackRoute
+}
+
+const AuthRouteChildren: AuthRouteChildren = {
+  AuthClerkCallbackRoute: AuthClerkCallbackRoute,
+}
+
+const AuthRouteWithChildren = AuthRoute._addFileChildren(AuthRouteChildren)
+
 const rootRouteChildren: RootRouteChildren = {
   AppRoute: AppRouteWithChildren,
-  AuthRoute: AuthRoute,
+  AuthRoute: AuthRouteWithChildren,
+  SsoCallbackRoute: SsoCallbackRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

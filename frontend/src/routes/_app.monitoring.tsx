@@ -11,7 +11,9 @@ import {
 } from "recharts";
 import { SurfaceCard, SectionLabel } from "@/components/Card";
 import { PageHeader } from "@/components/PageHeader";
-import { monitoring } from "@/lib/api";
+import { monitoring as mockMonitoring } from "@/lib/api";
+import { getMonitoring } from "@/lib/services";
+import { useApiData } from "@/hooks/useApiData";
 import { Num, Pct } from "@/lib/format";
 import { TimeAgo } from "@/components/TimeAgo";
 
@@ -37,6 +39,7 @@ function Stat({ label, value, icon: Icon, hint }: { label: string; value: string
 }
 
 function MonitoringPage() {
+  const { data: monitoring } = useApiData(getMonitoring, mockMonitoring, []);
   return (
     <div>
       <PageHeader title="Monitoring" description="Real-time metrics, errors, and slow requests." />

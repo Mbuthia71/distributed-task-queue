@@ -18,6 +18,7 @@ import {
   Bell,
   LogOut,
   ChevronDown,
+  Terminal,
 } from "lucide-react";
 import logoUrl from "@/assets/savannah-cloud-logo.png";
 
@@ -36,6 +37,7 @@ const mainMenu = [
 ] as const;
 
 const otherMenu = [
+  { to: "/console", label: "Console", icon: Terminal },
   { to: "/api-keys", label: "API Keys", icon: KeyRound },
   { to: "/billing", label: "Billing", icon: CreditCard },
   { to: "/settings", label: "Settings", icon: Settings },

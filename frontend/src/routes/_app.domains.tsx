@@ -1,5 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import {
   Check,
   Copy,
@@ -12,7 +12,9 @@ import {
 import { SectionLabel } from "@/components/Card";
 import { PageHeader } from "@/components/PageHeader";
 import { StatusPill } from "@/components/StatusPill";
-import { domains } from "@/lib/api";
+import { domains as mockDomains } from "@/lib/api";
+import { listDomains, addDomain, verifyDomain } from "@/lib/services";
+import { useApiData } from "@/hooks/useApiData";
 import { NAMESERVERS } from "@/lib/config";
 import { formatDate } from "@/lib/format";
 
@@ -78,17 +80,60 @@ const steps = [
 ];
 
 function DomainsPage() {
+  const { data: fetchedDomains, refetch } = useApiData(listDomains, mockDomains, []);
+  const [domains, setDomains] = useState(fetchedDomains);
+  const [adding, setAdding] = useState(false);
+  const [newDomain, setNewDomain] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => setDomains(fetchedDomains), [fetchedDomains]);
+
+  async function handleAdd() {
+    if (!newDomain.trim()) return;
+    setBusy(true);
+    try {
+      const d = await addDomain(newDomain.trim());
+      setDomains((prev) => [d, ...prev]);
+      setNewDomain("");
+      setAdding(false);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleVerify(id: string) {
+    await verifyDomain(id).catch(() => undefined);
+    refetch();
+  }
+
   return (
     <div>
       <PageHeader
         title="Domains"
         description="Delegate domains to Savannah Cloud nameservers, then manage DNS and SSL."
         actions={
-          <button className="neu-pressable inline-flex items-center gap-2 rounded-full bg-primary px-5 py-2.5 text-sm font-medium text-primary-foreground">
+          <button onClick={() => setAdding(true)} className="neu-pressable inline-flex items-center gap-2 rounded-full bg-primary px-5 py-2.5 text-sm font-medium text-primary-foreground">
             <Plus className="size-4" /> Add domain
           </button>
         }
       />
+
+      {adding && (
+        <div className="neu-raised mb-6 flex items-center gap-3 p-5">
+          <input
+            autoFocus
+            value={newDomain}
+            onChange={(e) => setNewDomain(e.target.value)}
+            onKeyDown={(e) => e.key === "Enter" && handleAdd()}
+            placeholder="yourdomain.com"
+            className="flex-1 rounded-lg border border-border bg-background px-3 py-2 text-sm outline-none focus:border-primary"
+          />
+          <button disabled={busy} onClick={handleAdd} className="rounded-full bg-primary px-4 py-2 text-sm font-medium text-primary-foreground disabled:opacity-50">
+            {busy ? "Adding…" : "Add"}
+          </button>
+          <button onClick={() => setAdding(false)} className="text-xs font-medium text-muted-foreground hover:text-foreground">Cancel</button>
+        </div>
+      )}
 
       {/* Nameserver delegation */}
       <div className="mb-6 grid gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)]">
@@ -213,12 +258,21 @@ function DomainsPage() {
                   <td className="px-6 py-4 text-xs text-muted-foreground">{d.linkedProject}</td>
                   <td className="px-6 py-4 text-xs text-muted-foreground">{formatDate(d.addedAt)}</td>
                   <td className="px-6 py-4 text-right">
-                    <button
-                      aria-label="Domain actions"
-                      className="neu-soft neu-pressable grid size-8 place-items-center rounded-xl text-muted-foreground"
-                    >
-                      <MoreHorizontal className="size-4" />
-                    </button>
+                    {d.status !== "Active" ? (
+                      <button
+                        onClick={() => handleVerify(d.id)}
+                        className="neu-soft neu-pressable rounded-xl px-3 py-1.5 text-xs font-medium text-foreground"
+                      >
+                        Verify
+                      </button>
+                    ) : (
+                      <button
+                        aria-label="Domain actions"
+                        className="neu-soft neu-pressable grid size-8 place-items-center rounded-xl text-muted-foreground"
+                      >
+                        <MoreHorizontal className="size-4" />
+                      </button>
+                    )}
                   </td>
                 </tr>
               ))}

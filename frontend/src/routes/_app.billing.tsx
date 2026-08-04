@@ -23,7 +23,9 @@ import {
 import { SectionLabel } from "@/components/Card";
 import { PageHeader } from "@/components/PageHeader";
 import { StatusPill } from "@/components/StatusPill";
-import { billing } from "@/lib/api";
+import { billing as mockBilling } from "@/lib/api";
+import { getBilling } from "@/lib/services";
+import { useApiData } from "@/hooks/useApiData";
 import { USD, Num, formatDate } from "@/lib/format";
 
 export const Route = createFileRoute("/_app/billing")({
@@ -81,6 +83,14 @@ function UsageMeter({
 
 function BillingPage() {
   const [range, setRange] = useState<(typeof ranges)[number]>("Month");
+  const { data: fetchedBilling } = useApiData(getBilling, mockBilling, []);
+  // The real endpoint may not have card/renewal data populated yet — fall back
+  // to mock display values for those specific fields rather than crashing.
+  const billing = {
+    ...fetchedBilling,
+    card: fetchedBilling.card ?? mockBilling.card,
+    renewalDate: fetchedBilling.renewalDate || mockBilling.renewalDate,
+  };
   const pct = billing.planCompletionPct;
   const dash = 2 * Math.PI * 34;
 

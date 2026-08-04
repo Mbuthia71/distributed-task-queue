@@ -26,7 +26,10 @@ import {
   CartesianGrid,
 } from "recharts";
 import { SurfaceCard, SectionLabel } from "@/components/Card";
-import { dashboard, deploymentApprovals, currentUser } from "@/lib/api";
+import { dashboard as mockDashboard, deploymentApprovals as mockApprovals, currentUser } from "@/lib/api";
+import { getDashboard, listApprovals } from "@/lib/services";
+import { useApiData } from "@/hooks/useApiData";
+import { useAuth } from "@/lib/auth";
 import { USD, Num, Pct } from "@/lib/format";
 import { TimeAgo } from "@/components/TimeAgo";
 
@@ -89,7 +92,12 @@ function StatCard({
 }
 
 function Dashboard() {
-  const buildPct = (dashboard.buildMinutesUsed / dashboard.buildMinutesIncluded) * 100;
+  const { user } = useAuth();
+  const { data: dashboard } = useApiData(getDashboard, mockDashboard, []);
+  const { data: deploymentApprovals } = useApiData(listApprovals, mockApprovals, []);
+  const buildPct = dashboard.buildMinutesIncluded
+    ? (dashboard.buildMinutesUsed / dashboard.buildMinutesIncluded) * 100
+    : 0;
 
   return (
     <div className="space-y-8">
@@ -111,7 +119,7 @@ function Dashboard() {
             </div>
             <h1 className="display mt-4 text-5xl font-bold tracking-tight md:text-6xl">
               Welcome back,{" "}
-              <span className="text-anchor-foreground/60">{currentUser.name.split(" ")[0]}</span>
+              <span className="text-anchor-foreground/60">{(user?.name ?? currentUser.name).split(" ")[0]}</span>
             </h1>
             <p className="mt-3 max-w-xl text-sm text-anchor-foreground/60">
               Live snapshot of your deployments, pipeline runs, and account usage across every

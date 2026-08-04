@@ -8,12 +8,21 @@ export const USE_REAL_API = API_BASE_URL.length > 0;
 
 export const NAMESERVERS = ["ns1.savannahcloud.com", "ns2.savannahcloud.com"] as const;
 
+const TOKEN_KEY = "savannah.token";
+
+function readToken(): string | null {
+  if (typeof window === "undefined") return null;
+  return window.localStorage.getItem(TOKEN_KEY) ?? window.sessionStorage.getItem(TOKEN_KEY);
+}
+
 export async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
+  const token = readToken();
   const res = await fetch(`${API_BASE_URL}${path}`, {
     ...init,
     credentials: "include",
     headers: {
       "Content-Type": "application/json",
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
       ...(init?.headers ?? {}),
     },
   });
@@ -21,5 +30,6 @@ export async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> 
     const message = await res.text().catch(() => res.statusText);
     throw new Error(message || `Request failed with ${res.status}`);
   }
+  if (res.status === 204) return undefined as T;
   return (await res.json()) as T;
 }

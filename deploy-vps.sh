@@ -16,9 +16,9 @@ cd /opt/riftcloud
 git remote set-url origin git@github.com:Mbuthia71/distributed-task-queue.git
 git pull origin master
 
-# Rebuild dashboard
+# Rebuild console frontend
 docker compose down
-docker compose build dashboard
+docker compose build console
 docker compose up -d
 
 # Update nginx config

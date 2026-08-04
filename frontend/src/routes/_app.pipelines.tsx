@@ -3,7 +3,9 @@ import { GitBranch, Activity, CheckCircle2, XCircle, MoreHorizontal } from "luci
 import { SurfaceCard } from "@/components/Card";
 import { PageHeader } from "@/components/PageHeader";
 import { StatusPill } from "@/components/StatusPill";
-import { pipelines } from "@/lib/api";
+import { pipelines as mockPipelines } from "@/lib/api";
+import { listPipelines } from "@/lib/services";
+import { useApiData } from "@/hooks/useApiData";
 import { Num, Pct, duration } from "@/lib/format";
 import { TimeAgo } from "@/components/TimeAgo";
 
@@ -31,6 +33,7 @@ function Stat({ label, value, icon: Icon, tone }: { label: string; value: string
 }
 
 function PipelinesPage() {
+  const { data: pipelines } = useApiData(listPipelines, mockPipelines, []);
   const passing = pipelines.filter((p) => p.status === "Passing").length;
   const failing = pipelines.filter((p) => p.status === "Failing").length;
   const totalRuns = pipelines.reduce((s, p) => s + p.runs, 0);

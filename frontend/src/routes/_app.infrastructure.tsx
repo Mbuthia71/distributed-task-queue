@@ -3,7 +3,9 @@ import { Server, Cpu, MemoryStick, Network, MoreHorizontal } from "lucide-react"
 import { SurfaceCard } from "@/components/Card";
 import { PageHeader } from "@/components/PageHeader";
 import { StatusPill } from "@/components/StatusPill";
-import { infrastructure } from "@/lib/api";
+import { infrastructure as mockInfrastructure } from "@/lib/api";
+import { getInfrastructure } from "@/lib/services";
+import { useApiData } from "@/hooks/useApiData";
 import { Num, Pct } from "@/lib/format";
 
 export const Route = createFileRoute("/_app/infrastructure")({
@@ -34,6 +36,7 @@ function Meter({ value, tone = "primary" }: { value: number; tone?: "primary" | 
 }
 
 function InfraPage() {
+  const { data: infrastructure } = useApiData(getInfrastructure, mockInfrastructure, []);
   return (
     <div>
       <PageHeader title="Infrastructure" description="Compute, memory, and network across all regions." />

@@ -3,7 +3,9 @@ import { Rocket, Filter, MoreHorizontal, GitBranch } from "lucide-react";
 import { SurfaceCard } from "@/components/Card";
 import { PageHeader } from "@/components/PageHeader";
 import { StatusPill } from "@/components/StatusPill";
-import { deployments } from "@/lib/api";
+import { deployments as mockDeployments } from "@/lib/api";
+import { listDeployments } from "@/lib/services";
+import { useApiData } from "@/hooks/useApiData";
 import { duration } from "@/lib/format";
 import { TimeAgo } from "@/components/TimeAgo";
 
@@ -22,6 +24,7 @@ const frameworkBadge: Record<string, string> = {
 };
 
 function DeploymentsPage() {
+  const { data: deployments } = useApiData(listDeployments, mockDeployments, []);
   return (
     <div>
       <PageHeader

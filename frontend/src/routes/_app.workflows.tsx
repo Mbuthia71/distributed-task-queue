@@ -4,7 +4,9 @@ import { SurfaceCard } from "@/components/Card";
 import { PageHeader } from "@/components/PageHeader";
 import { StatusPill } from "@/components/StatusPill";
 import { EmptyState } from "@/components/EmptyState";
-import { workflows } from "@/lib/api";
+import { workflows as mockWorkflows } from "@/lib/api";
+import { listWorkflows } from "@/lib/services";
+import { useApiData } from "@/hooks/useApiData";
 import { Num } from "@/lib/format";
 import { TimeAgo } from "@/components/TimeAgo";
 
@@ -13,6 +15,7 @@ export const Route = createFileRoute("/_app/workflows")({
 });
 
 function WorkflowsPage() {
+  const { data: workflows } = useApiData(listWorkflows, mockWorkflows, []);
   return (
     <div>
       <PageHeader

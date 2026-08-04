@@ -2,12 +2,17 @@ import { createFileRoute } from "@tanstack/react-router";
 import { SurfaceCard, SectionLabel } from "@/components/Card";
 import { PageHeader } from "@/components/PageHeader";
 import { currentUser } from "@/lib/api";
+import { useAuth } from "@/lib/auth";
 
 export const Route = createFileRoute("/_app/settings")({
   component: SettingsPage,
 });
 
 function SettingsPage() {
+  const { user } = useAuth();
+  const displayUser = user ?? currentUser;
+  const handle = "email" in displayUser ? displayUser.email : currentUser.handle;
+
   return (
     <div>
       <PageHeader title="Settings" description="Organization, team, and account preferences." />
@@ -17,7 +22,7 @@ function SettingsPage() {
           <div className="space-y-3 text-sm">
             <div className="flex justify-between border-b border-border pb-3">
               <span className="text-muted-foreground">Name</span>
-              <span className="font-medium">{currentUser.org}</span>
+              <span className="font-medium">{displayUser.org}</span>
             </div>
             <div className="flex justify-between border-b border-border pb-3">
               <span className="text-muted-foreground">Slug</span>
@@ -35,15 +40,15 @@ function SettingsPage() {
           <div className="space-y-3 text-sm">
             <div className="flex justify-between border-b border-border pb-3">
               <span className="text-muted-foreground">Name</span>
-              <span className="font-medium">{currentUser.name}</span>
+              <span className="font-medium">{displayUser.name}</span>
             </div>
             <div className="flex justify-between border-b border-border pb-3">
               <span className="text-muted-foreground">Handle</span>
-              <span className="num font-medium">{currentUser.handle}</span>
+              <span className="num font-medium">{handle}</span>
             </div>
             <div className="flex justify-between">
               <span className="text-muted-foreground">Role</span>
-              <span className="font-medium">{currentUser.role}</span>
+              <span className="font-medium">{displayUser.role}</span>
             </div>
           </div>
         </SurfaceCard>

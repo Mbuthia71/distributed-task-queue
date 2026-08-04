@@ -22,7 +22,8 @@ interface AuthContextValue {
   user: SessionUser | null;
   ready: boolean;
   signIn: (email: string, password: string, remember?: boolean) => Promise<void>;
-  signInWithProvider: (provider: "facebook" | "google" | "linkedin" | "twitter") => Promise<void>;
+  register: (orgName: string, email: string, password: string, remember?: boolean) => Promise<void>;
+  exchangeClerkToken: (clerkToken: string, remember?: boolean) => Promise<void>;
   signOut: () => Promise<void>;
 }
 
@@ -145,16 +146,57 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
-  const signInWithProvider = useCallback(async (provider: AuthProviderId) => {
-    // Backend swap point: redirect to `${API_BASE_URL}/auth/oauth/${provider}`
+  const register = useCallback(async (orgName: string, email: string, password: string, remember = true) => {
+    if (!orgName.trim() || !email.trim() || password.length < 4) {
+      throw new Error("Enter a workspace name, valid email, and a password of at least 4 characters.");
+    }
+    if (USE_REAL_API) {
+      const res = await apiFetch<{ token: string; user: { email: string; role: string }; org: { name: string } }>("/auth/register", {
+        method: "POST",
+        body: JSON.stringify({ org_name: orgName, email, password }),
+      });
+      persistToken(res.token, remember);
+      const { name, initials } = deriveNameAndInitials(res.user.email);
+      const session: SessionUser = {
+        name,
+        email: res.user.email,
+        role: res.user.role,
+        org: res.org.name,
+        initials,
+      };
+      persist(session, remember);
+      setUser(session);
+    } else {
+      const session: SessionUser = {
+        name: currentUser.name,
+        email: email.trim(),
+        role: currentUser.role,
+        org: orgName,
+        initials: currentUser.initials,
+      };
+      persist(session, remember);
+      setUser(session);
+    }
+  }, []);
+
+  // Exchanges a verified Clerk session token (from Google/GitHub OAuth) for our
+  // own app JWT via POST /auth/clerk-exchange, then persists the session the
+  // same way email/password sign-in does.
+  const exchangeClerkToken = useCallback(async (clerkToken: string, remember = true) => {
+    const res = await apiFetch<{ token: string; user: { email: string; role: string }; org: { name: string } }>(
+      "/auth/clerk-exchange",
+      { method: "POST", headers: { Authorization: `Bearer ${clerkToken}` } },
+    );
+    persistToken(res.token, remember);
+    const { name, initials } = deriveNameAndInitials(res.user.email);
     const session: SessionUser = {
-      name: currentUser.name,
-      email: `${provider}.user@${currentUser.org.toLowerCase().replace(/\s+/g, "")}.com`,
-      role: currentUser.role,
-      org: currentUser.org,
-      initials: currentUser.initials,
+      name,
+      email: res.user.email,
+      role: res.user.role,
+      org: res.org.name,
+      initials,
     };
-    persist(session, true);
+    persist(session, remember);
     setUser(session);
   }, []);
 
@@ -168,14 +210,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const value = useMemo(
-    () => ({ user, ready, signIn, signInWithProvider, signOut }),
-    [user, ready, signIn, signInWithProvider, signOut],
+    () => ({ user, ready, signIn, register, exchangeClerkToken, signOut }),
+    [user, ready, signIn, register, exchangeClerkToken, signOut],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }
-
-type AuthProviderId = "facebook" | "google" | "linkedin" | "twitter";
 
 export function useAuth() {
   const ctx = useContext(AuthContext);

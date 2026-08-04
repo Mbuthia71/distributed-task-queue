@@ -24,7 +24,7 @@ import {
 const mock = <T,>(value: T) => Promise.resolve(value);
 
 export const listDeployments = (): Promise<Deployment[]> =>
-  USE_REAL_API ? apiFetch<Deployment[]>("/deployments") : mock(deployments);
+  USE_REAL_API ? apiFetch<Deployment[]>("/console/deployments") : mock(deployments);
 
 export const listPipelines = (): Promise<Pipeline[]> =>
   USE_REAL_API ? apiFetch<Pipeline[]>("/pipelines") : mock(pipelines);
@@ -52,7 +52,28 @@ export const verifyDomain = (id: string): Promise<{ ok: boolean }> =>
   USE_REAL_API ? apiFetch(`/domains/${id}/verify`, { method: "POST" }) : mock({ ok: true });
 
 export const listApiKeys = (): Promise<ApiKey[]> =>
-  USE_REAL_API ? apiFetch<ApiKey[]>("/api-keys") : mock(apiKeys);
+  USE_REAL_API ? apiFetch<ApiKey[]>("/console/api-keys") : mock(apiKeys);
+
+export interface CreatedApiKey {
+  key: { id: string; name: string; prefix: string; scopes: string[] };
+  raw_key: string;
+}
+
+export const createApiKey = (name: string, scopes: string[] = ["*"]): Promise<CreatedApiKey> =>
+  USE_REAL_API
+    ? apiFetch<CreatedApiKey>("/api-keys", { method: "POST", body: JSON.stringify({ name, scopes }) })
+    : mock({
+        key: {
+          id: `k_${Math.random().toString(36).slice(2, 8)}`,
+          name,
+          prefix: "sk_live_mock…",
+          scopes,
+        },
+        raw_key: "sk_live_mock_" + Math.random().toString(36).slice(2, 18),
+      });
+
+export const deleteApiKey = (id: string): Promise<void> =>
+  USE_REAL_API ? apiFetch(`/api-keys/${id}`, { method: "DELETE" }) : mock(undefined);
 
 export const listApprovals = (): Promise<DeploymentApproval[]> =>
   USE_REAL_API ? apiFetch<DeploymentApproval[]>("/approvals") : mock(deploymentApprovals);
@@ -67,4 +88,45 @@ export const getMonitoring = (): Promise<typeof monitoring> =>
   USE_REAL_API ? apiFetch<typeof monitoring>("/monitoring") : mock(monitoring);
 
 export const getBilling = (): Promise<typeof billing> =>
-  USE_REAL_API ? apiFetch<typeof billing>("/billing") : mock(billing);
+  USE_REAL_API ? apiFetch<typeof billing>("/console/billing") : mock(billing);
+
+// ---- Console/terminal-only helpers (hit the raw core API directly) ----
+export interface StatusComponent {
+  id: string;
+  name: string;
+  status: string;
+  history: string[];
+}
+
+export const getStatus = (): Promise<{ components: StatusComponent[] }> =>
+  apiFetch<{ components: StatusComponent[] }>("/status");
+
+export interface UsageStats {
+  total: number;
+  pending: number;
+  processing: number;
+  done: number;
+  failed: number;
+  success_rate: number;
+  jobs_today: number;
+  jobs_week: number;
+}
+
+export const getUsage = (): Promise<UsageStats> => apiFetch<UsageStats>("/usage");
+
+export interface OrgMember {
+  id: string;
+  email: string;
+  role: string;
+}
+
+export const listMembers = (): Promise<OrgMember[]> => apiFetch<OrgMember[]>("/org/members");
+
+export interface RawApiKey {
+  id: string;
+  name: string;
+  prefix: string;
+  scopes: string[];
+}
+
+export const listRawApiKeys = (): Promise<RawApiKey[]> => apiFetch<RawApiKey[]>("/api-keys");

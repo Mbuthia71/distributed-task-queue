@@ -45,7 +45,7 @@ Write-Host "Deploying to VPS..." -ForegroundColor Yellow
 $SSH_COMMAND = @"
 cd $VPS_DIR
 echo "Pulling latest changes..."
-git pull origin main
+git pull origin master
 echo "Rebuilding containers..."
 docker compose down
 docker compose build
