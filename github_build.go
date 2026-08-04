@@ -7,7 +7,9 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"log"
 	"net/http"
+	"net/http/httputil"
 	"os"
 	"path/filepath"
 	"strings"
@@ -179,7 +181,9 @@ func (b *GitHubActionsBuilder) getBranchSHA(branch string) (string, error) {
 }
 
 func (b *GitHubActionsBuilder) pushWorkflowBranch(headSHA, buildBranch, workflowYAML string) error {
+	log.Printf("DEBUG: repo=%q owner=%q", b.repo, b.owner)
 	api := fmt.Sprintf("https://api.github.com/repos/%s/%s", b.owner, b.repo)
+	log.Printf("DEBUG: api URL=%q", api)
 
 	// Create blob
 	var blobResp struct{ SHA string `json:"sha"` }
@@ -354,6 +358,11 @@ func (b *GitHubActionsBuilder) ghPost(url string, body interface{}, out interfac
 	req.Header.Set("Authorization", authHeader)
 	req.Header.Set("Accept", "application/vnd.github+json")
 	req.Header.Set("Content-Type", "application/json")
+	
+	// Dump raw request for debugging
+	reqDump, _ := httputil.DumpRequestOut(req, true)
+	log.Printf("RAW REQUEST:\n%s", reqDump)
+	
 	client := &http.Client{Timeout: 30 * time.Second}
 	res, err := client.Do(req)
 	if err != nil {
