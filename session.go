@@ -104,8 +104,8 @@ func (sm *SessionManager) SetCookie(w http.ResponseWriter, sid string) {
 		Path:     "/",
 		MaxAge:   int(sm.ttl.Seconds()),
 		HttpOnly: true,
-		Secure:   false, // flip to true once TLS is provisioned
-		SameSite: http.SameSiteNoneMode,
+		Secure:   true,
+		SameSite: http.SameSiteStrictMode,
 	})
 }
 

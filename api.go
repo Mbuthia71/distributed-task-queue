@@ -84,11 +84,6 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("POST /auth/logout", s.handleLogout)
 	s.mux.HandleFunc("POST /auth/clerk-exchange", s.handleClerkExchange)
 	
-	// OAuth flows
-	s.mux.HandleFunc("GET /auth/google", s.handleGoogleOAuth)
-	s.mux.HandleFunc("GET /auth/google/callback", s.handleGoogleOAuthCallback)
-	s.mux.HandleFunc("GET /auth/github", s.handleGitHubOAuth)
-	s.mux.HandleFunc("GET /auth/github/callback", s.handleGitHubOAuthCallback)
 
 	// Auth (session or JWT)
 	s.mux.HandleFunc("GET /auth/me", sm(s.handleMe))
@@ -188,30 +183,6 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("POST /billing/webhook", s.handleBillingWebhook)
 	s.mux.HandleFunc("GET /billing/transactions", sm(s.handleGetTransactions))
 
-	// AI Platform (mock endpoints)
-	s.mux.HandleFunc("GET /ai", sm(s.handleAIOverview))
-	s.mux.HandleFunc("GET /ai/models", sm(s.handleAIModels))
-	s.mux.HandleFunc("GET /ai/agents", sm(s.handleAIAgents))
-	s.mux.HandleFunc("GET /ai/gateway", sm(s.handleAIGateway))
-	s.mux.HandleFunc("GET /ai/inference-logs", sm(s.handleAIInferenceLogs))
-	s.mux.HandleFunc("GET /ai/vector-store", sm(s.handleAIVectorStore))
-
-	// Compute (mock endpoints)
-	s.mux.HandleFunc("GET /compute", sm(s.handleComputeOverview))
-	s.mux.HandleFunc("GET /compute/applications", sm(s.handleComputeApplications))
-	s.mux.HandleFunc("GET /compute/containers", sm(s.handleComputeContainers))
-	s.mux.HandleFunc("GET /compute/functions", sm(s.handleComputeFunctions))
-	s.mux.HandleFunc("GET /compute/schedules", sm(s.handleComputeSchedules))
-	s.mux.HandleFunc("GET /compute/workers", sm(s.handleComputeWorkers))
-
-	// Developer (mock endpoints)
-	s.mux.HandleFunc("GET /developer", sm(s.handleDeveloperOverview))
-	s.mux.HandleFunc("GET /developer/pipelines", sm(s.handleDeveloperPipelines))
-	s.mux.HandleFunc("GET /developer/workflows", sm(s.handleDeveloperWorkflows))
-	s.mux.HandleFunc("GET /developer/webhooks", sm(s.handleDeveloperWebhooks))
-	s.mux.HandleFunc("GET /developer/mcp", sm(s.handleDeveloperMCP))
-	s.mux.HandleFunc("GET /developer/sdks", sm(s.handleDeveloperSDKs))
-	s.mux.HandleFunc("GET /developer/cli", sm(s.handleDeveloperCLI))
 
 	// Console adapter (see console_api.go) — camelCase, display-ready payloads
 	// for frontend/. The /console/* variants reshape endpoints that already
@@ -229,40 +200,6 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("GET /console/api-keys", sm(s.handleConsoleAPIKeys))
 	s.mux.HandleFunc("GET /console/billing", sm(s.handleConsoleBilling))
 
-	// Networking (mock endpoints)
-	s.mux.HandleFunc("GET /networking", sm(s.handleNetworkingOverview))
-	s.mux.HandleFunc("GET /networking/api-gateway", sm(s.handleNetworkingAPIGateway))
-	s.mux.HandleFunc("GET /networking/load-balancers", sm(s.handleNetworkingLoadBalancers))
-	s.mux.HandleFunc("GET /networking/tunnels", sm(s.handleNetworkingTunnels))
-	s.mux.HandleFunc("GET /networking/domains", sm(s.handleNetworkingDomains))
-
-	// Observability (mock endpoints)
-	s.mux.HandleFunc("GET /observability", sm(s.handleObservabilityOverview))
-	s.mux.HandleFunc("GET /observability/metrics", sm(s.handleObservabilityMetrics))
-	s.mux.HandleFunc("GET /observability/logs", sm(s.handleObservabilityLogs))
-	s.mux.HandleFunc("GET /observability/traces", sm(s.handleObservabilityTraces))
-	s.mux.HandleFunc("GET /observability/alerts", sm(s.handleObservabilityAlerts))
-	s.mux.HandleFunc("GET /observability/incidents", sm(s.handleObservabilityIncidents))
-	s.mux.HandleFunc("GET /observability/status", sm(s.handleObservabilityStatus))
-
-	// Security (mock endpoints)
-	s.mux.HandleFunc("GET /security", sm(s.handleSecurityOverview))
-	s.mux.HandleFunc("GET /security/firewall", sm(s.handleSecurityFirewall))
-	s.mux.HandleFunc("GET /security/rate-limits", sm(s.handleSecurityRateLimits))
-	s.mux.HandleFunc("GET /security/bots", sm(s.handleSecurityBots))
-	s.mux.HandleFunc("GET /security/ssl", sm(s.handleSecuritySSL))
-
-	// Storage (mock endpoints)
-	s.mux.HandleFunc("GET /storage", sm(s.handleStorageOverview))
-	s.mux.HandleFunc("GET /storage/databases", sm(s.handleStorageDatabases))
-	s.mux.HandleFunc("GET /storage/buckets", sm(s.handleStorageBuckets))
-	s.mux.HandleFunc("GET /storage/kv", sm(s.handleStorageKV))
-	s.mux.HandleFunc("GET /storage/backups", sm(s.handleStorageBackups))
-
-	// Organization (mock endpoints)
-	s.mux.HandleFunc("GET /organization/permissions", sm(s.handleOrganizationPermissions))
-	s.mux.HandleFunc("GET /organization/sso", sm(s.handleOrganizationSSO))
-	s.mux.HandleFunc("GET /organization/teams", sm(s.handleOrganizationTeams))
 }
 
 // RegisterHub mounts the WebSocket endpoint on GET /ws.
@@ -500,87 +437,6 @@ func (s *Server) handleClerkExchange(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"token": token, "user": user, "org": org})
 }
 
-// GET /auth/google - redirects to Google OAuth
-func (s *Server) handleGoogleOAuth(w http.ResponseWriter, r *http.Request) {
-	clientID := os.Getenv("GOOGLE_CLIENT_ID")
-	if clientID == "" {
-		writeErr(w, http.StatusInternalServerError, "Google OAuth not configured")
-		return
-	}
-	redirectURI := os.Getenv("APP_URL")
-	if redirectURI == "" {
-		redirectURI = "http://localhost:5173"
-	}
-	redirectURI += "/auth/google/callback"
-	url := fmt.Sprintf("https://accounts.google.com/o/oauth2/v2/auth?client_id=%s&redirect_uri=%s&response_type=code&scope=openid%%20profile%%20email", clientID, redirectURI)
-	http.Redirect(w, r, url, http.StatusTemporaryRedirect)
-}
-
-// GET /auth/google/callback - handles Google OAuth callback
-func (s *Server) handleGoogleOAuthCallback(w http.ResponseWriter, r *http.Request) {
-	code := r.URL.Query().Get("code")
-	if code == "" {
-		writeErr(w, http.StatusBadRequest, "missing code")
-		return
-	}
-	// Exchange code for token (simplified - in production you'd make proper HTTP calls)
-	// For now, we'll create a mock user
-	email := "user@gmail.com" // In production, fetch from Google
-	user, err := s.tenants.GetUserByEmail(email)
-	if err != nil {
-		// Create new user
-		org := Org{ID: GenerateID(), Name: email + "'s Workspace", Slug: "workspace-" + GenerateID()[:6], CreatedAt: time.Now()}
-		s.tenants.CreateOrg(org)
-		user = User{ID: GenerateID(), OrgID: org.ID, Email: email, PasswordHash: "", Role: "owner", CreatedAt: time.Now()}
-		s.tenants.CreateUser(user)
-	}
-	token, _ := IssueToken(user)
-	sid, _ := s.sessions.Create(r.Context(), user)
-	s.sessions.SetCookie(w, sid)
-	org, _ := s.tenants.GetOrgByID(user.OrgID)
-	writeJSON(w, http.StatusOK, map[string]any{"token": token, "user": user, "org": org})
-}
-
-// GET /auth/github - redirects to GitHub OAuth
-func (s *Server) handleGitHubOAuth(w http.ResponseWriter, r *http.Request) {
-	clientID := os.Getenv("GITHUB_CLIENT_ID")
-	if clientID == "" {
-		writeErr(w, http.StatusInternalServerError, "GitHub OAuth not configured")
-		return
-	}
-	redirectURI := os.Getenv("APP_URL")
-	if redirectURI == "" {
-		redirectURI = "http://localhost:5173"
-	}
-	redirectURI += "/auth/github/callback"
-	url := fmt.Sprintf("https://github.com/login/oauth/authorize?client_id=%s&redirect_uri=%s&scope=user:email", clientID, redirectURI)
-	http.Redirect(w, r, url, http.StatusTemporaryRedirect)
-}
-
-// GET /auth/github/callback - handles GitHub OAuth callback
-func (s *Server) handleGitHubOAuthCallback(w http.ResponseWriter, r *http.Request) {
-	code := r.URL.Query().Get("code")
-	if code == "" {
-		writeErr(w, http.StatusBadRequest, "missing code")
-		return
-	}
-	// Exchange code for token (simplified - in production you'd make proper HTTP calls)
-	// For now, we'll create a mock user
-	email := "user@github.com" // In production, fetch from GitHub
-	user, err := s.tenants.GetUserByEmail(email)
-	if err != nil {
-		// Create new user
-		org := Org{ID: GenerateID(), Name: email + "'s Workspace", Slug: "workspace-" + GenerateID()[:6], CreatedAt: time.Now()}
-		s.tenants.CreateOrg(org)
-		user = User{ID: GenerateID(), OrgID: org.ID, Email: email, PasswordHash: "", Role: "owner", CreatedAt: time.Now()}
-		s.tenants.CreateUser(user)
-	}
-	token, _ := IssueToken(user)
-	sid, _ := s.sessions.Create(r.Context(), user)
-	s.sessions.SetCookie(w, sid)
-	org, _ := s.tenants.GetOrgByID(user.OrgID)
-	writeJSON(w, http.StatusOK, map[string]any{"token": token, "user": user, "org": org})
-}
 
 // GET /auth/me
 func (s *Server) handleMe(w http.ResponseWriter, r *http.Request) {
