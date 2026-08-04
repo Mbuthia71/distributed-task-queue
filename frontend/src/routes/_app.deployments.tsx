@@ -42,6 +42,53 @@ const frameworks = [
   { value: "auto", label: "Auto-detect", outputDir: "" },
 ];
 
+// Migration stage mapping for narrative deployment experience
+const migrationStages = [
+  { id: "queued", title: "The herd gathers at first light", subtext: "Waiting for a clear path" },
+  { id: "cloning", title: "Scouts return with supplies", subtext: "Cloning repository" },
+  { id: "installing", title: "Scouts return with supplies", subtext: "Pulling in dependencies" },
+  { id: "building", title: "Breaking camp, raising the frame", subtext: "Compiling and bundling" },
+  { id: "optimizing", title: "Trimming the load for the crossing", subtext: "Optimizing assets" },
+  { id: "deploying", title: "The herd moves out", subtext: "Deploying to edge" },
+  { id: "health_check", title: "Scouting the watering hole", subtext: "Confirming the ground is solid" },
+  { id: "live", title: "Arrived. The watering hole is full.", subtext: "Deployment is live" },
+  { id: "failed", title: "Migration stopped", subtext: "Deployment failed" },
+];
+
+function getMigrationStage(logs: string): { stage: typeof migrationStages[number]; details: string } {
+  const lowerLogs = logs.toLowerCase();
+  
+  if (lowerLogs.includes("error") || lowerLogs.includes("failed")) {
+    return { stage: migrationStages[8], details: "Deployment encountered an error" };
+  }
+  if (lowerLogs.includes("live") || lowerLogs.includes("deployed successfully")) {
+    return { stage: migrationStages[7], details: "Deployment is live" };
+  }
+  if (lowerLogs.includes("health check") || lowerLogs.includes("verifying")) {
+    return { stage: migrationStages[6], details: "Running health checks" };
+  }
+  if (lowerLogs.includes("deploying") || lowerLogs.includes("uploading")) {
+    return { stage: migrationStages[5], details: "Deploying to edge servers" };
+  }
+  if (lowerLogs.includes("optimizing") || lowerLogs.includes("minifying")) {
+    return { stage: migrationStages[4], details: "Optimizing build output" };
+  }
+  if (lowerLogs.includes("building") || lowerLogs.includes("compiling") || lowerLogs.includes("bundling")) {
+    return { stage: migrationStages[3], details: "Building project" };
+  }
+  if (lowerLogs.includes("installing") || lowerLogs.includes("npm install") || lowerLogs.includes("yarn")) {
+    return { stage: migrationStages[2], details: "Installing dependencies" };
+  }
+  if (lowerLogs.includes("cloning") || lowerLogs.includes("git clone")) {
+    return { stage: migrationStages[1], details: "Cloning repository" };
+  }
+  if (lowerLogs.includes("queued") || lowerLogs.includes("pending")) {
+    return { stage: migrationStages[0], details: "Waiting to start" };
+  }
+  
+  return { stage: migrationStages[0], details: "Initializing" };
+}
+
 function DeploymentsPage() {
   const { data: deployments, refetch } = useApiData(listDeployments, mockDeployments, []);
   const [showModal, setShowModal] = useState(false);
@@ -56,6 +103,7 @@ function DeploymentsPage() {
   const [logsModal, setLogsModal] = useState<{ id: string; name: string } | null>(null);
   const [logs, setLogs] = useState("");
   const [loadingLogs, setLoadingLogs] = useState(false);
+  const [showRawLogs, setShowRawLogs] = useState(false);
 
   async function handleCreate() {
     if (!repo.trim() || !name.trim()) return;
@@ -278,7 +326,11 @@ function DeploymentsPage() {
                   </td>
                   <td className="px-6 py-4">
                     <StatusPill
-                      status={d.status}
+                      status={
+                        d.status === "Deploying" || d.status === "queued" || d.status === "building"
+                          ? getMigrationStage(d.buildLogs || "").stage.title.split(" ").slice(0, 2).join(" ")
+                          : d.status
+                      }
                       tone={
                         d.status === "Live"
                           ? "success"
@@ -327,21 +379,80 @@ function DeploymentsPage() {
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-background/80 backdrop-blur-sm">
           <div className="neu-raised w-full max-w-4xl p-6">
             <div className="mb-4 flex items-center justify-between">
-              <h2 className="text-lg font-semibold text-foreground">Deployment Logs: {logsModal.name}</h2>
-              <button onClick={() => setLogsModal(null)} className="text-muted-foreground hover:text-foreground">
-                <X className="size-5" />
-              </button>
+              <h2 className="text-lg font-semibold text-foreground">Deployment: {logsModal.name}</h2>
+              <div className="flex items-center gap-2">
+                <button
+                  onClick={() => setShowRawLogs(!showRawLogs)}
+                  className="text-sm text-muted-foreground hover:text-foreground"
+                >
+                  {showRawLogs ? "View Migration" : "View Raw Logs"}
+                </button>
+                <button onClick={() => setLogsModal(null)} className="text-muted-foreground hover:text-foreground">
+                  <X className="size-5" />
+                </button>
+              </div>
             </div>
-            <div className="neu-inset max-h-[500px] overflow-auto rounded-lg bg-black p-4">
-              {loadingLogs ? (
-                <div className="flex items-center gap-2 text-sm text-muted-foreground">
-                  <Loader2 className="size-4 animate-spin" />
-                  Loading logs...
-                </div>
-              ) : (
-                <pre className="whitespace-pre-wrap text-xs text-green-400 font-mono">{logs}</pre>
-              )}
-            </div>
+            
+            {showRawLogs ? (
+              <div className="neu-inset max-h-[500px] overflow-auto rounded-lg bg-black p-4">
+                {loadingLogs ? (
+                  <div className="flex items-center gap-2 text-sm text-muted-foreground">
+                    <Loader2 className="size-4 animate-spin" />
+                    Loading logs...
+                  </div>
+                ) : (
+                  <pre className="whitespace-pre-wrap text-xs text-green-400 font-mono">{logs}</pre>
+                )}
+              </div>
+            ) : (
+              <div className="space-y-6">
+                {loadingLogs ? (
+                  <div className="flex items-center gap-2 text-sm text-muted-foreground">
+                    <Loader2 className="size-4 animate-spin" />
+                    Loading migration status...
+                  </div>
+                ) : (
+                  <>
+                    <div className="text-center">
+                      <h3 className="text-2xl font-semibold text-foreground mb-2">
+                        {getMigrationStage(logs).stage.title}
+                      </h3>
+                      <p className="text-sm text-muted-foreground">
+                        {getMigrationStage(logs).stage.subtext}
+                      </p>
+                    </div>
+                    
+                    <div className="flex items-center justify-center gap-2">
+                      {migrationStages.map((stage, idx) => {
+                        const currentStage = getMigrationStage(logs).stage;
+                        const isActive = stage.id === currentStage.id;
+                        const isCompleted = migrationStages.findIndex(s => s.id === currentStage.id) > idx;
+                        const isFailed = currentStage.id === "failed";
+                        
+                        return (
+                          <div
+                            key={stage.id}
+                            className={`h-2 w-8 rounded-full transition-all ${
+                              isFailed && stage.id === "failed"
+                                ? "bg-danger"
+                                : isActive
+                                ? "bg-primary"
+                                : isCompleted
+                                ? "bg-success"
+                                : "bg-muted"
+                            }`}
+                          />
+                        );
+                      })}
+                    </div>
+                    
+                    <div className="neu-inset max-h-[300px] overflow-auto rounded-lg bg-black p-4">
+                      <pre className="whitespace-pre-wrap text-xs text-green-400 font-mono">{logs}</pre>
+                    </div>
+                  </>
+                )}
+              </div>
+            )}
           </div>
         </div>
       )}
