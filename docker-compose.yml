@@ -8,7 +8,7 @@ services:
     environment:
       PORT: "8080"
       REDIS_URL: "redis://redis:6379"
-      DATABASE_URL: "postgres://postgres:postgres@postgres:5432/taskqueue?sslmode=require"
+      DATABASE_URL: "postgres://postgres:postgres@postgres:5432/taskqueue?sslmode=disable"
       WORKER_COUNT: "8"
       SERVER_IP: "${SERVER_IP:-178.105.152.34}"
       JWT_SECRET: "${JWT_SECRET}"
