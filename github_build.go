@@ -195,20 +195,24 @@ func (b *GitHubActionsBuilder) pushWorkflowBranch(headSHA, buildBranch, workflow
 	}
 
 	// Get base tree SHA
-	var commitResp struct {
-		Tree struct {
-			SHA string `json:"sha"`
-		} `json:"tree"`
-	}
+	var commitResp map[string]interface{}
 	if err := b.ghGet(api+"/git/commits/"+headSHA, &commitResp); err != nil {
 		return fmt.Errorf("get commit: %w", err)
 	}
-	log.Printf("DEBUG: commit tree SHA=%q", commitResp.Tree.SHA)
+	commitJSON, _ := json.Marshal(commitResp)
+	log.Printf("DEBUG: commit response=%s", string(commitJSON))
+	treeSHA := ""
+	if tree, ok := commitResp["tree"].(map[string]interface{}); ok {
+		if sha, ok := tree["sha"].(string); ok {
+			treeSHA = sha
+		}
+	}
+	log.Printf("DEBUG: extracted tree SHA=%q", treeSHA)
 
 	// Create new tree
 	var treeResp struct{ SHA string `json:"sha"` }
 	if err := b.ghPost(api+"/git/trees", map[string]interface{}{
-		"base_tree": commitResp.Tree.SHA,
+		"base_tree": treeSHA,
 		"tree": []map[string]string{{
 			"path": ".github/workflows/savannah-build.yml",
 			"mode": "100644",
