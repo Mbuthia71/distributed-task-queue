@@ -51,10 +51,12 @@ services:
       args:
         VITE_API_BASE_URL: "/api"
         VITE_CLERK_PUBLISHABLE_KEY: "${VITE_CLERK_PUBLISHABLE_KEY:-pk_live_Y2xlcmsuc2F2YW5uYWhjbG91ZC5jb20k}"
-    ports:
-      - "3000:3000"
     environment:
       PORT: "3000"
+      VITE_API_BASE_URL: "/api"
+      VITE_CLERK_PUBLISHABLE_KEY: "${VITE_CLERK_PUBLISHABLE_KEY:-pk_live_Y2xlcmsuc2F2YW5uYWhjbG91ZC5jb20k}"
+    ports:
+      - "3000:3000"
     depends_on:
       app:
         condition: service_started

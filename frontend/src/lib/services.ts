@@ -26,6 +26,22 @@ const mock = <T,>(value: T) => Promise.resolve(value);
 export const listDeployments = (): Promise<Deployment[]> =>
   USE_REAL_API ? apiFetch<Deployment[]>("/console/deployments") : mock(deployments);
 
+export const createDeployment = (repo: string, branch: string, name: string): Promise<Deployment> =>
+  USE_REAL_API
+    ? apiFetch<Deployment>("/deployments", { method: "POST", body: JSON.stringify({ repo, branch, name }) })
+    : mock({
+        id: `dep_${Math.random().toString(36).slice(2, 8)}`,
+        name,
+        branch,
+        status: "Deploying",
+        framework: "Vite / React",
+        commit: "abcdef1",
+        author: repo.split("/")[0] || "unknown",
+        region: "nbo1",
+        buildSeconds: 0,
+        deployedAt: new Date().toISOString(),
+      } as Deployment);
+
 export const listPipelines = (): Promise<Pipeline[]> =>
   USE_REAL_API ? apiFetch<Pipeline[]>("/pipelines") : mock(pipelines);
 
@@ -130,3 +146,21 @@ export interface RawApiKey {
 }
 
 export const listRawApiKeys = (): Promise<RawApiKey[]> => apiFetch<RawApiKey[]>("/api-keys");
+
+export const getDeploymentLogs = (id: string): Promise<string> =>
+  apiFetch<string>(`/deployments/${id}/logs`);
+
+export const getDeploymentEnvVars = (id: string): Promise<Record<string, string>> =>
+  apiFetch<Record<string, string>>(`/deployments/${id}/env-vars`);
+
+export const setDeploymentEnvVars = (id: string, envVars: Record<string, string>): Promise<void> =>
+  apiFetch<void>(`/deployments/${id}/env-vars`, { method: "PUT", body: JSON.stringify(envVars) });
+
+export const getDeploymentDomain = (id: string): Promise<{ domain: string; verified: boolean } | null> =>
+  apiFetch<{ domain: string; verified: boolean } | null>(`/deployments/${id}/domain`);
+
+export const setDeploymentDomain = (id: string, domain: string): Promise<void> =>
+  apiFetch<void>(`/deployments/${id}/domain`, { method: "POST", body: JSON.stringify({ domain }) });
+
+export const deleteDeploymentDomain = (id: string): Promise<void> =>
+  apiFetch<void>(`/deployments/${id}/domain`, { method: "DELETE" });

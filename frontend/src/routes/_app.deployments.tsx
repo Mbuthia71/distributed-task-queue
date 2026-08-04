@@ -1,10 +1,11 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { Rocket, Filter, MoreHorizontal, GitBranch } from "lucide-react";
+import { useState } from "react";
+import { Rocket, Filter, MoreHorizontal, GitBranch, X, Loader2, Github, Terminal, ExternalLink } from "lucide-react";
 import { SurfaceCard } from "@/components/Card";
 import { PageHeader } from "@/components/PageHeader";
 import { StatusPill } from "@/components/StatusPill";
 import { deployments as mockDeployments } from "@/lib/api";
-import { listDeployments } from "@/lib/services";
+import { listDeployments, createDeployment, getDeploymentLogs } from "@/lib/services";
 import { useApiData } from "@/hooks/useApiData";
 import { duration } from "@/lib/format";
 import { TimeAgo } from "@/components/TimeAgo";
@@ -24,7 +25,47 @@ const frameworkBadge: Record<string, string> = {
 };
 
 function DeploymentsPage() {
-  const { data: deployments } = useApiData(listDeployments, mockDeployments, []);
+  const { data: deployments, refetch } = useApiData(listDeployments, mockDeployments, []);
+  const [showModal, setShowModal] = useState(false);
+  const [repo, setRepo] = useState("");
+  const [branch, setBranch] = useState("main");
+  const [name, setName] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [logsModal, setLogsModal] = useState<{ id: string; name: string } | null>(null);
+  const [logs, setLogs] = useState("");
+  const [loadingLogs, setLoadingLogs] = useState(false);
+
+  async function handleCreate() {
+    if (!repo.trim() || !name.trim()) return;
+    setBusy(true);
+    try {
+      await createDeployment(repo.trim(), branch.trim(), name.trim());
+      setShowModal(false);
+      setRepo("");
+      setBranch("main");
+      setName("");
+      refetch();
+    } catch (err) {
+      alert(err instanceof Error ? err.message : "Failed to create deployment");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleViewLogs(id: string, name: string) {
+    setLogsModal({ id, name });
+    setLoadingLogs(true);
+    setLogs("");
+    try {
+      const logData = await getDeploymentLogs(id);
+      setLogs(logData || "No logs available");
+    } catch (err) {
+      setLogs("Failed to load logs");
+    } finally {
+      setLoadingLogs(false);
+    }
+  }
+
   return (
     <div>
       <PageHeader
@@ -36,12 +77,82 @@ function DeploymentsPage() {
             <button className="inline-flex items-center gap-2 rounded-full border border-border bg-card px-4 py-2 text-sm font-medium text-foreground hover:bg-muted">
               <Filter className="size-4" /> Filter
             </button>
-            <button className="inline-flex items-center gap-2 rounded-full bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:brightness-110">
+            <button onClick={() => setShowModal(true)} className="inline-flex items-center gap-2 rounded-full bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:brightness-110">
               <Rocket className="size-4" /> New deployment
             </button>
           </>
         }
       />
+
+      {showModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-background/80 backdrop-blur-sm">
+          <div className="neu-raised w-full max-w-md p-6">
+            <div className="mb-4 flex items-center justify-between">
+              <h2 className="text-lg font-semibold text-foreground">New Deployment</h2>
+              <button onClick={() => setShowModal(false)} className="text-muted-foreground hover:text-foreground">
+                <X className="size-5" />
+              </button>
+            </div>
+            <div className="space-y-4">
+              <div>
+                <label className="mb-2 block text-sm text-muted-foreground">GitHub Repository</label>
+                <div className="relative">
+                  <Github className="pointer-events-none absolute left-4 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+                  <input
+                    type="text"
+                    value={repo}
+                    onChange={(e) => setRepo(e.target.value)}
+                    placeholder="owner/repo"
+                    className="neu-inset h-12 w-full pl-11 pr-4 text-sm text-foreground placeholder:text-muted-foreground focus:outline-none"
+                  />
+                </div>
+              </div>
+              <div>
+                <label className="mb-2 block text-sm text-muted-foreground">Branch</label>
+                <div className="relative">
+                  <GitBranch className="pointer-events-none absolute left-4 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+                  <input
+                    type="text"
+                    value={branch}
+                    onChange={(e) => setBranch(e.target.value)}
+                    placeholder="main"
+                    className="neu-inset h-12 w-full pl-11 pr-4 text-sm text-foreground placeholder:text-muted-foreground focus:outline-none"
+                  />
+                </div>
+              </div>
+              <div>
+                <label className="mb-2 block text-sm text-muted-foreground">Project Name</label>
+                <div className="relative">
+                  <Rocket className="pointer-events-none absolute left-4 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+                  <input
+                    type="text"
+                    value={name}
+                    onChange={(e) => setName(e.target.value)}
+                    placeholder="my-awesome-project"
+                    className="neu-inset h-12 w-full pl-11 pr-4 text-sm text-foreground placeholder:text-muted-foreground focus:outline-none"
+                  />
+                </div>
+              </div>
+              <div className="flex gap-3 pt-2">
+                <button
+                  onClick={() => setShowModal(false)}
+                  disabled={busy}
+                  className="flex-1 rounded-full border border-border px-4 py-2.5 text-sm font-medium text-foreground hover:bg-muted disabled:opacity-50"
+                >
+                  Cancel
+                </button>
+                <button
+                  onClick={handleCreate}
+                  disabled={busy || !repo.trim() || !name.trim()}
+                  className="flex-1 rounded-full bg-primary px-4 py-2.5 text-sm font-medium text-primary-foreground hover:brightness-110 disabled:opacity-50"
+                >
+                  {busy ? <Loader2 className="inline size-4 animate-spin" /> : "Deploy"}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
 
       <SurfaceCard className="p-0 overflow-hidden">
         <div className="overflow-x-auto">
@@ -101,9 +212,27 @@ function DeploymentsPage() {
                   <td className="num px-6 py-4 text-xs text-muted-foreground">{duration(d.buildSeconds)}</td>
                   <td className="px-6 py-4 text-xs text-muted-foreground"><TimeAgo iso={d.deployedAt} /></td>
                   <td className="px-6 py-4 text-right">
-                    <button className="grid size-7 place-items-center rounded-md text-muted-foreground hover:bg-muted">
-                      <MoreHorizontal className="size-4" />
-                    </button>
+                    <div className="flex items-center justify-end gap-2">
+                      <button
+                        onClick={() => handleViewLogs(d.id, d.name)}
+                        className="grid size-7 place-items-center rounded-md text-muted-foreground hover:bg-muted"
+                        title="View logs"
+                      >
+                        <Terminal className="size-4" />
+                      </button>
+                      <a
+                        href={`https://${d.name.toLowerCase().replace(/\s+/g, '-')}.savannahcloud.com`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="grid size-7 place-items-center rounded-md text-muted-foreground hover:bg-muted"
+                        title="Open site"
+                      >
+                        <ExternalLink className="size-4" />
+                      </a>
+                      <button className="grid size-7 place-items-center rounded-md text-muted-foreground hover:bg-muted">
+                        <MoreHorizontal className="size-4" />
+                      </button>
+                    </div>
                   </td>
                 </tr>
               ))}
@@ -111,6 +240,29 @@ function DeploymentsPage() {
           </table>
         </div>
       </SurfaceCard>
+
+      {logsModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-background/80 backdrop-blur-sm">
+          <div className="neu-raised w-full max-w-4xl p-6">
+            <div className="mb-4 flex items-center justify-between">
+              <h2 className="text-lg font-semibold text-foreground">Deployment Logs: {logsModal.name}</h2>
+              <button onClick={() => setLogsModal(null)} className="text-muted-foreground hover:text-foreground">
+                <X className="size-5" />
+              </button>
+            </div>
+            <div className="neu-inset max-h-[500px] overflow-auto rounded-lg bg-black p-4">
+              {loadingLogs ? (
+                <div className="flex items-center gap-2 text-sm text-muted-foreground">
+                  <Loader2 className="size-4 animate-spin" />
+                  Loading logs...
+                </div>
+              ) : (
+                <pre className="whitespace-pre-wrap text-xs text-green-400 font-mono">{logs}</pre>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

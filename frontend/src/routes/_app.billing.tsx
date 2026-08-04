@@ -19,6 +19,9 @@ import {
   Timer,
   Wallet,
   Zap,
+  Plus,
+  X,
+  Loader2,
 } from "lucide-react";
 import { SectionLabel } from "@/components/Card";
 import { PageHeader } from "@/components/PageHeader";
@@ -84,6 +87,9 @@ function UsageMeter({
 function BillingPage() {
   const [range, setRange] = useState<(typeof ranges)[number]>("Month");
   const { data: fetchedBilling } = useApiData(getBilling, mockBilling, []);
+  const [showPaymentModal, setShowPaymentModal] = useState(false);
+  const [addingPayment, setAddingPayment] = useState(false);
+  const [email, setEmail] = useState("");
   // The real endpoint may not have card/renewal data populated yet — fall back
   // to mock display values for those specific fields rather than crashing.
   const billing = {
@@ -93,6 +99,29 @@ function BillingPage() {
   };
   const pct = billing.planCompletionPct;
   const dash = 2 * Math.PI * 34;
+
+  async function handleAddPaymentMethod() {
+    if (!email.trim()) return;
+    setAddingPayment(true);
+    try {
+      // Initialize Paystack payment
+      const response = await fetch("/api/billing/initialize", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email: email.trim() }),
+      });
+      const data = await response.json();
+      if (data.authorization_url) {
+        window.location.href = data.authorization_url;
+      } else {
+        alert("Failed to initialize payment");
+      }
+    } catch (err) {
+      alert("Failed to add payment method");
+    } finally {
+      setAddingPayment(false);
+    }
+  }
 
   return (
     <div>
@@ -111,7 +140,13 @@ function BillingPage() {
             >
               <div className="flex items-start justify-between">
                 <div className="h-8 w-11 rounded-md bg-linear-to-br from-warning to-warning-soft opacity-90" />
-                <Radio className="size-5 rotate-90 text-anchor-foreground/70" />
+                <button
+                  onClick={() => setShowPaymentModal(true)}
+                  className="neu-soft neu-pressable grid size-8 place-items-center rounded-full text-anchor-foreground/70 hover:text-anchor-foreground"
+                  title="Add payment method"
+                >
+                  <Plus className="size-4" />
+                </button>
               </div>
               <div className="num mt-8 text-lg tracking-[0.14em] text-anchor-foreground">
                 {billing.card.number}
@@ -364,6 +399,50 @@ function BillingPage() {
           </table>
         </div>
       </div>
+
+      {showPaymentModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-background/80 backdrop-blur-sm">
+          <div className="neu-raised w-full max-w-md p-6">
+            <div className="mb-4 flex items-center justify-between">
+              <h2 className="text-lg font-semibold text-foreground">Add Payment Method</h2>
+              <button onClick={() => setShowPaymentModal(false)} className="text-muted-foreground hover:text-foreground">
+                <X className="size-5" />
+              </button>
+            </div>
+            <div className="space-y-4">
+              <div>
+                <label className="mb-2 block text-sm text-muted-foreground">Email Address</label>
+                <input
+                  type="email"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  placeholder="you@example.com"
+                  className="neu-inset h-12 w-full px-4 text-sm text-foreground placeholder:text-muted-foreground focus:outline-none"
+                />
+              </div>
+              <p className="text-xs text-muted-foreground">
+                You will be redirected to Paystack to securely add your payment method.
+              </p>
+              <div className="flex gap-3 pt-2">
+                <button
+                  onClick={() => setShowPaymentModal(false)}
+                  disabled={addingPayment}
+                  className="flex-1 rounded-full border border-border px-4 py-2.5 text-sm font-medium text-foreground hover:bg-muted disabled:opacity-50"
+                >
+                  Cancel
+                </button>
+                <button
+                  onClick={handleAddPaymentMethod}
+                  disabled={addingPayment || !email.trim()}
+                  className="flex-1 rounded-full bg-primary px-4 py-2.5 text-sm font-medium text-primary-foreground hover:brightness-110 disabled:opacity-50"
+                >
+                  {addingPayment ? <Loader2 className="inline size-4 animate-spin" /> : "Continue to Paystack"}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
