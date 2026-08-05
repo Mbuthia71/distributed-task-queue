@@ -185,6 +185,32 @@ func (b *GitHubActionsBuilder) dispatchWorkflow() error {
 	})
 }
 
+// dispatchMatrixWorkflow triggers a matrix workflow for monorepo builds.
+// It passes a JSON-encoded list of services as a matrix input.
+func (b *GitHubActionsBuilder) dispatchMatrixWorkflow(services []Service) error {
+	return retryWithBackoff(3, 1*time.Second, 10*time.Second, func() error {
+		url := fmt.Sprintf("https://api.github.com/repos/%s/%s/actions/workflows/savannah-runner.yml/dispatches",
+			b.runnerOwner(), b.runnerRepo())
+		
+		// Convert services to JSON for matrix input
+		servicesJSON, err := json.Marshal(services)
+		if err != nil {
+			return fmt.Errorf("marshal services: %w", err)
+		}
+		
+		var out interface{}
+		return b.ghPost(url, map[string]interface{}{
+			"ref": "master",
+			"inputs": map[string]string{
+				"target_repo":   fmt.Sprintf("%s/%s", b.owner, b.repo),
+				"target_branch": b.branch,
+				"services":      string(servicesJSON),
+				"matrix_mode":   "true",
+			},
+		}, &out)
+	})
+}
+
 func (b *GitHubActionsBuilder) waitForRun(after time.Time, timeout time.Duration) (int64, error) {
 	deadline := time.Now().Add(timeout)
 	url := fmt.Sprintf("https://api.github.com/repos/%s/%s/actions/workflows/savannah-runner.yml/runs?event=workflow_dispatch&per_page=5",
@@ -207,6 +233,60 @@ func (b *GitHubActionsBuilder) waitForRun(after time.Time, timeout time.Duration
 		}
 	}
 	return 0, fmt.Errorf("timed out waiting for workflow run after %s", timeout)
+}
+
+// waitForMatrixCompletion waits for all matrix jobs to complete.
+// Returns a map of service name to completion status.
+func (b *GitHubActionsBuilder) waitForMatrixCompletion(runID int64, services []Service, timeout time.Duration) (map[string]bool, error) {
+	deadline := time.Now().Add(timeout)
+	results := make(map[string]bool)
+	
+	for _, svc := range services {
+		results[svc.Name] = false
+	}
+	
+	for time.Now().Before(deadline) {
+		time.Sleep(5 * time.Second)
+		url := fmt.Sprintf("https://api.github.com/repos/%s/%s/actions/runs/%d/jobs",
+			b.runnerOwner(), b.runnerRepo(), runID)
+		
+		var resp struct {
+			Jobs []struct {
+				Name   string `json:"name"`
+				Status string `json:"status"`
+				Conclusion string `json:"conclusion"`
+			} `json:"jobs"`
+		}
+		
+		if err := b.ghGet(url, &resp); err != nil {
+			continue
+		}
+		
+		// Check each job against our services
+		for _, job := range resp.Jobs {
+			for _, svc := range services {
+				if strings.Contains(job.Name, svc.Name) {
+					if job.Status == "completed" {
+						results[svc.Name] = job.Conclusion == "success"
+					}
+				}
+			}
+		}
+		
+		// Check if all are complete
+		allComplete := true
+		for _, complete := range results {
+			if !complete {
+				allComplete = false
+				break
+			}
+		}
+		if allComplete {
+			return results, nil
+		}
+	}
+	
+	return results, fmt.Errorf("timed out waiting for matrix completion after %s", timeout)
 }
 
 func (b *GitHubActionsBuilder) waitForCompletion(runID int64, timeout time.Duration) error {
