@@ -419,3 +419,73 @@ func (s *PostgresStore) DeleteMonorepoDeployment(id, orgID string) error {
 	_, err := s.db.Exec(`DELETE FROM monorepo_deployments WHERE id=$1 AND org_id=$2`, id, orgID)
 	return err
 }
+
+// --- Port Allocation ---------------------------------------------------------
+
+// AllocatePorts allocates unique ports for a list of services using transactional locking.
+// Returns a map of service name to allocated port.
+func (s *PostgresStore) AllocatePorts(services []Service, deploymentID string) (map[string]int, error) {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return nil, fmt.Errorf("begin transaction: %w", err)
+	}
+	defer tx.Rollback()
+
+	portMap := make(map[string]int)
+	startPort := 8000 // Start allocating from port 8000
+
+	for _, svc := range services {
+		// Find next available port
+		var port int
+		for port = startPort; port < 9000; port++ {
+			var exists bool
+			err := tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM ports WHERE port=$1)`, port).Scan(&exists)
+			if err != nil {
+				continue
+			}
+			if !exists {
+				break
+			}
+		}
+
+		if port >= 9000 {
+			return nil, fmt.Errorf("no available ports in range 8000-9000")
+		}
+
+		// Allocate the port
+		_, err = tx.Exec(`
+			INSERT INTO ports (port, service_id, deployment_id, allocated_at)
+			VALUES ($1, $2, $3, NOW())`,
+			port, svc.Name, deploymentID)
+		if err != nil {
+			return nil, fmt.Errorf("allocate port %d: %w", port, err)
+		}
+
+		portMap[svc.Name] = port
+		startPort = port + 1
+	}
+
+	if err := tx.Commit(); err != nil {
+		return nil, fmt.Errorf("commit transaction: %w", err)
+	}
+
+	return portMap, nil
+}
+
+// ReleasePorts releases all ports allocated to a deployment.
+func (s *PostgresStore) ReleasePorts(deploymentID string) error {
+	_, err := s.db.Exec(`DELETE FROM ports WHERE deployment_id=$1`, deploymentID)
+	return err
+}
+
+// GetServicePort returns the allocated port for a specific service.
+func (s *PostgresStore) GetServicePort(serviceName, deploymentID string) (int, error) {
+	var port int
+	err := s.db.QueryRow(`
+		SELECT port FROM ports WHERE service_id=$1 AND deployment_id=$2`,
+		serviceName, deploymentID).Scan(&port)
+	if err == sql.ErrNoRows {
+		return 0, ErrJobNotFound
+	}
+	return port, err
+}

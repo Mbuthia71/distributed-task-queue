@@ -199,3 +199,11 @@ CREATE TABLE IF NOT EXISTS monorepo_deployments (
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+
+CREATE TABLE IF NOT EXISTS ports (
+    port      INTEGER PRIMARY KEY,
+    service_id TEXT NOT NULL,
+    deployment_id TEXT NOT NULL,
+    allocated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    UNIQUE (port)
+);
