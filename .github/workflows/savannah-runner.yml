@@ -69,18 +69,18 @@ jobs:
         if: inputs.build_mode == 'docker'
         run: |
           if [ -f go.mod ]; then
-            # Find the directory containing main.go or cmd/
-            BUILD_PATH="."
-            if [ -d "cmd" ]; then
-              BUILD_PATH="./cmd"
-            elif [ -f "main.go" ]; then
-              BUILD_PATH="."
-            else
-              # Search for main.go in subdirectories
-              MAIN_DIR=$(find . -name "main.go" -type f | head -1)
-              if [ -n "$MAIN_DIR" ]; then
-                BUILD_PATH=$(dirname "$MAIN_DIR")
+            # Search for main.go files anywhere in the project
+            MAIN_FILE=$(find . -name "main.go" -type f | head -1)
+            if [ -n "$MAIN_FILE" ]; then
+              BUILD_PATH=$(dirname "$MAIN_FILE")
+              # Remove leading ./
+              BUILD_PATH=${BUILD_PATH#./}
+              # If empty, use .
+              if [ -z "$BUILD_PATH" ]; then
+                BUILD_PATH="."
               fi
+            else
+              BUILD_PATH="."
             fi
             echo "BUILD_PATH=$BUILD_PATH" >> $GITHUB_ENV
             echo "Detected build path: $BUILD_PATH"
