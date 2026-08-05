@@ -22,6 +22,10 @@ on:
         description: "path to Dockerfile (for docker mode)"
         required: false
         default: "Dockerfile"
+      root_dir:
+        description: "root directory of the project (for monorepos)"
+        required: false
+        default: "."
 
 jobs:
   build:
@@ -33,6 +37,10 @@ jobs:
           repository: ${{ inputs.target_repo }}
           ref: ${{ inputs.target_branch }}
           token: ${{ secrets.BUILD_PAT }}
+      
+      - name: Change to root directory
+        if: inputs.root_dir != '.'
+        run: cd ${{ inputs.root_dir }}
       
       - name: Build static site (Node.js)
         if: inputs.build_mode == 'static'

@@ -185,6 +185,7 @@ func (b *GitHubActionsBuilder) dispatchWorkflow() error {
 			"target_repo":   fmt.Sprintf("%s/%s", b.owner, b.repo),
 			"target_branch": b.branch,
 			"build_mode":    buildMode,
+			"root_dir":      ".",
 		}
 		
 		if buildMode == "static" {
