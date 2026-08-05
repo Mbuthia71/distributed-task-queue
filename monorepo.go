@@ -62,7 +62,7 @@ func DetectMonorepo(repoDir string) ([]Service, error) {
 			}
 
 			// Detect framework for this service
-			fw := detectProjectType(path)
+			fw := string(detectProjectType(path))
 
 			// Derive service name from path
 			name := strings.ToLower(strings.ReplaceAll(filepath.Base(path), "_", "-"))
