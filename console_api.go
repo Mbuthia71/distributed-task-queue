@@ -1,5 +1,12 @@
 package taskqueue
 
+import (
+	"encoding/json"
+	"net/http"
+	"strings"
+	"time"
+)
+
 // Console API adapter.
 //
 // The Savannah Cloud console (frontend/) is a design-led client that expects
@@ -12,13 +19,6 @@ package taskqueue
 // the platform does not track yet returns a well-formed empty payload rather
 // than fabricated numbers, so the console renders its empty states instead of
 // lying to the operator.
-
-import (
-	"encoding/json"
-	"net/http"
-	"strings"
-	"time"
-)
 
 // The platform currently runs a single region.
 const consoleRegion = "nbo1"
@@ -80,16 +80,42 @@ func consoleFramework(f string) string {
 		return "Next.js"
 	case "vite", "react", "vite-react", "vite/react":
 		return "Vite / React"
+	case "cra", "create-react-app":
+		return "Create React App"
+	case "tanstack-start":
+		return "TanStack Start"
+	case "nuxt":
+		return "Nuxt 3"
 	case "svelte", "sveltekit":
 		return "SvelteKit"
+	case "remix":
+		return "Remix"
+	case "astro":
+		return "Astro"
 	case "python":
 		return "Python"
-	case "rust":
-		return "Rust"
+	case "django":
+		return "Django"
+	case "fastapi":
+		return "FastAPI"
+	case "laravel":
+		return "Laravel"
 	case "go", "golang":
 		return "Go"
-	default:
+	case "rust":
+		return "Rust"
+	case "nestjs":
+		return "NestJS"
+	case "springboot":
+		return "Spring Boot"
+	case "node-api", "node":
 		return "Node API"
+	case "static":
+		return "Static"
+	case "auto", "":
+		return "Auto-detect"
+	default:
+		return f // Return as-is if unknown
 	}
 }
 
@@ -183,6 +209,63 @@ func (s *Server) handleConsoleDeployments(w http.ResponseWriter, r *http.Request
 		return
 	}
 	writeJSON(w, http.StatusOK, list)
+}
+
+// POST /console/deployments/:id/retry — retry a failed deployment
+func (s *Server) handleConsoleRetryDeployment(w http.ResponseWriter, r *http.Request) {
+	claims, _ := ClaimsFromCtx(r.Context())
+	id := r.PathValue("id")
+	pg, ok := s.tenants.(*PostgresStore)
+	if !ok {
+		writeErr(w, http.StatusNotImplemented, "not supported")
+		return
+	}
+	// Get the deployment to retry
+	dep, err := pg.GetDeployment(id, claims.OrgID)
+	if err != nil {
+		writeErr(w, http.StatusNotFound, "deployment not found")
+		return
+	}
+	// Re-trigger deployment by creating a new job
+	// This will re-use the same deployment ID to update it
+	jobID := GenerateID()
+	params := map[string]interface{}{
+		"deployment_id": id,
+		"repo":          dep.Repo,
+		"branch":        dep.Branch,
+		"slug":          dep.Slug,
+		"framework":     string(dep.Framework),
+		"env_vars":      dep.EnvVars,
+	}
+	jobData, _ := json.Marshal(params)
+	job := Job{
+		ID:        jobID,
+		OrgID:     claims.OrgID,
+		Type:      "git_deploy",
+		Payload:   jobData,
+		Status:    StatusPending,
+		Priority:  0,
+		CreatedAt: time.Now(),
+		UpdatedAt: time.Now(),
+	}
+	_ = s.queue.Push(job)
+	writeJSON(w, http.StatusOK, map[string]string{"status": "retrying", "job_id": jobID})
+}
+
+// DELETE /console/deployments/:id — delete a deployment
+func (s *Server) handleConsoleDeleteDeployment(w http.ResponseWriter, r *http.Request) {
+	claims, _ := ClaimsFromCtx(r.Context())
+	id := r.PathValue("id")
+	pg, ok := s.tenants.(*PostgresStore)
+	if !ok {
+		writeErr(w, http.StatusNotImplemented, "not supported")
+		return
+	}
+	if err := pg.DeleteDeployment(id, claims.OrgID); err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"status": "deleted"})
 }
 
 // GET /console/api-keys — console-shaped view of GET /api-keys.

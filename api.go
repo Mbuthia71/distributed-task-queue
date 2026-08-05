@@ -197,6 +197,8 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("GET /monitoring", sm(s.handleConsoleMonitoring))
 	s.mux.HandleFunc("GET /approvals", sm(s.handleConsoleApprovals))
 	s.mux.HandleFunc("GET /console/deployments", sm(s.handleConsoleDeployments))
+	s.mux.HandleFunc("POST /console/deployments/{id}/retry", sm(s.handleConsoleRetryDeployment))
+	s.mux.HandleFunc("DELETE /console/deployments/{id}", sm(s.handleConsoleDeleteDeployment))
 	s.mux.HandleFunc("GET /console/api-keys", sm(s.handleConsoleAPIKeys))
 	s.mux.HandleFunc("GET /console/billing", sm(s.handleConsoleBilling))
 

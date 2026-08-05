@@ -27,9 +27,9 @@ import { SectionLabel } from "@/components/Card";
 import { PageHeader } from "@/components/PageHeader";
 import { StatusPill } from "@/components/StatusPill";
 import { billing as mockBilling } from "@/lib/api";
-import { getBilling } from "@/lib/services";
+import { getBilling, initializePayment } from "@/lib/services";
 import { useApiData } from "@/hooks/useApiData";
-import { USD, Num, formatDate } from "@/lib/format";
+import { KES, Num, formatDate } from "@/lib/format";
 
 export const Route = createFileRoute("/_app/billing")({
   head: () => ({
@@ -104,20 +104,17 @@ function BillingPage() {
     if (!email.trim()) return;
     setAddingPayment(true);
     try {
-      // Initialize Paystack payment
-      const response = await fetch("/api/billing/initialize", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email: email.trim() }),
-      });
-      const data = await response.json();
+      // Initialize Paystack payment with default plan
+      const data = await initializePayment("starter");
       if (data.authorization_url) {
         window.location.href = data.authorization_url;
-      } else {
-        alert("Failed to initialize payment");
+      } else if (data.status === "ok") {
+        // Free plan, no payment needed
+        setShowPaymentModal(false);
+        window.location.reload();
       }
     } catch (err) {
-      alert("Failed to add payment method");
+      alert(err instanceof Error ? err.message : "Failed to initialize payment");
     } finally {
       setAddingPayment(false);
     }
@@ -130,64 +127,26 @@ function BillingPage() {
       <div className="grid gap-6 xl:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)]">
         {/* Left column */}
         <div className="space-y-6">
-          <div className="grid gap-5 md:grid-cols-[minmax(0,0.9fr)_minmax(0,1.15fr)]">
-            {/* Payment card */}
-            <motion.div
-              initial={{ opacity: 0, y: 10 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.45 }}
-              className="card-anchor relative overflow-hidden p-6"
-            >
-              <div className="flex items-start justify-between">
-                <div className="h-8 w-11 rounded-md bg-linear-to-br from-warning to-warning-soft opacity-90" />
-                <button
-                  onClick={() => setShowPaymentModal(true)}
-                  className="neu-soft neu-pressable grid size-8 place-items-center rounded-full text-anchor-foreground/70 hover:text-anchor-foreground"
-                  title="Add payment method"
-                >
-                  <Plus className="size-4" />
-                </button>
+          {/* Payment method */}
+          <div className="neu-raised p-6">
+            <div className="mb-4 flex items-center justify-between">
+              <SectionLabel>Payment method</SectionLabel>
+              <button
+                onClick={() => setShowPaymentModal(true)}
+                className="inline-flex items-center gap-2 rounded-full bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:brightness-110"
+              >
+                <Plus className="size-4" /> Add Payment Method
+              </button>
+            </div>
+            <div className="flex items-center gap-3 text-sm">
+              <div className="neu-soft grid size-10 place-items-center rounded-2xl">
+                <Gauge className="size-4 text-foreground" />
               </div>
-              <div className="num mt-8 text-lg tracking-[0.14em] text-anchor-foreground">
-                {billing.card.number}
-              </div>
-              <div className="mt-6 flex items-end justify-between">
-                <div>
-                  <div className="text-[9px] uppercase tracking-widest text-anchor-foreground/50">
-                    Card holder
-                  </div>
-                  <div className="text-sm font-medium">{billing.card.holder}</div>
+              <div>
+                <div className="font-medium text-foreground">Paystack</div>
+                <div className="text-xs text-muted-foreground">
+                  Renews {formatDate(billing.renewalDate)}
                 </div>
-                <div className="text-right">
-                  <div className="text-[9px] uppercase tracking-widest text-anchor-foreground/50">
-                    Expires
-                  </div>
-                  <div className="num text-sm font-medium">{billing.card.expires}</div>
-                </div>
-              </div>
-              <div className="absolute bottom-5 right-6 flex items-center">
-                <span className="size-6 rounded-full bg-danger/80" />
-                <span className="-ml-2.5 size-6 rounded-full bg-warning/80" />
-              </div>
-            </motion.div>
-
-            {/* Upcoming payments */}
-            <div>
-              <SectionLabel>Upcoming payments</SectionLabel>
-              <div className="grid gap-4 sm:grid-cols-2">
-                {billing.upcoming.map((u, i) => (
-                  <div key={u.id} className="neu-raised p-5 text-center">
-                    <div className="mx-auto grid size-11 place-items-center rounded-2xl bg-primary text-primary-foreground">
-                      {i === 0 ? <Briefcase className="size-5" /> : <Zap className="size-5" />}
-                    </div>
-                    <div className="mt-3 text-sm font-semibold text-foreground">{u.label}</div>
-                    <div className="mt-0.5 text-[11px] text-muted-foreground">{u.detail}</div>
-                    <div className="num mt-2 text-sm font-bold text-foreground">{USD(u.amount, { decimals: 0 })}</div>
-                    <div className="mt-1 text-[10px] text-muted-foreground">
-                      due {formatDate(u.dueAt)}
-                    </div>
-                  </div>
-                ))}
               </div>
             </div>
           </div>
@@ -215,7 +174,7 @@ function BillingPage() {
                       <div className="truncate text-sm font-medium text-foreground">{t.label}</div>
                       <div className="text-[11px] text-muted-foreground">{formatDate(t.at, true)}</div>
                     </div>
-                    <div className="num text-sm font-semibold text-foreground">{USD(t.amount, { decimals: 0 })}</div>
+                    <div className="num text-sm font-semibold text-foreground">{KES(t.amount, { decimals: 0 })}</div>
                   </div>
                 );
               })}
@@ -242,7 +201,7 @@ function BillingPage() {
               <MoreVertical className="size-4 text-muted-foreground" />
             </div>
             <div className="num mt-2 text-3xl font-bold text-foreground">
-              {USD(billing.savedThisMonthUsd, { decimals: 2 })}
+              {KES(billing.savedThisMonthUsd, { decimals: 2 })}
             </div>
 
             <div className="neu-inset mt-4 flex items-center gap-1 p-1">
@@ -285,7 +244,7 @@ function BillingPage() {
                       boxShadow: "6px 6px 16px var(--neu-dark)",
                       fontSize: 12,
                     }}
-                    formatter={(v: number) => [USD(v, { decimals: 0 }), "Spend"]}
+                    formatter={(v: number) => [KES(v, { decimals: 0 }), "Spend"]}
                   />
                   <Area
                     type="monotone"
@@ -305,7 +264,7 @@ function BillingPage() {
               <div className="text-xs text-anchor-foreground/60">Plan for {new Date(billing.renewalDate).getFullYear()}</div>
               <div className="display text-2xl">Completed</div>
               <div className="num mt-2 text-xs text-anchor-foreground/60">
-                {billing.plan} · {billing.seats} seats · {USD(billing.planSeatPriceUsd, { decimals: 0 })}/seat
+                {billing.plan} · {billing.seats} seats · {KES(billing.planSeatPriceUsd, { decimals: 0 })}/seat
               </div>
             </div>
             <svg viewBox="0 0 80 80" className="size-24 shrink-0 -rotate-90">
@@ -381,7 +340,7 @@ function BillingPage() {
                 <tr key={inv.id} className="border-b border-border/60 last:border-0">
                   <td className="px-6 py-4 font-medium text-foreground">{inv.period}</td>
                   <td className="px-6 py-4 text-xs text-muted-foreground">{formatDate(inv.issuedAt)}</td>
-                  <td className="num px-6 py-4 text-right font-medium">{USD(inv.amount)}</td>
+                  <td className="num px-6 py-4 text-right font-medium">{KES(inv.amount)}</td>
                   <td className="px-6 py-4">
                     <StatusPill
                       status={inv.status}

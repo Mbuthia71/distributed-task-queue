@@ -116,6 +116,12 @@ export const getMonitoring = (): Promise<typeof monitoring> =>
 export const getBilling = (): Promise<typeof billing> =>
   USE_REAL_API ? apiFetch<typeof billing>("/console/billing") : mock(billing);
 
+export const initializePayment = (planId: string): Promise<{ status: string; plan?: string; authorization_url?: string; reference?: string }> =>
+  apiFetch<{ status: string; plan?: string; authorization_url?: string; reference?: string }>("/billing/initialize", {
+    method: "POST",
+    body: JSON.stringify({ plan_id: planId }),
+  });
+
 // ---- Console/terminal-only helpers (hit the raw core API directly) ----
 export interface StatusComponent {
   id: string;
@@ -162,6 +168,16 @@ export const getDeploymentLogs = (id: string): Promise<string> =>
 
 export const getDeploymentEnvVars = (id: string): Promise<Record<string, string>> =>
   apiFetch<Record<string, string>>(`/deployments/${id}/env-vars`);
+
+export const retryDeployment = (id: string): Promise<{ status: string; job_id: string }> =>
+  apiFetch<{ status: string; job_id: string }>(`/console/deployments/${id}/retry`, {
+    method: "POST",
+  });
+
+export const deleteDeployment = (id: string): Promise<{ status: string }> =>
+  apiFetch<{ status: string }>(`/console/deployments/${id}`, {
+    method: "DELETE",
+  });
 
 export const setDeploymentEnvVars = (id: string, envVars: Record<string, string>): Promise<void> =>
   apiFetch<void>(`/deployments/${id}/env-vars`, { method: "PUT", body: JSON.stringify(envVars) });

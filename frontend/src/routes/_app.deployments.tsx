@@ -1,11 +1,11 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useState, useEffect } from "react";
-import { Rocket, Filter, MoreHorizontal, GitBranch, X, Loader2, Github, Terminal, ExternalLink, ChevronDown, ChevronUp, Settings } from "lucide-react";
+import { Rocket, Filter, MoreHorizontal, GitBranch, X, Loader2, Github, Terminal, ExternalLink, ChevronDown, ChevronUp, Settings, RefreshCw, Trash2 } from "lucide-react";
 import { SurfaceCard } from "@/components/Card";
 import { PageHeader } from "@/components/PageHeader";
 import { StatusPill } from "@/components/StatusPill";
 import { deployments as mockDeployments } from "@/lib/api";
-import { listDeployments, createDeployment, getDeploymentLogs } from "@/lib/services";
+import { listDeployments, createDeployment, getDeploymentLogs, retryDeployment, deleteDeployment } from "@/lib/services";
 import { useApiData } from "@/hooks/useApiData";
 import { duration } from "@/lib/format";
 import { TimeAgo } from "@/components/TimeAgo";
@@ -17,11 +17,23 @@ export const Route = createFileRoute("/_app/deployments")({
 const frameworkBadge: Record<string, string> = {
   "Next.js": "bg-foreground/5 text-foreground",
   "Vite / React": "bg-accent text-accent-foreground",
+  "Create React App": "bg-accent text-accent-foreground",
+  "TanStack Start": "bg-accent text-accent-foreground",
+  "Nuxt 3": "bg-warning-soft text-warning",
+  "SvelteKit": "bg-warning-soft text-warning",
+  "Remix": "bg-accent text-accent-foreground",
+  "Astro": "bg-accent text-accent-foreground",
   "Node API": "bg-success-soft text-success",
   "Python": "bg-warning-soft text-warning",
-  "Rust": "bg-danger-soft text-danger",
+  "Django": "bg-warning-soft text-warning",
+  "FastAPI": "bg-warning-soft text-warning",
+  "Laravel": "bg-warning-soft text-warning",
   "Go": "bg-accent text-accent-foreground",
-  "SvelteKit": "bg-warning-soft text-warning",
+  "Rust": "bg-danger-soft text-danger",
+  "NestJS": "bg-accent text-accent-foreground",
+  "Spring Boot": "bg-accent text-accent-foreground",
+  "Static": "bg-muted text-muted-foreground",
+  "Auto-detect": "bg-muted text-muted-foreground",
 };
 
 const frameworks = [
@@ -159,6 +171,25 @@ function DeploymentsPage() {
       setLogs("Failed to load logs");
     } finally {
       setLoadingLogs(false);
+    }
+  }
+
+  async function handleRetry(id: string) {
+    try {
+      await retryDeployment(id);
+      refetch();
+    } catch (err) {
+      alert(err instanceof Error ? err.message : "Failed to retry deployment");
+    }
+  }
+
+  async function handleDelete(id: string) {
+    if (!confirm("Are you sure you want to delete this deployment?")) return;
+    try {
+      await deleteDeployment(id);
+      refetch();
+    } catch (err) {
+      alert(err instanceof Error ? err.message : "Failed to delete deployment");
     }
   }
 
@@ -368,6 +399,15 @@ function DeploymentsPage() {
                       >
                         <Terminal className="size-4" />
                       </button>
+                      {d.status === "Failed" && (
+                        <button
+                          onClick={() => handleRetry(d.id)}
+                          className="grid size-7 place-items-center rounded-md text-muted-foreground hover:bg-muted"
+                          title="Retry deployment"
+                        >
+                          <RefreshCw className="size-4" />
+                        </button>
+                      )}
                       <a
                         href={`https://${d.name.toLowerCase().replace(/\s+/g, '-')}.savannahcloud.com`}
                         target="_blank"
@@ -377,8 +417,12 @@ function DeploymentsPage() {
                       >
                         <ExternalLink className="size-4" />
                       </a>
-                      <button className="grid size-7 place-items-center rounded-md text-muted-foreground hover:bg-muted">
-                        <MoreHorizontal className="size-4" />
+                      <button
+                        onClick={() => handleDelete(d.id)}
+                        className="grid size-7 place-items-center rounded-md text-muted-foreground hover:bg-muted hover:text-danger"
+                        title="Delete deployment"
+                      >
+                        <Trash2 className="size-4" />
                       </button>
                     </div>
                   </td>
