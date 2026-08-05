@@ -41,7 +41,7 @@ services:
       pdns:
         condition: service_started
     volumes:
-      - deployments_data:/var/deployments
+      - /var/deployments:/var/deployments
     restart: unless-stopped
 
   console:
