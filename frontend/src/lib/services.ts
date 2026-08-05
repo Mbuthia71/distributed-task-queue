@@ -85,15 +85,15 @@ export interface CreatedApiKey {
   raw_key: string;
 }
 
-export const createApiKey = (name: string, scopes: string[] = ["*"]): Promise<CreatedApiKey> =>
+export const createApiKey = (name: string, scope: string = "*"): Promise<CreatedApiKey> =>
   USE_REAL_API
-    ? apiFetch<CreatedApiKey>("/api-keys", { method: "POST", body: JSON.stringify({ name, scopes }) })
+    ? apiFetch<CreatedApiKey>("/api-keys", { method: "POST", body: JSON.stringify({ name, scopes: [scope] }) })
     : mock({
         key: {
           id: `k_${Math.random().toString(36).slice(2, 8)}`,
           name,
           prefix: "sk_live_mock…",
-          scopes,
+          scopes: [scope],
         },
         raw_key: "sk_live_mock_" + Math.random().toString(36).slice(2, 18),
       });

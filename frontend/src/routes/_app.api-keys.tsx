@@ -20,11 +20,20 @@ const scopeBadge: Record<string, string> = {
   Admin: "bg-danger-soft text-danger",
 };
 
+const keyScopes = [
+  { value: "*", label: "Full Access (Admin)" },
+  { value: "email", label: "Email Only" },
+  { value: "sms", label: "SMS Only" },
+  { value: "maps", label: "Maps Only" },
+  { value: "deployments", label: "Deployments Only" },
+];
+
 function ApiKeysPage() {
   const { data: fetchedKeys, refetch } = useApiData(listApiKeys, mockApiKeys, []);
   const [apiKeys, setApiKeys] = useState(fetchedKeys);
   const [creating, setCreating] = useState(false);
   const [newName, setNewName] = useState("");
+  const [newScope, setNewScope] = useState("*");
   const [revealedKey, setRevealedKey] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -36,13 +45,13 @@ function ApiKeysPage() {
     if (!newName.trim()) return;
     setBusy(true);
     try {
-      const res = await createApiKey(newName.trim());
+      const res = await createApiKey(newName.trim(), newScope);
       setRevealedKey(res.raw_key);
       setApiKeys((prev) => [
         {
           id: res.key.id,
           name: res.key.name,
-          scope: "Admin",
+          scope: newScope === "*" ? "Admin" : newScope,
           prefix: res.key.prefix,
           createdAt: new Date().toISOString().slice(0, 10),
           lastUsedAt: "",
@@ -51,6 +60,7 @@ function ApiKeysPage() {
         ...prev,
       ]);
       setNewName("");
+      setNewScope("*");
       setCreating(false);
     } finally {
       setBusy(false);
@@ -89,6 +99,17 @@ function ApiKeysPage() {
             placeholder="Key name, e.g. Production deploy hook"
             className="flex-1 rounded-lg border border-border bg-background px-3 py-2 text-sm outline-none focus:border-primary"
           />
+          <select
+            value={newScope}
+            onChange={(e) => setNewScope(e.target.value)}
+            className="rounded-lg border border-border bg-background px-3 py-2 text-sm outline-none focus:border-primary"
+          >
+            {keyScopes.map((scope) => (
+              <option key={scope.value} value={scope.value}>
+                {scope.label}
+              </option>
+            ))}
+          </select>
           <button disabled={busy} onClick={handleCreate} className="rounded-full bg-primary px-4 py-2 text-sm font-medium text-primary-foreground disabled:opacity-50">
             {busy ? "Creating…" : "Create"}
           </button>
