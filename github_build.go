@@ -315,6 +315,7 @@ func (b *GitHubActionsBuilder) downloadArtifact(runID int64) ([]byte, error) {
 	req.Header.Set("Accept", "application/vnd.github+json")
 	req.Header.Set("Accept-Encoding", "identity")
 	req.Header.Set("User-Agent", "Savannah-Cloud/1.0")
+	req.Header.Set("X-GitHub-Api-Version", "2022-11-28")
 	client := &http.Client{Timeout: 5 * time.Minute}
 	res, err := client.Do(req)
 	if err != nil {
@@ -332,6 +333,7 @@ func (b *GitHubActionsBuilder) deleteBranch(branch string) {
 	req.Header.Set("Accept", "application/vnd.github+json")
 	req.Header.Set("Accept-Encoding", "identity")
 	req.Header.Set("User-Agent", "Savannah-Cloud/1.0")
+	req.Header.Set("X-GitHub-Api-Version", "2022-11-28")
 	client := &http.Client{Timeout: 30 * time.Second}
 	res, _ := client.Do(req)
 	if res != nil {
@@ -345,6 +347,7 @@ func (b *GitHubActionsBuilder) ghGet(url string, out interface{}) error {
 	req.Header.Set("Accept", "application/vnd.github+json")
 	req.Header.Set("Accept-Encoding", "identity")
 	req.Header.Set("User-Agent", "Savannah-Cloud/1.0")
+	req.Header.Set("X-GitHub-Api-Version", "2022-11-28")
 	client := &http.Client{Timeout: 30 * time.Second}
 	res, err := client.Do(req)
 	if err != nil {
@@ -370,6 +373,7 @@ func (b *GitHubActionsBuilder) ghPost(url string, body interface{}, out interfac
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Accept-Encoding", "identity")
 	req.Header.Set("User-Agent", "Savannah-Cloud/1.0")
+	req.Header.Set("X-GitHub-Api-Version", "2022-11-28")
 	
 	// Dump raw request for debugging
 	reqDump, _ := httputil.DumpRequestOut(req, true)
