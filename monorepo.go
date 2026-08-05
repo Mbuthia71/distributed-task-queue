@@ -13,7 +13,7 @@ import (
 type Service struct {
 	Name     string            `json:"name"`
 	Path     string            `json:"path"`     // Relative path from repo root
-	Framework FrameworkType     `json:"framework"`
+	Framework string            `json:"framework"`
 	Port     int               `json:"port"`     // 0 = unallocated
 	EnvVars  map[string]string `json:"env_vars"`
 }
@@ -103,15 +103,15 @@ func DetectMonorepo(repoDir string) ([]Service, error) {
 func detectByFrameworkMarkers(repoDir string) []Service {
 	var services []Service
 
-	markers := map[string]FrameworkType{
-		"go.mod":         FrameworkGo,
-		"package.json":   FrameworkVite, // Will be refined by detectProjectType
-		"requirements.txt": FrameworkPython,
-		"pyproject.toml": FrameworkPython,
-		"pom.xml":        FrameworkSpringBoot,
-		"build.gradle":   FrameworkSpringBoot,
-		"Cargo.toml":     FrameworkRust,
-		"composer.json":  FrameworkLaravel,
+	markers := map[string]string{
+		"go.mod":         "go",
+		"package.json":   "vite", // Will be refined by detectProjectType
+		"requirements.txt": "python",
+		"pyproject.toml": "python",
+		"pom.xml":        "spring-boot",
+		"build.gradle":   "spring-boot",
+		"Cargo.toml":     "rust",
+		"composer.json":  "laravel",
 	}
 
 	for marker, fw := range markers {
