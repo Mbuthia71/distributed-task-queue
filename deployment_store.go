@@ -631,3 +631,111 @@ func (s *PostgresStore) GCSharedResources() (int, error) {
 	rows, _ := result.RowsAffected()
 	return int(rows), nil
 }
+
+// --- Environment Management -------------------------------------------------
+
+// DeploymentEnvironment represents a deployment environment (production, staging, etc.).
+type DeploymentEnvironment struct {
+	ID           string            `json:"id"`
+	DeploymentID string            `json:"deployment_id"`
+	Name         string            `json:"name"`         // production, staging, preview
+	EnvVars      map[string]string `json:"env_vars"`
+	IsDefault    bool              `json:"is_default"`
+	CreatedAt    time.Time         `json:"created_at"`
+	UpdatedAt    time.Time         `json:"updated_at"`
+}
+
+// CreateDeploymentEnvironment creates a new environment for a deployment.
+func (s *PostgresStore) CreateDeploymentEnvironment(env DeploymentEnvironment) error {
+	envVarsJSON, err := json.Marshal(env.EnvVars)
+	if err != nil {
+		return err
+	}
+	_, err = s.db.Exec(`
+		INSERT INTO deployment_environments (id, deployment_id, name, env_vars, is_default, created_at, updated_at)
+		VALUES ($1,$2,$3,$4,$5,$6,$7)`,
+		env.ID, env.DeploymentID, env.Name, envVarsJSON, env.IsDefault, env.CreatedAt, env.UpdatedAt)
+	return err
+}
+
+// GetDeploymentEnvironment retrieves a specific environment.
+func (s *PostgresStore) GetDeploymentEnvironment(id string) (DeploymentEnvironment, error) {
+	var env DeploymentEnvironment
+	var envVarsJSON []byte
+	err := s.db.QueryRow(`
+		SELECT id, deployment_id, name, env_vars, is_default, created_at, updated_at
+		FROM deployment_environments WHERE id=$1`, id,
+	).Scan(&env.ID, &env.DeploymentID, &env.Name, &envVarsJSON, &env.IsDefault, &env.CreatedAt, &env.UpdatedAt)
+	if err == sql.ErrNoRows {
+		return env, ErrJobNotFound
+	}
+	if err != nil {
+		return env, err
+	}
+	if err := json.Unmarshal(envVarsJSON, &env.EnvVars); err != nil {
+		return env, err
+	}
+	return env, nil
+}
+
+// ListDeploymentEnvironments lists all environments for a deployment.
+func (s *PostgresStore) ListDeploymentEnvironments(deploymentID string) ([]DeploymentEnvironment, error) {
+	rows, err := s.db.Query(`
+		SELECT id, deployment_id, name, env_vars, is_default, created_at, updated_at
+		FROM deployment_environments WHERE deployment_id=$1 ORDER BY created_at`, deploymentID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var list []DeploymentEnvironment
+	for rows.Next() {
+		var env DeploymentEnvironment
+		var envVarsJSON []byte
+		if err := rows.Scan(&env.ID, &env.DeploymentID, &env.Name, &envVarsJSON, &env.IsDefault, &env.CreatedAt, &env.UpdatedAt); err != nil {
+			return nil, err
+		}
+		if err := json.Unmarshal(envVarsJSON, &env.EnvVars); err != nil {
+			return nil, err
+		}
+		list = append(list, env)
+	}
+	return list, rows.Err()
+}
+
+// UpdateDeploymentEnvironment updates an environment's env vars.
+func (s *PostgresStore) UpdateDeploymentEnvironment(id string, envVars map[string]string) error {
+	envVarsJSON, err := json.Marshal(envVars)
+	if err != nil {
+		return err
+	}
+	_, err = s.db.Exec(`
+		UPDATE deployment_environments
+		SET env_vars=$1, updated_at=$2
+		WHERE id=$3`,
+		envVarsJSON, time.Now(), id)
+	return err
+}
+
+// SetDefaultEnvironment sets an environment as the default for its deployment.
+func (s *PostgresStore) SetDefaultEnvironment(id, deploymentID string) error {
+	// First, unset all defaults for this deployment
+	_, err := s.db.Exec(`
+		UPDATE deployment_environments
+		SET is_default=false
+		WHERE deployment_id=$1`, deploymentID)
+	if err != nil {
+		return err
+	}
+	// Then set the new default
+	_, err = s.db.Exec(`
+		UPDATE deployment_environments
+		SET is_default=true, updated_at=$1
+		WHERE id=$2`, time.Now(), id)
+	return err
+}
+
+// DeleteDeploymentEnvironment deletes an environment.
+func (s *PostgresStore) DeleteDeploymentEnvironment(id string) error {
+	_, err := s.db.Exec(`DELETE FROM deployment_environments WHERE id=$1`, id)
+	return err
+}

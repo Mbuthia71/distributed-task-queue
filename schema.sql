@@ -233,3 +233,14 @@ CREATE TABLE IF NOT EXISTS shared_resources (
     expires_at  TIMESTAMPTZ NOT NULL,
     last_used_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+
+CREATE TABLE IF NOT EXISTS deployment_environments (
+    id             TEXT PRIMARY KEY,
+    deployment_id  TEXT NOT NULL REFERENCES deployments(id) ON DELETE CASCADE,
+    name           TEXT NOT NULL, -- production, staging, preview, etc.
+    env_vars       JSONB NOT NULL DEFAULT '{}',
+    is_default     BOOLEAN NOT NULL DEFAULT false,
+    created_at     TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at     TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    UNIQUE (deployment_id, name)
+);
