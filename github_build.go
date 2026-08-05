@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"math"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -28,6 +29,33 @@ type GitHubActionsBuilder struct {
 	framework FrameworkType
 	envVars   map[string]string
 	logf      func(string)
+}
+
+// retryWithBackoff executes a function with exponential backoff retry.
+// maxRetries: maximum number of retry attempts
+// initialDelay: initial delay before first retry
+// maxDelay: maximum delay between retries
+func retryWithBackoff(maxRetries int, initialDelay, maxDelay time.Duration, fn func() error) error {
+	var lastErr error
+	delay := initialDelay
+
+	for i := 0; i <= maxRetries; i++ {
+		err := fn()
+		if err == nil {
+			return nil
+		}
+		lastErr = err
+
+		// Don't retry on the last attempt
+		if i == maxRetries {
+			break
+		}
+
+		// Exponential backoff with jitter
+		time.Sleep(delay)
+		delay = time.Duration(math.Min(float64(delay)*2, float64(maxDelay)))
+	}
+	return lastErr
 }
 
 // NewGitHubActionsBuilder constructs a builder from a "owner/repo" string.
@@ -139,19 +167,22 @@ func (b *GitHubActionsBuilder) runnerRepo() string {
 // dispatchWorkflow triggers the Savannah runner workflow via workflow_dispatch,
 // passing the customer repo/branch/build command/output dir as inputs. No files
 // are written to the customer's repo, so no 'workflow' scope is required.
+// Uses retry with exponential backoff for transient failures.
 func (b *GitHubActionsBuilder) dispatchWorkflow() error {
-	url := fmt.Sprintf("https://api.github.com/repos/%s/%s/actions/workflows/savannah-runner.yml/dispatches",
-		b.runnerOwner(), b.runnerRepo())
-	var out interface{}
-	return b.ghPost(url, map[string]interface{}{
-		"ref": "master",
-		"inputs": map[string]string{
-			"target_repo":   fmt.Sprintf("%s/%s", b.owner, b.repo),
-			"target_branch": b.branch,
-			"build_command": b.buildCommand(),
-			"output_dir":    b.artifactPath(),
-		},
-	}, &out)
+	return retryWithBackoff(3, 1*time.Second, 10*time.Second, func() error {
+		url := fmt.Sprintf("https://api.github.com/repos/%s/%s/actions/workflows/savannah-runner.yml/dispatches",
+			b.runnerOwner(), b.runnerRepo())
+		var out interface{}
+		return b.ghPost(url, map[string]interface{}{
+			"ref": "master",
+			"inputs": map[string]string{
+				"target_repo":   fmt.Sprintf("%s/%s", b.owner, b.repo),
+				"target_branch": b.branch,
+				"build_command": b.buildCommand(),
+				"output_dir":    b.artifactPath(),
+			},
+		}, &out)
+	})
 }
 
 func (b *GitHubActionsBuilder) waitForRun(after time.Time, timeout time.Duration) (int64, error) {
@@ -244,60 +275,64 @@ func (b *GitHubActionsBuilder) downloadArtifact(runID int64) ([]byte, error) {
 
 
 func (b *GitHubActionsBuilder) ghGet(url string, out interface{}) error {
-	req, _ := http.NewRequest("GET", url, nil)
-	req.Header.Set("Authorization", "token "+b.token)
-	req.Header.Set("Accept", "application/vnd.github+json")
-	req.Header.Set("Accept-Encoding", "identity")
-	req.Header.Set("User-Agent", "Savannah-Cloud/1.0")
-	req.Header.Set("X-GitHub-Api-Version", "2022-11-28")
-	client := &http.Client{Timeout: 30 * time.Second}
-	res, err := client.Do(req)
-	if err != nil {
-		return err
-	}
-	defer res.Body.Close()
-	if res.StatusCode >= 400 {
-		body, _ := io.ReadAll(res.Body)
-		return fmt.Errorf("github API %s: %d %s", url, res.StatusCode, string(body))
-	}
-	return json.NewDecoder(res.Body).Decode(out)
+	return retryWithBackoff(3, 1*time.Second, 10*time.Second, func() error {
+		req, _ := http.NewRequest("GET", url, nil)
+		req.Header.Set("Authorization", "token "+b.token)
+		req.Header.Set("Accept", "application/vnd.github+json")
+		req.Header.Set("Accept-Encoding", "identity")
+		req.Header.Set("User-Agent", "Savannah-Cloud/1.0")
+		req.Header.Set("X-GitHub-Api-Version", "2022-11-28")
+		client := &http.Client{Timeout: 30 * time.Second}
+		res, err := client.Do(req)
+		if err != nil {
+			return err
+		}
+		defer res.Body.Close()
+		if res.StatusCode >= 400 {
+			body, _ := io.ReadAll(res.Body)
+			return fmt.Errorf("github API %s: %d %s", url, res.StatusCode, string(body))
+		}
+		return json.NewDecoder(res.Body).Decode(out)
+	})
 }
 
 func (b *GitHubActionsBuilder) ghPost(url string, body interface{}, out interface{}) error {
-	raw, err := json.Marshal(body)
-	if err != nil {
-		return err
-	}
-	req, _ := http.NewRequest("POST", url, bytes.NewReader(raw))
-	authHeader := "token " + b.token
-	req.Header.Set("Authorization", authHeader)
-	req.Header.Set("Accept", "application/vnd.github+json")
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Accept-Encoding", "identity")
-	req.Header.Set("User-Agent", "Savannah-Cloud/1.0")
-	req.Header.Set("X-GitHub-Api-Version", "2022-11-28")
+	return retryWithBackoff(3, 1*time.Second, 10*time.Second, func() error {
+		raw, err := json.Marshal(body)
+		if err != nil {
+			return err
+		}
+		req, _ := http.NewRequest("POST", url, bytes.NewReader(raw))
+		authHeader := "token " + b.token
+		req.Header.Set("Authorization", authHeader)
+		req.Header.Set("Accept", "application/vnd.github+json")
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Accept-Encoding", "identity")
+		req.Header.Set("User-Agent", "Savannah-Cloud/1.0")
+		req.Header.Set("X-GitHub-Api-Version", "2022-11-28")
 
-	client := &http.Client{Timeout: 30 * time.Second}
-	res, err := client.Do(req)
-	if err != nil {
-		return err
-	}
-	defer res.Body.Close()
-	if res.StatusCode >= 400 {
-		b2, _ := io.ReadAll(res.Body)
-		return fmt.Errorf("github API POST %s: %d %s", url, res.StatusCode, string(b2))
-	}
-	if res.StatusCode == http.StatusNoContent || out == nil {
-		return nil
-	}
-	b2, err := io.ReadAll(res.Body)
-	if err != nil {
-		return err
-	}
-	if len(b2) == 0 {
-		return nil
-	}
-	return json.Unmarshal(b2, out)
+		client := &http.Client{Timeout: 30 * time.Second}
+		res, err := client.Do(req)
+		if err != nil {
+			return err
+		}
+		defer res.Body.Close()
+		if res.StatusCode >= 400 {
+			b2, _ := io.ReadAll(res.Body)
+			return fmt.Errorf("github API POST %s: %d %s", url, res.StatusCode, string(b2))
+		}
+		if res.StatusCode == http.StatusNoContent || out == nil {
+			return nil
+		}
+		b2, err := io.ReadAll(res.Body)
+		if err != nil {
+			return err
+		}
+		if len(b2) == 0 {
+			return nil
+		}
+		return json.Unmarshal(b2, out)
+	})
 }
 
 // extractZip extracts a zip archive (as []byte) into destDir.
