@@ -58,6 +58,23 @@ var (
 		Name: "sms_sent_total",
 		Help: "Total SMS messages sent per organization.",
 	}, []string{"org_id"})
+
+	// Deployment metrics
+	MetricDeploymentBuildSeconds = promauto.NewHistogramVec(prometheus.HistogramOpts{
+		Name:    "deployment_build_seconds",
+		Help:    "Deployment build time in seconds",
+		Buckets: []float64{10, 30, 60, 120, 300, 600, 1800},
+	}, []string{"org_id", "framework"})
+
+	MetricDeploymentSuccessRate = promauto.NewGaugeVec(prometheus.GaugeOpts{
+		Name: "deployment_success_rate",
+		Help: "Deployment success rate (0-1) per organization",
+	}, []string{"org_id"})
+
+	MetricDeploymentsTotal = promauto.NewCounterVec(prometheus.CounterOpts{
+		Name: "deployments_total",
+		Help: "Total number of deployments per organization",
+	}, []string{"org_id", "status"})
 )
 
 // UsageMetric represents a single usage event for an organization.
@@ -287,4 +304,28 @@ func (te *TelemetryEngine) SuspendOrgIfQuotaExceeded(ctx context.Context, orgID 
 	}
 
 	return nil
+}
+
+// RecordDeploymentMetric records deployment-specific metrics.
+func (te *TelemetryEngine) RecordDeploymentMetric(ctx context.Context, orgID, framework, status string, buildSeconds float64) {
+	MetricDeploymentBuildSeconds.WithLabelValues(orgID, framework).Observe(buildSeconds)
+	MetricDeploymentsTotal.WithLabelValues(orgID, status).Inc()
+
+	// Update success rate
+	te.updateDeploymentSuccessRate(ctx, orgID)
+}
+
+// updateDeploymentSuccessRate calculates and updates the deployment success rate for an org.
+func (te *TelemetryEngine) updateDeploymentSuccessRate(ctx context.Context, orgID string) {
+	// Get total deployments and successful deployments
+	var total, successful int
+	te.db.QueryRowContext(ctx, `
+		SELECT COUNT(*) FROM deployments WHERE org_id = $1`, orgID).Scan(&total)
+	te.db.QueryRowContext(ctx, `
+		SELECT COUNT(*) FROM deployments WHERE org_id = $1 AND status = 'live'`, orgID).Scan(&successful)
+
+	if total > 0 {
+		rate := float64(successful) / float64(total)
+		MetricDeploymentSuccessRate.WithLabelValues(orgID).Set(rate)
+	}
 }
