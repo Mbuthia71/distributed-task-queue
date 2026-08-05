@@ -207,3 +207,14 @@ CREATE TABLE IF NOT EXISTS ports (
     allocated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     UNIQUE (port)
 );
+
+CREATE TABLE IF NOT EXISTS blue_green_deployments (
+    id           TEXT PRIMARY KEY,
+    org_id       TEXT NOT NULL REFERENCES orgs(id),
+    deployment_id TEXT NOT NULL,
+    blue_version TEXT NOT NULL,
+    green_version TEXT NOT NULL,
+    active_color TEXT NOT NULL DEFAULT 'blue',
+    created_at   TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at   TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);

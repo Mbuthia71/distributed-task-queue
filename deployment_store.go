@@ -489,3 +489,80 @@ func (s *PostgresStore) GetServicePort(serviceName, deploymentID string) (int, e
 	}
 	return port, err
 }
+
+// --- Multi-Service Rollback -------------------------------------------------
+
+// RollbackMonorepoDeployment rolls back all services in a monorepo deployment
+// to their previous successful commit SHAs.
+func (s *PostgresStore) RollbackMonorepoDeployment(id, orgID string) error {
+	// Get the monorepo deployment
+	m, err := s.GetMonorepoDeployment(id, orgID)
+	if err != nil {
+		return err
+	}
+
+	// Rollback each service individually
+	for _, svc := range m.Services {
+		// Find previous successful deployment for this service
+		var prevCommitSHA, prevArtifactPath string
+		err := s.db.QueryRow(`
+			SELECT previous_commit_sha, previous_artifact_path
+			FROM deployments
+			WHERE org_id=$1 AND repo=$2 AND status='live'
+			ORDER BY created_at DESC LIMIT 1`,
+			orgID, m.Repo).Scan(&prevCommitSHA, &prevArtifactPath)
+		if err != nil {
+			continue // No previous deployment for this service
+		}
+
+		// Update service with previous commit
+		svc.EnvVars["_rollback_commit"] = prevCommitSHA
+		svc.EnvVars["_rollback_artifact"] = prevArtifactPath
+	}
+
+	// Update the monorepo deployment with rolled back services
+	servicesJSON, err := ServicesToJSONB(m.Services)
+	if err != nil {
+		return err
+	}
+
+	_, err = s.db.Exec(`
+		UPDATE monorepo_deployments
+		SET services=$1, status='rolling_back', updated_at=$2
+		WHERE id=$3 AND org_id=$4`,
+		servicesJSON, time.Now(), id, orgID)
+	return err
+}
+
+// --- Blue-Green Deployments -------------------------------------------------
+
+// BlueGreenDeployment tracks a blue-green deployment with two active versions.
+type BlueGreenDeployment struct {
+	ID           string    `json:"id"`
+	OrgID        string    `json:"org_id"`
+	DeploymentID string    `json:"deployment_id"`
+	BlueVersion  string    `json:"blue_version"`  // Active version
+	GreenVersion string    `json:"green_version"` // New version
+	ActiveColor  string    `json:"active_color"`  // "blue" or "green"
+	CreatedAt    time.Time `json:"created_at"`
+	UpdatedAt    time.Time `json:"updated_at"`
+}
+
+// CreateBlueGreenDeployment creates a blue-green deployment entry.
+func (s *PostgresStore) CreateBlueGreenDeployment(bg BlueGreenDeployment) error {
+	_, err := s.db.Exec(`
+		INSERT INTO blue_green_deployments (id, org_id, deployment_id, blue_version, green_version, active_color, created_at, updated_at)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
+		bg.ID, bg.OrgID, bg.DeploymentID, bg.BlueVersion, bg.GreenVersion, bg.ActiveColor, bg.CreatedAt, bg.UpdatedAt)
+	return err
+}
+
+// SwitchBlueGreen switches traffic from blue to green or vice versa.
+func (s *PostgresStore) SwitchBlueGreen(id, orgID, newColor string) error {
+	_, err := s.db.Exec(`
+		UPDATE blue_green_deployments
+		SET active_color=$1, updated_at=$2
+		WHERE id=$3 AND org_id=$4`,
+		newColor, time.Now(), id, orgID)
+	return err
+}
