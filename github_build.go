@@ -202,13 +202,18 @@ func (b *GitHubActionsBuilder) dispatchWorkflow() error {
 }
 
 // hasDockerfile checks if the repo has a Dockerfile by checking the GitHub API.
+// Returns true if Dockerfile exists or if we can't determine (defaults to docker for safety).
 func (b *GitHubActionsBuilder) hasDockerfile() bool {
 	url := fmt.Sprintf("https://api.github.com/repos/%s/%s/contents/Dockerfile", b.owner, b.repo)
 	var resp struct {
 		Name string `json:"name"`
 	}
 	err := b.ghGet(url, &resp)
-	return err == nil && resp.Name == "Dockerfile"
+	// If we can't check (private repo, etc.), default to docker mode
+	if err != nil {
+		return true
+	}
+	return resp.Name == "Dockerfile"
 }
 
 // dispatchMatrixWorkflow triggers a matrix workflow for monorepo builds.
