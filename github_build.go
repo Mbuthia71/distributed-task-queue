@@ -20,6 +20,7 @@ import (
 type GitHubBuildResult struct {
 	DistDir      string
 	ImageTarPath string
+	TempDir      string // Temp directory to clean up after docker load
 	BuildMode    string // "static" or "docker"
 }
 
@@ -122,7 +123,9 @@ func (b *GitHubActionsBuilder) Build() (*GitHubBuildResult, error) {
 		if err != nil {
 			return nil, fmt.Errorf("mktemp: %w", err)
 		}
-		defer os.RemoveAll(tempDir)
+		// Note: Do NOT defer cleanup here - the deployer needs to use the tar file
+		// Cleanup will happen in deploy.go after docker load
+		result.TempDir = tempDir
 		if err := extractZip(artifactData, tempDir); err != nil {
 			return nil, fmt.Errorf("extract docker artifact: %w", err)
 		}

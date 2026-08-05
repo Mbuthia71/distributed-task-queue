@@ -582,7 +582,7 @@ func NewViteDeployHandler(pg *PostgresStore, hub ...*DeploymentLogHub) HandlerFu
 
 			if buildResult.BuildMode == "docker" {
 				// Docker mode: load image, allocate port, run container, configure reverse proxy
-				defer os.Remove(buildResult.ImageTarPath)
+				defer os.RemoveAll(buildResult.TempDir)
 
 				logf("Loading Docker image from tar...")
 				loadOut, err := runCapture("", "docker", "load", "-i", buildResult.ImageTarPath)
