@@ -95,8 +95,7 @@ jobs:
       - name: Install Nixpacks
         if: inputs.build_mode == 'docker' && steps.savannah_config.outputs.builder == 'nixpacks'
         run: |
-          curl -fsSL https://nixpacks.com/install.sh > /tmp/install.sh
-          sh /tmp/install.sh
+          npm install -g nixpacks
       
       - name: Build with Nixpacks
         if: inputs.build_mode == 'docker' && steps.savannah_config.outputs.builder == 'nixpacks'
