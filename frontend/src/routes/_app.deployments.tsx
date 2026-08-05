@@ -1,5 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { Rocket, Filter, MoreHorizontal, GitBranch, X, Loader2, Github, Terminal, ExternalLink, ChevronDown, ChevronUp, Settings } from "lucide-react";
 import { SurfaceCard } from "@/components/Card";
 import { PageHeader } from "@/components/PageHeader";
@@ -104,6 +104,20 @@ function DeploymentsPage() {
   const [logs, setLogs] = useState("");
   const [loadingLogs, setLoadingLogs] = useState(false);
   const [showRawLogs, setShowRawLogs] = useState(false);
+
+  // Auto-poll deployments in progress every 5 seconds
+  useEffect(() => {
+    const hasInProgress = deployments.some(d =>
+      d.status === "Deploying" || d.status === "queued" || d.status === "building"
+    );
+    if (!hasInProgress) return;
+
+    const interval = setInterval(() => {
+      refetch();
+    }, 5000);
+
+    return () => clearInterval(interval);
+  }, [deployments, refetch]);
 
   async function handleCreate() {
     if (!repo.trim() || !name.trim()) return;
