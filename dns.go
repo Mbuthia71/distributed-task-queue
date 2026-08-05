@@ -173,6 +173,32 @@ func (c *PowerDNSClient) DeleteRecord(zone, name, rtype string) error {
 	}})
 }
 
+// CreateWildcardDNS creates a wildcard DNS record for preview URLs.
+// Example: *.preview.savannahcloud.com -> 178.105.152.34
+func (c *PowerDNSClient) CreateWildcardDNS(zone string, targetIP string) error {
+	if !c.available() {
+		return fmt.Errorf("PowerDNS not configured")
+	}
+	return c.UpsertRecord(zone, "*", "A", 300, []string{targetIP})
+}
+
+// CreatePreviewURL creates a preview URL subdomain for a deployment.
+// Example: abc123-preview.savannahcloud.com
+func (c *PowerDNSClient) CreatePreviewURL(deploymentID, baseZone string) (string, error) {
+	if !c.available() {
+		return "", fmt.Errorf("PowerDNS not configured")
+	}
+	
+	previewHost := fmt.Sprintf("%s-preview", deploymentID[:8])
+	target := "178.105.152.34" // VPS IP
+	
+	if err := c.UpsertRecord(baseZone, previewHost, "A", 300, []string{target}); err != nil {
+		return "", err
+	}
+	
+	return fmt.Sprintf("%s.%s", previewHost, baseZone), nil
+}
+
 func (c *PowerDNSClient) patchZone(zone string, rrsets []PDNSRRSet) error {
 	resp, err := c.do("PATCH", "/zones/"+zone, map[string]interface{}{"rrsets": rrsets})
 	if err != nil {
