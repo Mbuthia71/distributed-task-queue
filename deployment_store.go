@@ -566,3 +566,68 @@ func (s *PostgresStore) SwitchBlueGreen(id, orgID, newColor string) error {
 		newColor, time.Now(), id, orgID)
 	return err
 }
+
+// --- Shared Resource Pooling -----------------------------------------------
+
+// CreateSharedResource creates a shared resource entry.
+func (s *PostgresStore) CreateSharedResource(r SharedResource) error {
+	credsJSON, err := json.Marshal(r.Credentials)
+	if err != nil {
+		return err
+	}
+	_, err = s.db.Exec(`
+		INSERT INTO shared_resources (id, org_id, type, host, port, database, username, password, credentials, allocated_at, expires_at, last_used_at)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`,
+		r.ID, r.OrgID, r.Type, r.Host, r.Port, r.Database, r.Username, r.Password, credsJSON, r.AllocatedAt, r.ExpiresAt, r.LastUsedAt)
+	return err
+}
+
+// GetSharedResource retrieves a shared resource by ID.
+func (s *PostgresStore) GetSharedResource(id string) (SharedResource, error) {
+	var r SharedResource
+	var credsJSON []byte
+	var db sql.NullString
+	err := s.db.QueryRow(`
+		SELECT id, org_id, type, host, port, database, username, password, credentials, allocated_at, expires_at, last_used_at
+		FROM shared_resources WHERE id=$1`, id,
+	).Scan(&r.ID, &r.OrgID, &r.Type, &r.Host, &r.Port, &db, &r.Username, &r.Password, &credsJSON, &r.AllocatedAt, &r.ExpiresAt, &r.LastUsedAt)
+	if err == sql.ErrNoRows {
+		return r, ErrJobNotFound
+	}
+	if err != nil {
+		return r, err
+	}
+	if db.Valid {
+		r.Database = db.String
+	}
+	if err := json.Unmarshal(credsJSON, &r.Credentials); err != nil {
+		return r, err
+	}
+	return r, nil
+}
+
+// DeleteSharedResource deletes a shared resource.
+func (s *PostgresStore) DeleteSharedResource(id string) error {
+	_, err := s.db.Exec(`DELETE FROM shared_resources WHERE id=$1`, id)
+	return err
+}
+
+// RefreshSharedResource extends the TTL of a resource.
+func (s *PostgresStore) RefreshSharedResource(id string, ttl time.Duration) error {
+	_, err := s.db.Exec(`
+		UPDATE shared_resources
+		SET expires_at=$1, last_used_at=$2
+		WHERE id=$3`,
+		time.Now().Add(ttl), time.Now(), id)
+	return err
+}
+
+// GCSharedResources performs garbage collection on expired resources.
+func (s *PostgresStore) GCSharedResources() (int, error) {
+	result, err := s.db.Exec(`DELETE FROM shared_resources WHERE expires_at < NOW()`)
+	if err != nil {
+		return 0, err
+	}
+	rows, _ := result.RowsAffected()
+	return int(rows), nil
+}
