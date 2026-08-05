@@ -187,3 +187,15 @@ CREATE TABLE IF NOT EXISTS billing_transactions (
     ps_transaction_id TEXT,
     created_at        TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+
+CREATE TABLE IF NOT EXISTS monorepo_deployments (
+    id         TEXT PRIMARY KEY,
+    org_id     TEXT NOT NULL REFERENCES orgs(id),
+    repo       TEXT NOT NULL,
+    branch     TEXT NOT NULL DEFAULT 'main',
+    root_path  TEXT NOT NULL,
+    services   JSONB NOT NULL DEFAULT '[]',
+    status     TEXT NOT NULL DEFAULT 'queued',
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);

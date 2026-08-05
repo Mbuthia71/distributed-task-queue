@@ -348,5 +348,74 @@ func (s *PostgresStore) GetOrgIntegrationByType(orgID, intType string) (Integrat
 	if err != nil {
 		return i, err
 	}
-	return i, json.Unmarshal(cfgJSON, &i.Config)
+	if err := json.Unmarshal(cfgJSON, &i.Config); err != nil {
+		return i, err
+	}
+	return i, nil
+}
+
+// --- Monorepo Deployments ---------------------------------------------------
+
+func (s *PostgresStore) CreateMonorepoDeployment(m MonorepoDeployment) error {
+	servicesJSON, err := ServicesToJSONB(m.Services)
+	if err != nil {
+		return err
+	}
+	_, err = s.db.Exec(`
+		INSERT INTO monorepo_deployments (id, org_id, repo, branch, root_path, services, status, created_at, updated_at)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
+		m.ID, m.OrgID, m.Repo, m.Branch, m.RootPath, servicesJSON, m.Status, m.CreatedAt, m.UpdatedAt)
+	return err
+}
+
+func (s *PostgresStore) GetMonorepoDeployment(id, orgID string) (MonorepoDeployment, error) {
+	var m MonorepoDeployment
+	var servicesJSON string
+	err := s.db.QueryRow(`
+		SELECT id, org_id, repo, branch, root_path, services, status, created_at, updated_at
+		FROM monorepo_deployments WHERE id=$1 AND org_id=$2`, id, orgID,
+	).Scan(&m.ID, &m.OrgID, &m.Repo, &m.Branch, &m.RootPath, &servicesJSON, &m.Status, &m.CreatedAt, &m.UpdatedAt)
+	if err == sql.ErrNoRows {
+		return m, ErrJobNotFound
+	}
+	if err != nil {
+		return m, err
+	}
+	m.Services, err = JSONBToServices(servicesJSON)
+	return m, err
+}
+
+func (s *PostgresStore) ListMonorepoDeployments(orgID string) ([]MonorepoDeployment, error) {
+	rows, err := s.db.Query(`
+		SELECT id, org_id, repo, branch, root_path, services, status, created_at, updated_at
+		FROM monorepo_deployments WHERE org_id=$1 ORDER BY created_at DESC`, orgID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var list []MonorepoDeployment
+	for rows.Next() {
+		var m MonorepoDeployment
+		var servicesJSON string
+		if err := rows.Scan(&m.ID, &m.OrgID, &m.Repo, &m.Branch, &m.RootPath, &servicesJSON, &m.Status, &m.CreatedAt, &m.UpdatedAt); err != nil {
+			return nil, err
+		}
+		m.Services, err = JSONBToServices(servicesJSON)
+		if err != nil {
+			return nil, err
+		}
+		list = append(list, m)
+	}
+	return list, rows.Err()
+}
+
+func (s *PostgresStore) UpdateMonorepoDeploymentStatus(id, status string) error {
+	_, err := s.db.Exec(`
+		UPDATE monorepo_deployments SET status=$1, updated_at=$2 WHERE id=$3`, status, time.Now(), id)
+	return err
+}
+
+func (s *PostgresStore) DeleteMonorepoDeployment(id, orgID string) error {
+	_, err := s.db.Exec(`DELETE FROM monorepo_deployments WHERE id=$1 AND org_id=$2`, id, orgID)
+	return err
 }
