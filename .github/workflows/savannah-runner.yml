@@ -71,8 +71,9 @@ jobs:
         with:
           context: .
           file: ${{ inputs.dockerfile_path }}
-          tags: ghcr.io/${{ inputs.target_repo }}:latest
+          tags: ghcr.io/${{ tolower(inputs.target_repo) }}:latest
           outputs: type=docker,dest=/tmp/image.tar
+          push: false
       
       - name: Upload Docker artifact
         if: inputs.build_mode == 'docker'
