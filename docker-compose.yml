@@ -42,6 +42,7 @@ services:
         condition: service_started
     volumes:
       - /var/deployments:/var/deployments
+      - /var/run/docker.sock:/var/run/docker.sock
     restart: unless-stopped
 
   console:
