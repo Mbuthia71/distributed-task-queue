@@ -14,9 +14,13 @@ import (
 	"time"
 )
 
-// GitHubBuildResult holds the extracted dist directory path.
+// GitHubBuildResult holds the build output.
+// For static builds: DistDir is the path to the extracted dist directory.
+// For docker builds: ImageTarPath is the path to the docker image tar file.
 type GitHubBuildResult struct {
-	DistDir string
+	DistDir      string
+	ImageTarPath string
+	BuildMode    string // "static" or "docker"
 }
 
 // GitHubActionsBuilder offloads Node.js builds to GitHub Actions and downloads
@@ -29,6 +33,7 @@ type GitHubActionsBuilder struct {
 	framework FrameworkType
 	envVars   map[string]string
 	logf      func(string)
+	buildMode string // "static" or "docker", set during dispatchWorkflow
 }
 
 // retryWithBackoff executes a function with exponential backoff retry.
@@ -77,13 +82,13 @@ func NewGitHubActionsBuilder(token, ownerRepo, branch string, fw FrameworkType, 
 
 // Build triggers a GitHub Actions workflow on the Savannah runner repo (avoids needing
 // the 'workflow' OAuth scope on the customer's repo), waits for it, downloads the
-// artifact, and extracts it to a temp directory. Returns the path to the dist/ directory.
-func (b *GitHubActionsBuilder) Build() (string, error) {
+// artifact, and extracts it to a temp directory. Returns GitHubBuildResult.
+func (b *GitHubActionsBuilder) Build() (*GitHubBuildResult, error) {
 	b.logf("Using GitHub Actions build mode…")
 
 	dispatchTime := time.Now().Add(-2 * time.Second) // small buffer for clock skew
 	if err := b.dispatchWorkflow(); err != nil {
-		return "", fmt.Errorf("dispatch workflow: %w", err)
+		return nil, fmt.Errorf("dispatch workflow: %w", err)
 	}
 	b.logf("Dispatched Savannah Cloud runner workflow")
 
@@ -91,35 +96,54 @@ func (b *GitHubActionsBuilder) Build() (string, error) {
 	b.logf("Waiting for GitHub Actions workflow run…")
 	runID, err := b.waitForRun(dispatchTime, 90*time.Second)
 	if err != nil {
-		return "", fmt.Errorf("wait for run: %w", err)
+		return nil, fmt.Errorf("wait for run: %w", err)
 	}
 	b.logf(fmt.Sprintf("Workflow run #%d started", runID))
 
 	// 6. Poll for completion (up to 12 min)
 	b.logf("Building on GitHub Actions (up to 12 minutes)…")
 	if err := b.waitForCompletion(runID, 12*time.Minute); err != nil {
-		return "", fmt.Errorf("build failed on GitHub Actions: %w", err)
+		return nil, fmt.Errorf("build failed on GitHub Actions: %w", err)
 	}
 	b.logf("GitHub Actions build complete ✓")
 
 	// 7. Download artifact
 	b.logf("Downloading build artifact…")
-	zipData, err := b.downloadArtifact(runID)
+	artifactData, _, err := b.downloadArtifact(runID)
 	if err != nil {
-		return "", fmt.Errorf("download artifact: %w", err)
+		return nil, fmt.Errorf("download artifact: %w", err)
 	}
 
-	// 8. Extract to temp dir
-	destDir, err := os.MkdirTemp("", "sc-gha-dist-*")
-	if err != nil {
-		return "", fmt.Errorf("mktemp: %w", err)
+	result := &GitHubBuildResult{BuildMode: b.buildMode}
+
+	if b.buildMode == "docker" {
+		// Save docker image tar to temp file
+		tarPath, err := os.CreateTemp("", "sc-docker-image-*.tar")
+		if err != nil {
+			return nil, fmt.Errorf("mktemp: %w", err)
+		}
+		defer tarPath.Close()
+		if _, err := tarPath.Write(artifactData); err != nil {
+			os.Remove(tarPath.Name())
+			return nil, fmt.Errorf("write docker tar: %w", err)
+		}
+		result.ImageTarPath = tarPath.Name()
+		b.logf(fmt.Sprintf("Docker image saved to %s", result.ImageTarPath))
+	} else {
+		// Extract static site zip to temp dir
+		destDir, err := os.MkdirTemp("", "sc-gha-dist-*")
+		if err != nil {
+			return nil, fmt.Errorf("mktemp: %w", err)
+		}
+		if err := extractZip(artifactData, destDir); err != nil {
+			os.RemoveAll(destDir)
+			return nil, fmt.Errorf("extract artifact: %w", err)
+		}
+		result.DistDir = destDir
+		b.logf("Artifact extracted ✓")
 	}
-	if err := extractZip(zipData, destDir); err != nil {
-		os.RemoveAll(destDir)
-		return "", fmt.Errorf("extract artifact: %w", err)
-	}
-	b.logf("Artifact extracted ✓")
-	return destDir, nil
+
+	return result, nil
 }
 
 // buildCommand returns the shell command used to build this framework.
@@ -173,13 +197,14 @@ func (b *GitHubActionsBuilder) dispatchWorkflow() error {
 	return retryWithBackoff(3, 1*time.Second, 10*time.Second, func() error {
 		url := fmt.Sprintf("https://api.github.com/repos/%s/%s/actions/workflows/savannah-runner.yml/dispatches",
 			b.runnerOwner(), b.runnerRepo())
-		
+
 		// Detect if we should use docker mode
 		buildMode := "static"
 		if b.hasDockerfile() {
 			buildMode = "docker"
 		}
-		
+		b.buildMode = buildMode // Store for later use in Build()
+
 		var out interface{}
 		inputs := map[string]string{
 			"target_repo":   fmt.Sprintf("%s/%s", b.owner, b.repo),
@@ -187,14 +212,14 @@ func (b *GitHubActionsBuilder) dispatchWorkflow() error {
 			"build_mode":    buildMode,
 			"root_dir":      ".",
 		}
-		
+
 		if buildMode == "static" {
 			inputs["build_command"] = b.buildCommand()
 			inputs["output_dir"] = b.artifactPath()
 		} else {
 			inputs["dockerfile_path"] = "Dockerfile"
 		}
-		
+
 		return b.ghPost(url, map[string]interface{}{
 			"ref": "master",
 			"inputs": inputs,
@@ -344,7 +369,7 @@ func (b *GitHubActionsBuilder) waitForCompletion(runID int64, timeout time.Durat
 	return fmt.Errorf("timed out waiting for GitHub Actions build after %s", timeout)
 }
 
-func (b *GitHubActionsBuilder) downloadArtifact(runID int64) ([]byte, error) {
+func (b *GitHubActionsBuilder) downloadArtifact(runID int64) ([]byte, string, error) {
 	url := fmt.Sprintf("https://api.github.com/repos/%s/%s/actions/runs/%d/artifacts",
 		b.runnerOwner(), b.runnerRepo(), runID)
 	var resp struct {
@@ -354,17 +379,20 @@ func (b *GitHubActionsBuilder) downloadArtifact(runID int64) ([]byte, error) {
 		} `json:"artifacts"`
 	}
 	if err := b.ghGet(url, &resp); err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	var artifactID int64
+	var artifactName string
 	for _, a := range resp.Artifacts {
-		if a.Name == "dist" {
+		// Support both 'dist' (static) and 'docker-image' (docker) artifacts
+		if a.Name == "dist" || a.Name == "docker-image" {
 			artifactID = a.ID
+			artifactName = a.Name
 			break
 		}
 	}
 	if artifactID == 0 {
-		return nil, fmt.Errorf("no 'dist' artifact found in run %d", runID)
+		return nil, "", fmt.Errorf("no 'dist' or 'docker-image' artifact found in run %d", runID)
 	}
 
 	// Download redirect
@@ -379,10 +407,11 @@ func (b *GitHubActionsBuilder) downloadArtifact(runID int64) ([]byte, error) {
 	client := &http.Client{Timeout: 5 * time.Minute}
 	res, err := client.Do(req)
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	defer res.Body.Close()
-	return io.ReadAll(res.Body)
+	data, err := io.ReadAll(res.Body)
+	return data, artifactName, err
 }
 
 

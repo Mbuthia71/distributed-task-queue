@@ -567,46 +567,132 @@ func NewViteDeployHandler(pg *PostgresStore, hub ...*DeploymentLogHub) HandlerFu
 			if err != nil {
 				return fail(fmt.Errorf("github builder: %w", err))
 			}
-			distDir, err := builder.Build()
+			buildResult, err := builder.Build()
 			if err != nil {
 				return fail(fmt.Errorf("github actions build: %w", err))
 			}
-			defer os.RemoveAll(distDir)
-			// Copy GitHub Actions dist → serve dir
+
+			// Branch on build mode: static vs docker
 			slug := dp.Slug
 			if slug == "" {
 				parts := strings.Split(dp.Repo, "/")
 				slug = strings.ToLower(parts[len(parts)-1])
 			}
 			destHost := slug + ".savannahcloud.com"
-			destDir := filepath.Join(serveDir, destHost)
-			_ = os.RemoveAll(destDir)
-			if err := os.MkdirAll(destDir, 0o755); err != nil {
-				return fail(fmt.Errorf("mkdir %s: %w", destDir, err))
-			}
-			cpOut, err := runCapture("", "cp", "-r", distDir+"/.", destDir)
-			if err != nil {
-				logf(cpOut)
-				return fail(fmt.Errorf("copy gha dist: %w", err))
-			}
-			logf(fmt.Sprintf("Deployed to %s", destDir))
-			injectSavannahBadge(filepath.Join(destDir, "index.html"))
-			if r2 := NewR2Client(); r2 != nil {
-				bucket := R2Bucket()
-				keyPrefix := destHost + "/"
-				logf(fmt.Sprintf("Uploading to R2 bucket %s/%s ...", bucket, keyPrefix))
-				if err := UploadDirToR2(context.Background(), r2, bucket, destDir, keyPrefix); err != nil {
-					logf(fmt.Sprintf("WARNING: R2 upload failed: %v", err))
-				} else {
-					logf("R2 upload complete ✓")
+
+			if buildResult.BuildMode == "docker" {
+				// Docker mode: load image, allocate port, run container, configure reverse proxy
+				defer os.Remove(buildResult.ImageTarPath)
+
+				logf("Loading Docker image from tar...")
+				loadOut, err := runCapture("", "docker", "load", "-i", buildResult.ImageTarPath)
+				if err != nil {
+					logf(loadOut)
+					return fail(fmt.Errorf("docker load: %w", err))
 				}
+				logf(loadOut)
+
+				// Extract image name from docker load output (format: "Loaded image: name:tag")
+				var imageName string
+				for _, line := range strings.Split(loadOut, "\n") {
+					if strings.Contains(line, "Loaded image:") {
+						parts := strings.Split(line, ":")
+						if len(parts) >= 2 {
+							imageName = strings.TrimSpace(strings.TrimPrefix(line, "Loaded image:"))
+						}
+					}
+				}
+				if imageName == "" {
+					return fail(fmt.Errorf("could not extract image name from docker load output"))
+				}
+				logf(fmt.Sprintf("Docker image loaded: %s", imageName))
+
+				// Allocate port for this deployment
+				var allocatedPort int
+				if pg != nil && dp.DeploymentID != "" {
+					// Use transactional port allocation from deployment_store
+					services := []Service{{Name: slug, Framework: string(fw)}}
+					portMap, err := pg.AllocatePorts(services, dp.DeploymentID)
+					if err != nil {
+						return fail(fmt.Errorf("allocate port: %w", err))
+					}
+					allocatedPort = portMap[slug]
+				} else {
+					// Fallback: allocate from 9100-9999 range (non-transactional)
+					allocatedPort, err = allocatePortFallback(slug)
+					if err != nil {
+						return fail(fmt.Errorf("allocate port fallback: %w", err))
+					}
+				}
+				logf(fmt.Sprintf("Allocated port %d for %s", allocatedPort, slug))
+
+				// Stop existing container if running
+				containerName := "sc-" + slug
+				runCapture("", "docker", "stop", containerName)
+				runCapture("", "docker", "rm", containerName)
+
+				// Run container
+				logf(fmt.Sprintf("Starting container %s on port %d...", containerName, allocatedPort))
+				runOut, err := runCapture("", "docker", "run", "-d", "--name", containerName, "-p", fmt.Sprintf("%d:8080", allocatedPort), "--restart", "unless-stopped", imageName)
+				if err != nil {
+					logf(runOut)
+					return fail(fmt.Errorf("docker run: %w", err))
+				}
+				logf(runOut)
+
+				// Health check before marking live
+				hc := NewHealthChecker()
+				healthURL := fmt.Sprintf("http://localhost:%d", allocatedPort)
+				logf(fmt.Sprintf("Performing health check on %s...", healthURL))
+				if !hc.Check(healthURL, 10) {
+					return fail(fmt.Errorf("health check failed for %s", healthURL))
+				}
+				logf("Health check passed ✓")
+
+				// Configure nginx reverse proxy
+				if err := configureNginxReverseProxy(destHost, allocatedPort); err != nil {
+					return fail(fmt.Errorf("configure nginx: %w", err))
+				}
+				logf(fmt.Sprintf("Nginx configured for %s -> localhost:%d", destHost, allocatedPort))
+
+				deployURL := "https://" + destHost
+				if pg != nil && dp.DeploymentID != "" {
+					_ = pg.UpdateDeploymentStatus(dp.DeploymentID, "live", deployURL, commitSHA)
+				}
+				logf(fmt.Sprintf("Live at %s", deployURL))
+				return nil
+			} else {
+				// Static mode: copy dist to serve dir (existing code)
+				defer os.RemoveAll(buildResult.DistDir)
+				destDir := filepath.Join(serveDir, destHost)
+				_ = os.RemoveAll(destDir)
+				if err := os.MkdirAll(destDir, 0o755); err != nil {
+					return fail(fmt.Errorf("mkdir %s: %w", destDir, err))
+				}
+				cpOut, err := runCapture("", "cp", "-r", buildResult.DistDir+"/.", destDir)
+				if err != nil {
+					logf(cpOut)
+					return fail(fmt.Errorf("copy gha dist: %w", err))
+				}
+				logf(fmt.Sprintf("Deployed to %s", destDir))
+				injectSavannahBadge(filepath.Join(destDir, "index.html"))
+				if r2 := NewR2Client(); r2 != nil {
+					bucket := R2Bucket()
+					keyPrefix := destHost + "/"
+					logf(fmt.Sprintf("Uploading to R2 bucket %s/%s ...", bucket, keyPrefix))
+					if err := UploadDirToR2(context.Background(), r2, bucket, destDir, keyPrefix); err != nil {
+						logf(fmt.Sprintf("WARNING: R2 upload failed: %v", err))
+					} else {
+						logf("R2 upload complete ✓")
+					}
+				}
+				deployURL := "https://" + destHost
+				if pg != nil && dp.DeploymentID != "" {
+					_ = pg.UpdateDeploymentStatus(dp.DeploymentID, "live", deployURL, commitSHA)
+				}
+				logf(fmt.Sprintf("Live at %s", deployURL))
+				return nil
 			}
-			deployURL := "https://" + destHost
-			if pg != nil && dp.DeploymentID != "" {
-				_ = pg.UpdateDeploymentStatus(dp.DeploymentID, "live", deployURL, commitSHA)
-			}
-			logf(fmt.Sprintf("Live at %s", deployURL))
-			return nil
 		}
 
 		// Choose build command and output directory based on framework
@@ -963,11 +1049,77 @@ WORKDIR /app
 COPY . .
 RUN cargo build --release
 
-FROM alpine:3.19
-RUN apk add --no-cache ca-certificates
+FROM alpine:latest
+RUN apk --no-cache add ca-certificates
 WORKDIR /app
-COPY --from=builder /app/target/release/app ./app-binary
+COPY --from=builder /app/target/release/app .
 EXPOSE 8080
-ENV PORT=8080
-CMD ["./app-binary"]
+CMD ["./app"]
 `
+
+// allocatePortFallback allocates a port from 9100-9999 range without transactional locking.
+// This is a fallback when pg is not available (e.g., during initial setup).
+// It scans ports by checking if they're already in use by docker containers.
+func allocatePortFallback(slug string) (int, error) {
+	for port := 9100; port < 10000; port++ {
+		// Check if port is already allocated by checking existing docker containers
+		checkOut, err := runCapture("", "docker", "ps", "--format", "{{.Ports}}")
+		if err != nil {
+			continue
+		}
+		// If port is not in use, return it
+		if !strings.Contains(checkOut, fmt.Sprintf(":%d->", port)) {
+			return port, nil
+		}
+	}
+	return 0, fmt.Errorf("no available ports in range 9100-9999")
+}
+
+// configureNginxReverseProxy creates an nginx config for a docker container.
+// It writes a server block that reverse-proxies destHost to localhost:allocatedPort.
+func configureNginxReverseProxy(destHost string, allocatedPort int) error {
+	configPath := "/etc/nginx/sites-available/" + destHost
+	configContent := fmt.Sprintf(`server {
+	listen 80;
+	server_name %s;
+
+	location / {
+		proxy_pass http://localhost:%d;
+		proxy_http_version 1.1;
+		proxy_set_header Upgrade $http_upgrade;
+		proxy_set_header Connection "upgrade";
+		proxy_set_header Host $host;
+		proxy_set_header X-Real-IP $remote_addr;
+		proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+		proxy_set_header X-Forwarded-Proto $scheme;
+		proxy_read_timeout 86400;
+	}
+}
+`, destHost, allocatedPort)
+
+	// Write config file
+	if err := os.WriteFile(configPath, []byte(configContent), 0644); err != nil {
+		return fmt.Errorf("write nginx config: %w", err)
+	}
+
+	// Enable site by creating symlink
+	enabledPath := "/etc/nginx/sites-enabled/" + destHost
+	_ = os.Remove(enabledPath)
+	if err := os.Symlink(configPath, enabledPath); err != nil {
+		return fmt.Errorf("symlink nginx config: %w", err)
+	}
+
+	// Test nginx config
+	testOut, err := runCapture("", "nginx", "-t")
+	if err != nil {
+		return fmt.Errorf("nginx config test failed: %s", testOut)
+	}
+
+	// Reload nginx
+	reloadOut, err := runCapture("", "nginx", "-s", "reload")
+	if err != nil {
+		return fmt.Errorf("nginx reload failed: %s", reloadOut)
+	}
+
+	return nil
+}
