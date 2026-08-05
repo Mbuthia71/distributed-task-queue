@@ -137,6 +137,8 @@ ALTER TABLE deployments ADD COLUMN IF NOT EXISTS env_vars TEXT NOT NULL DEFAULT 
 ALTER TABLE deployments ADD COLUMN IF NOT EXISTS custom_domain TEXT;
 ALTER TABLE deployments ADD COLUMN IF NOT EXISTS custom_domain_verified BOOLEAN NOT NULL DEFAULT false;
 ALTER TABLE deployments ADD COLUMN IF NOT EXISTS custom_domain_ssl BOOLEAN NOT NULL DEFAULT false;
+ALTER TABLE deployments ADD COLUMN IF NOT EXISTS previous_commit_sha TEXT;
+ALTER TABLE deployments ADD COLUMN IF NOT EXISTS previous_artifact_path TEXT;
 
 CREATE TABLE IF NOT EXISTS integrations (
     id         TEXT PRIMARY KEY,

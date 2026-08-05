@@ -3,6 +3,7 @@ package taskqueue
 import (
 	"database/sql"
 	"encoding/json"
+	"fmt"
 	"time"
 )
 
@@ -24,6 +25,9 @@ type Deployment struct {
 	CustomDomain         sql.NullString    `json:"custom_domain,omitempty"`
 	CustomDomainVerified bool              `json:"custom_domain_verified"`
 	CustomDomainSSL      bool              `json:"custom_domain_ssl"`
+	// Rollback support: track previous successful deployment
+	PreviousCommitSHA    sql.NullString    `json:"previous_commit_sha,omitempty"`
+	PreviousArtifactPath sql.NullString    `json:"previous_artifact_path,omitempty"`
 	CreatedAt            time.Time         `json:"created_at"`
 	UpdatedAt            time.Time         `json:"updated_at"`
 }
@@ -54,11 +58,12 @@ func (s *PostgresStore) CreateDeployment(d Deployment) error {
 	}
 	_, err := s.db.Exec(`
 		INSERT INTO deployments
-			(id, org_id, name, repo, branch, slug, status, url, build_logs, commit_sha, job_id, env_vars, custom_domain, custom_domain_verified, custom_domain_ssl, created_at, updated_at)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17)`,
+			(id, org_id, name, repo, branch, slug, status, url, build_logs, commit_sha, job_id, env_vars, custom_domain, custom_domain_verified, custom_domain_ssl, previous_commit_sha, previous_artifact_path, created_at, updated_at)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19)`,
 		d.ID, d.OrgID, d.Name, d.Repo, d.Branch, d.Slug, d.Status,
 		d.URL, d.BuildLogs, d.CommitSHA, d.JobID, string(envJSON),
 		d.CustomDomain, d.CustomDomainVerified, d.CustomDomainSSL,
+		d.PreviousCommitSHA, d.PreviousArtifactPath,
 		d.CreatedAt, d.UpdatedAt,
 	)
 	return err
@@ -68,11 +73,12 @@ func (s *PostgresStore) GetDeployment(id, orgID string) (Deployment, error) {
 	var d Deployment
 	var envJSON string
 	err := s.db.QueryRow(`
-		SELECT id, org_id, name, repo, branch, slug, status, url, build_logs, commit_sha, job_id, env_vars, custom_domain, custom_domain_verified, custom_domain_ssl, created_at, updated_at
+		SELECT id, org_id, name, repo, branch, slug, status, url, build_logs, commit_sha, job_id, env_vars, custom_domain, custom_domain_verified, custom_domain_ssl, previous_commit_sha, previous_artifact_path, created_at, updated_at
 		FROM deployments WHERE id=$1 AND org_id=$2`, id, orgID,
 	).Scan(&d.ID, &d.OrgID, &d.Name, &d.Repo, &d.Branch, &d.Slug,
 		&d.Status, &d.URL, &d.BuildLogs, &d.CommitSHA, &d.JobID,
 		&envJSON, &d.CustomDomain, &d.CustomDomainVerified, &d.CustomDomainSSL,
+		&d.PreviousCommitSHA, &d.PreviousArtifactPath,
 		&d.CreatedAt, &d.UpdatedAt)
 	if err == sql.ErrNoRows {
 		return d, ErrJobNotFound
@@ -86,7 +92,7 @@ func (s *PostgresStore) GetDeployment(id, orgID string) (Deployment, error) {
 
 func (s *PostgresStore) ListDeployments(orgID string) ([]Deployment, error) {
 	rows, err := s.db.Query(`
-		SELECT id, org_id, name, repo, branch, slug, status, url, build_logs, commit_sha, job_id, env_vars, custom_domain, custom_domain_verified, custom_domain_ssl, created_at, updated_at
+		SELECT id, org_id, name, repo, branch, slug, status, url, build_logs, commit_sha, job_id, env_vars, custom_domain, custom_domain_verified, custom_domain_ssl, previous_commit_sha, previous_artifact_path, created_at, updated_at
 		FROM deployments WHERE org_id=$1 ORDER BY created_at DESC`, orgID)
 	if err != nil {
 		return nil, err
@@ -99,6 +105,7 @@ func (s *PostgresStore) ListDeployments(orgID string) ([]Deployment, error) {
 		if err := rows.Scan(&d.ID, &d.OrgID, &d.Name, &d.Repo, &d.Branch, &d.Slug,
 			&d.Status, &d.URL, &d.BuildLogs, &d.CommitSHA, &d.JobID,
 			&envJSON, &d.CustomDomain, &d.CustomDomainVerified, &d.CustomDomainSSL,
+			&d.PreviousCommitSHA, &d.PreviousArtifactPath,
 			&d.CreatedAt, &d.UpdatedAt); err != nil {
 			return nil, err
 		}
@@ -116,7 +123,7 @@ func (s *PostgresStore) ListDeployments(orgID string) ([]Deployment, error) {
 func (s *PostgresStore) GetDeploymentsByRepoBranch(repo, branch string) ([]Deployment, error) {
 	rows, err := s.db.Query(`
 		SELECT id, org_id, name, repo, branch, slug, status, url, build_logs, commit_sha, job_id, env_vars,
-		       custom_domain, custom_domain_verified, custom_domain_ssl, created_at, updated_at
+		       custom_domain, custom_domain_verified, custom_domain_ssl, previous_commit_sha, previous_artifact_path, created_at, updated_at
 		FROM deployments WHERE repo=$1 AND branch=$2`, repo, branch)
 	if err != nil {
 		return nil, err
@@ -129,6 +136,7 @@ func (s *PostgresStore) GetDeploymentsByRepoBranch(repo, branch string) ([]Deplo
 		if err := rows.Scan(&d.ID, &d.OrgID, &d.Name, &d.Repo, &d.Branch, &d.Slug,
 			&d.Status, &d.URL, &d.BuildLogs, &d.CommitSHA, &d.JobID,
 			&envJSON, &d.CustomDomain, &d.CustomDomainVerified, &d.CustomDomainSSL,
+			&d.PreviousCommitSHA, &d.PreviousArtifactPath,
 			&d.CreatedAt, &d.UpdatedAt); err != nil {
 			return nil, err
 		}
@@ -146,6 +154,55 @@ func (s *PostgresStore) UpdateDeploymentStatus(id, status, url, commitSHA string
 		UPDATE deployments SET status=$1, url=$2, commit_sha=$3, updated_at=$4 WHERE id=$5`,
 		status, url, commitSHA, time.Now(), id)
 	return err
+}
+
+// UpdateDeploymentStatusWithRollback updates deployment status and stores previous successful deployment info
+// for rollback purposes. Should be called when a deployment succeeds.
+func (s *PostgresStore) UpdateDeploymentStatusWithRollback(id, status, url, commitSHA, previousCommitSHA, previousArtifactPath string) error {
+	_, err := s.db.Exec(`
+		UPDATE deployments
+		SET status=$1, url=$2, commit_sha=$3, previous_commit_sha=$4, previous_artifact_path=$5, updated_at=$6
+		WHERE id=$7`,
+		status, url, commitSHA, previousCommitSHA, previousArtifactPath, time.Now(), id)
+	return err
+}
+
+// RollbackDeployment reverts a deployment to its previous successful version.
+// Returns the previous artifact path and commit SHA for the caller to use.
+func (s *PostgresStore) RollbackDeployment(id, orgID string) (previousCommitSHA, previousArtifactPath string, err error) {
+	var d Deployment
+	err = s.db.QueryRow(`
+		SELECT id, org_id, name, repo, branch, slug, status, url, build_logs, commit_sha, job_id, env_vars,
+		       custom_domain, custom_domain_verified, custom_domain_ssl, previous_commit_sha, previous_artifact_path, created_at, updated_at
+		FROM deployments WHERE id=$1 AND org_id=$2`, id, orgID,
+	).Scan(&d.ID, &d.OrgID, &d.Name, &d.Repo, &d.Branch, &d.Slug,
+		&d.Status, &d.URL, &d.BuildLogs, &d.CommitSHA, &d.JobID,
+		new(string), &d.CustomDomain, &d.CustomDomainVerified, &d.CustomDomainSSL,
+		&d.PreviousCommitSHA, &d.PreviousArtifactPath,
+		&d.CreatedAt, &d.UpdatedAt)
+	if err == sql.ErrNoRows {
+		return "", "", ErrJobNotFound
+	}
+	if err != nil {
+		return "", "", err
+	}
+
+	// Check if there's a previous deployment to rollback to
+	if !d.PreviousCommitSHA.Valid || !d.PreviousArtifactPath.Valid {
+		return "", "", fmt.Errorf("no previous successful deployment found for rollback")
+	}
+
+	// Swap current with previous
+	_, err = s.db.Exec(`
+		UPDATE deployments
+		SET commit_sha=$1, url=$2, previous_commit_sha=$3, previous_artifact_path=$4, updated_at=$5
+		WHERE id=$6`,
+		d.PreviousCommitSHA.String, d.URL, new(sql.NullString), new(sql.NullString), time.Now(), id)
+	if err != nil {
+		return "", "", err
+	}
+
+	return d.PreviousCommitSHA.String, d.PreviousArtifactPath.String, nil
 }
 
 func (s *PostgresStore) AppendDeploymentLogs(id, logs string) error {
