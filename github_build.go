@@ -168,21 +168,47 @@ func (b *GitHubActionsBuilder) runnerRepo() string {
 // passing the customer repo/branch/build command/output dir as inputs. No files
 // are written to the customer's repo, so no 'workflow' scope is required.
 // Uses retry with exponential backoff for transient failures.
+// Automatically detects Dockerfile and uses docker mode if present.
 func (b *GitHubActionsBuilder) dispatchWorkflow() error {
 	return retryWithBackoff(3, 1*time.Second, 10*time.Second, func() error {
 		url := fmt.Sprintf("https://api.github.com/repos/%s/%s/actions/workflows/savannah-runner.yml/dispatches",
 			b.runnerOwner(), b.runnerRepo())
+		
+		// Detect if we should use docker mode
+		buildMode := "static"
+		if b.hasDockerfile() {
+			buildMode = "docker"
+		}
+		
 		var out interface{}
+		inputs := map[string]string{
+			"target_repo":   fmt.Sprintf("%s/%s", b.owner, b.repo),
+			"target_branch": b.branch,
+			"build_mode":    buildMode,
+		}
+		
+		if buildMode == "static" {
+			inputs["build_command"] = b.buildCommand()
+			inputs["output_dir"] = b.artifactPath()
+		} else {
+			inputs["dockerfile_path"] = "Dockerfile"
+		}
+		
 		return b.ghPost(url, map[string]interface{}{
 			"ref": "master",
-			"inputs": map[string]string{
-				"target_repo":   fmt.Sprintf("%s/%s", b.owner, b.repo),
-				"target_branch": b.branch,
-				"build_command": b.buildCommand(),
-				"output_dir":    b.artifactPath(),
-			},
+			"inputs": inputs,
 		}, &out)
 	})
+}
+
+// hasDockerfile checks if the repo has a Dockerfile by checking the GitHub API.
+func (b *GitHubActionsBuilder) hasDockerfile() bool {
+	url := fmt.Sprintf("https://api.github.com/repos/%s/%s/contents/Dockerfile", b.owner, b.repo)
+	var resp struct {
+		Name string `json:"name"`
+	}
+	err := b.ghGet(url, &resp)
+	return err == nil && resp.Name == "Dockerfile"
 }
 
 // dispatchMatrixWorkflow triggers a matrix workflow for monorepo builds.

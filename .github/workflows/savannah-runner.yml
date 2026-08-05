@@ -8,12 +8,20 @@ on:
       target_branch:
         description: "branch to check out"
         required: true
+      build_mode:
+        description: "build mode: static (npm) or docker"
+        required: false
+        default: "static"
       build_command:
-        description: "command to run the build"
-        required: true
+        description: "command to run the build (for static mode)"
+        required: false
       output_dir:
-        description: "directory containing build output to upload"
-        required: true
+        description: "directory containing build output to upload (for static mode)"
+        required: false
+      dockerfile_path:
+        description: "path to Dockerfile (for docker mode)"
+        required: false
+        default: "Dockerfile"
 
 jobs:
   build:
@@ -25,22 +33,51 @@ jobs:
           repository: ${{ inputs.target_repo }}
           ref: ${{ inputs.target_branch }}
           token: ${{ secrets.BUILD_PAT }}
-      - name: Setup Node
+      
+      - name: Build static site (Node.js)
+        if: inputs.build_mode == 'static'
         uses: actions/setup-node@v4
         with:
           node-version: '20'
           cache: 'npm'
+      
       - name: Install dependencies
+        if: inputs.build_mode == 'static'
         run: npm install --legacy-peer-deps
         env:
           NODE_OPTIONS: "--max-old-space-size=6144"
-      - name: Build
+      
+      - name: Build static site
+        if: inputs.build_mode == 'static'
         run: ${{ inputs.build_command }}
         env:
           NODE_OPTIONS: "--max-old-space-size=6144"
-      - name: Upload artifact
+      
+      - name: Upload static artifact
+        if: inputs.build_mode == 'static'
         uses: actions/upload-artifact@v4
         with:
           name: dist
           path: ${{ inputs.output_dir }}
+          retention-days: 1
+      
+      - name: Set up Docker Buildx
+        if: inputs.build_mode == 'docker'
+        uses: docker/setup-buildx-action@v3
+      
+      - name: Build Docker image
+        if: inputs.build_mode == 'docker'
+        uses: docker/build-push-action@v5
+        with:
+          context: .
+          file: ${{ inputs.dockerfile_path }}
+          tags: ghcr.io/${{ inputs.target_repo }}:latest
+          outputs: type=docker,dest=/tmp/image.tar
+      
+      - name: Upload Docker artifact
+        if: inputs.build_mode == 'docker'
+        uses: actions/upload-artifact@v4
+        with:
+          name: docker-image
+          path: /tmp/image.tar
           retention-days: 1
