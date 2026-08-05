@@ -209,10 +209,9 @@ func (b *GitHubActionsBuilder) pushWorkflowBranch(headSHA, buildBranch, workflow
 	}
 	log.Printf("DEBUG: extracted tree SHA=%q", treeSHA)
 
-	// Create new tree
+	// Create new tree (without base_tree to test)
 	var treeResp struct{ SHA string `json:"sha"` }
 	if err := b.ghPost(api+"/git/trees", map[string]interface{}{
-		"base_tree": treeSHA,
 		"tree": []map[string]string{{
 			"path": ".github/workflows/savannah-build.yml",
 			"mode": "100644",
