@@ -65,18 +65,40 @@ jobs:
         if: inputs.build_mode == 'docker'
         uses: docker/setup-buildx-action@v3
       
+      - name: Detect build path
+        if: inputs.build_mode == 'docker'
+        run: |
+          if [ -f go.mod ]; then
+            # Find the directory containing main.go or cmd/
+            BUILD_PATH="."
+            if [ -d "cmd" ]; then
+              BUILD_PATH="./cmd"
+            elif [ -f "main.go" ]; then
+              BUILD_PATH="."
+            else
+              # Search for main.go in subdirectories
+              MAIN_DIR=$(find . -name "main.go" -type f | head -1)
+              if [ -n "$MAIN_DIR" ]; then
+                BUILD_PATH=$(dirname "$MAIN_DIR")
+              fi
+            fi
+            echo "BUILD_PATH=$BUILD_PATH" >> $GITHUB_ENV
+            echo "Detected build path: $BUILD_PATH"
+          fi
+      
       - name: Generate Dockerfile if missing
         if: inputs.build_mode == 'docker'
         run: |
           if [ ! -f Dockerfile ]; then
             echo "No Dockerfile found, generating..."
-            cat > Dockerfile << 'EOF'
+            BUILD_PATH="${BUILD_PATH:-.}"
+            cat > Dockerfile << EOF
           FROM golang:1.26-alpine AS builder
           WORKDIR /app
           COPY go.mod go.sum ./
           RUN go mod download
           COPY . .
-          RUN CGO_ENABLED=0 GOOS=linux go build -o server .
+          RUN CGO_ENABLED=0 GOOS=linux go build -o server $BUILD_PATH
           
           FROM alpine:latest
           RUN apk --no-cache add ca-certificates
