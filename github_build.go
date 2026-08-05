@@ -117,18 +117,35 @@ func (b *GitHubActionsBuilder) Build() (*GitHubBuildResult, error) {
 	result := &GitHubBuildResult{BuildMode: b.buildMode}
 
 	if b.buildMode == "docker" {
-		// Save docker image tar to temp file
-		tarPath, err := os.CreateTemp("", "sc-docker-image-*.tar")
+		// GitHub Actions artifacts are always zip files - extract to get the docker image tar
+		tempDir, err := os.MkdirTemp("", "sc-docker-artifact-*")
 		if err != nil {
 			return nil, fmt.Errorf("mktemp: %w", err)
 		}
-		defer tarPath.Close()
-		if _, err := tarPath.Write(artifactData); err != nil {
-			os.Remove(tarPath.Name())
-			return nil, fmt.Errorf("write docker tar: %w", err)
+		defer os.RemoveAll(tempDir)
+		if err := extractZip(artifactData, tempDir); err != nil {
+			return nil, fmt.Errorf("extract docker artifact: %w", err)
 		}
-		result.ImageTarPath = tarPath.Name()
-		b.logf(fmt.Sprintf("Docker image saved to %s", result.ImageTarPath))
+		// Find the tar file in the extracted directory
+		var tarPath string
+		err = filepath.Walk(tempDir, func(path string, info os.FileInfo, err error) error {
+			if err != nil {
+				return err
+			}
+			if !info.IsDir() && strings.HasSuffix(path, ".tar") {
+				tarPath = path
+				return filepath.SkipAll
+			}
+			return nil
+		})
+		if err != nil {
+			return nil, fmt.Errorf("find docker tar: %w", err)
+		}
+		if tarPath == "" {
+			return nil, fmt.Errorf("no .tar file found in docker artifact")
+		}
+		result.ImageTarPath = tarPath
+		b.logf(fmt.Sprintf("Docker image tar found at %s", result.ImageTarPath))
 	} else {
 		// Extract static site zip to temp dir
 		destDir, err := os.MkdirTemp("", "sc-gha-dist-*")
