@@ -287,7 +287,17 @@ func (b *GitHubActionsBuilder) ghPost(url string, body interface{}, out interfac
 		b2, _ := io.ReadAll(res.Body)
 		return fmt.Errorf("github API POST %s: %d %s", url, res.StatusCode, string(b2))
 	}
-	return json.NewDecoder(res.Body).Decode(out)
+	if res.StatusCode == http.StatusNoContent || out == nil {
+		return nil
+	}
+	b2, err := io.ReadAll(res.Body)
+	if err != nil {
+		return err
+	}
+	if len(b2) == 0 {
+		return nil
+	}
+	return json.Unmarshal(b2, out)
 }
 
 // extractZip extracts a zip archive (as []byte) into destDir.
