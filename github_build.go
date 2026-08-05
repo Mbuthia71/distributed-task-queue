@@ -3,13 +3,10 @@ package taskqueue
 import (
 	"archive/zip"
 	"bytes"
-	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"io"
-	"log"
 	"net/http"
-	"net/http/httputil"
 	"os"
 	"path/filepath"
 	"strings"
@@ -50,34 +47,21 @@ func NewGitHubActionsBuilder(token, ownerRepo, branch string, fw FrameworkType, 
 	}, nil
 }
 
-// Build triggers a GitHub Actions workflow, waits for it, downloads the artifact,
-// and extracts it to a temp directory.  Returns the path to the dist/ directory.
+// Build triggers a GitHub Actions workflow on the Savannah runner repo (avoids needing
+// the 'workflow' OAuth scope on the customer's repo), waits for it, downloads the
+// artifact, and extracts it to a temp directory. Returns the path to the dist/ directory.
 func (b *GitHubActionsBuilder) Build() (string, error) {
 	b.logf("Using GitHub Actions build mode…")
 
-	// 1. Get HEAD SHA of source branch
-	headSHA, err := b.getBranchSHA(b.branch)
-	if err != nil {
-		return "", fmt.Errorf("get branch SHA: %w", err)
+	dispatchTime := time.Now().Add(-2 * time.Second) // small buffer for clock skew
+	if err := b.dispatchWorkflow(); err != nil {
+		return "", fmt.Errorf("dispatch workflow: %w", err)
 	}
-	b.logf(fmt.Sprintf("HEAD SHA: %s", headSHA[:8]))
+	b.logf("Dispatched Savannah Cloud runner workflow")
 
-	// 2. Create a temp build branch
-	buildBranch := fmt.Sprintf("sc-build-%d", time.Now().UnixMilli())
-
-	// 3. Create the workflow file content
-	workflowYAML := b.buildWorkflow()
-
-	// 4. Push workflow file to the new branch via GitHub API (tree + commit + ref)
-	if err := b.pushWorkflowBranch(headSHA, buildBranch, workflowYAML); err != nil {
-		return "", fmt.Errorf("push build branch: %w", err)
-	}
-	defer b.deleteBranch(buildBranch) // cleanup on exit
-	b.logf(fmt.Sprintf("Pushed build branch: %s", buildBranch))
-
-	// 5. Poll for the workflow run to appear (up to 90s)
+	// Poll for the workflow run to appear (up to 90s)
 	b.logf("Waiting for GitHub Actions workflow run…")
-	runID, err := b.waitForRun(buildBranch, 90*time.Second)
+	runID, err := b.waitForRun(dispatchTime, 90*time.Second)
 	if err != nil {
 		return "", fmt.Errorf("wait for run: %w", err)
 	}
@@ -134,128 +118,61 @@ func (b *GitHubActionsBuilder) artifactPath() string {
 	}
 }
 
-func (b *GitHubActionsBuilder) buildWorkflow() string {
-	var envBlock strings.Builder
-	for k, v := range b.envVars {
-		envBlock.WriteString(fmt.Sprintf("          %s: %q\n", k, v))
+// runnerOwner/runnerRepo identify the Savannah-owned repo that hosts the reusable
+// build runner workflow (.github/workflows/savannah-runner.yml). Using our own repo
+// avoids ever needing the restricted 'workflow' OAuth scope on customer repos, since
+// we trigger it via workflow_dispatch instead of pushing workflow files to their repo.
+func (b *GitHubActionsBuilder) runnerOwner() string {
+	if v := os.Getenv("GITHUB_RUNNER_OWNER"); v != "" {
+		return v
 	}
-	return fmt.Sprintf(`name: Savannah Cloud Build
-on: [push]
-jobs:
-  build:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '20'
-          cache: 'npm'
-      - name: Install dependencies
-        run: npm install --legacy-peer-deps
-        env:
-          NODE_OPTIONS: "--max-old-space-size=6144"
-      - name: Build
-        run: %s
-        env:
-          NODE_OPTIONS: "--max-old-space-size=6144"
-%s      - name: Upload artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: dist
-          path: %s
-          retention-days: 1
-`, b.buildCommand(), envBlock.String(), b.artifactPath())
+	return "Mbuthia71"
 }
 
-func (b *GitHubActionsBuilder) getBranchSHA(branch string) (string, error) {
-	url := fmt.Sprintf("https://api.github.com/repos/%s/%s/git/ref/heads/%s", b.owner, b.repo, branch)
-	var resp struct {
-		Object struct {
-			SHA string `json:"sha"`
-		} `json:"object"`
+func (b *GitHubActionsBuilder) runnerRepo() string {
+	if v := os.Getenv("GITHUB_RUNNER_REPO"); v != "" {
+		return v
 	}
-	if err := b.ghGet(url, &resp); err != nil {
-		return "", err
-	}
-	return resp.Object.SHA, nil
+	return "distributed-task-queue"
 }
 
-func (b *GitHubActionsBuilder) pushWorkflowBranch(headSHA, buildBranch, workflowYAML string) error {
-	log.Printf("DEBUG: repo=%q owner=%q headSHA=%q (len=%d)", b.repo, b.owner, headSHA, len(headSHA))
-	api := fmt.Sprintf("https://api.github.com/repos/%s/%s", b.owner, b.repo)
-	log.Printf("DEBUG: api URL=%q", api)
-
-	// Create blob
-	var blobResp struct{ SHA string `json:"sha"` }
-	if err := b.ghPost(api+"/git/blobs", map[string]string{
-		"content":  base64.StdEncoding.EncodeToString([]byte(workflowYAML)),
-		"encoding": "base64",
-	}, &blobResp); err != nil {
-		return fmt.Errorf("create blob: %w", err)
-	}
-
-	// Get base tree SHA
-	var commitResp map[string]interface{}
-	if err := b.ghGet(api+"/git/commits/"+headSHA, &commitResp); err != nil {
-		return fmt.Errorf("get commit: %w", err)
-	}
-	commitJSON, _ := json.Marshal(commitResp)
-	log.Printf("DEBUG: commit response=%s", string(commitJSON))
-	treeSHA := ""
-	if tree, ok := commitResp["tree"].(map[string]interface{}); ok {
-		if sha, ok := tree["sha"].(string); ok {
-			treeSHA = sha
-		}
-	}
-	log.Printf("DEBUG: extracted tree SHA=%q", treeSHA)
-
-	// Create new tree (without base_tree to test)
-	var treeResp struct{ SHA string `json:"sha"` }
-	if err := b.ghPost(api+"/git/trees", map[string]interface{}{
-		"tree": []map[string]string{{
-			"path": ".github/workflows/savannah-build.yml",
-			"mode": "100644",
-			"type": "blob",
-			"sha":  blobResp.SHA,
-		}},
-	}, &treeResp); err != nil {
-		return fmt.Errorf("create tree: %w", err)
-	}
-
-	// Create commit
-	var newCommit struct{ SHA string `json:"sha"` }
-	if err := b.ghPost(api+"/git/commits", map[string]interface{}{
-		"message": "chore: savannah cloud build",
-		"tree":    treeResp.SHA,
-		"parents": []string{headSHA},
-	}, &newCommit); err != nil {
-		return fmt.Errorf("create commit: %w", err)
-	}
-
-	// Create branch ref
-	var refResp interface{}
-	return b.ghPost(api+"/git/refs", map[string]string{
-		"ref": "refs/heads/" + buildBranch,
-		"sha": newCommit.SHA,
-	}, &refResp)
+// dispatchWorkflow triggers the Savannah runner workflow via workflow_dispatch,
+// passing the customer repo/branch/build command/output dir as inputs. No files
+// are written to the customer's repo, so no 'workflow' scope is required.
+func (b *GitHubActionsBuilder) dispatchWorkflow() error {
+	url := fmt.Sprintf("https://api.github.com/repos/%s/%s/actions/workflows/savannah-runner.yml/dispatches",
+		b.runnerOwner(), b.runnerRepo())
+	var out interface{}
+	return b.ghPost(url, map[string]interface{}{
+		"ref": "master",
+		"inputs": map[string]string{
+			"target_repo":   fmt.Sprintf("%s/%s", b.owner, b.repo),
+			"target_branch": b.branch,
+			"build_command": b.buildCommand(),
+			"output_dir":    b.artifactPath(),
+		},
+	}, &out)
 }
 
-func (b *GitHubActionsBuilder) waitForRun(branch string, timeout time.Duration) (int64, error) {
+func (b *GitHubActionsBuilder) waitForRun(after time.Time, timeout time.Duration) (int64, error) {
 	deadline := time.Now().Add(timeout)
-	url := fmt.Sprintf("https://api.github.com/repos/%s/%s/actions/runs?branch=%s&event=push&per_page=5",
-		b.owner, b.repo, branch)
+	url := fmt.Sprintf("https://api.github.com/repos/%s/%s/actions/workflows/savannah-runner.yml/runs?event=workflow_dispatch&per_page=5",
+		b.runnerOwner(), b.runnerRepo())
 	for time.Now().Before(deadline) {
 		time.Sleep(5 * time.Second)
 		var resp struct {
 			Runs []struct {
-				ID int64 `json:"id"`
+				ID        int64     `json:"id"`
+				CreatedAt time.Time `json:"created_at"`
 			} `json:"workflow_runs"`
 		}
 		if err := b.ghGet(url, &resp); err != nil {
 			continue
 		}
-		if len(resp.Runs) > 0 {
-			return resp.Runs[0].ID, nil
+		for _, run := range resp.Runs {
+			if run.CreatedAt.After(after) {
+				return run.ID, nil
+			}
 		}
 	}
 	return 0, fmt.Errorf("timed out waiting for workflow run after %s", timeout)
@@ -263,7 +180,7 @@ func (b *GitHubActionsBuilder) waitForRun(branch string, timeout time.Duration) 
 
 func (b *GitHubActionsBuilder) waitForCompletion(runID int64, timeout time.Duration) error {
 	deadline := time.Now().Add(timeout)
-	url := fmt.Sprintf("https://api.github.com/repos/%s/%s/actions/runs/%d", b.owner, b.repo, runID)
+	url := fmt.Sprintf("https://api.github.com/repos/%s/%s/actions/runs/%d", b.runnerOwner(), b.runnerRepo(), runID)
 	for time.Now().Before(deadline) {
 		time.Sleep(10 * time.Second)
 		var resp struct {
@@ -286,7 +203,7 @@ func (b *GitHubActionsBuilder) waitForCompletion(runID int64, timeout time.Durat
 
 func (b *GitHubActionsBuilder) downloadArtifact(runID int64) ([]byte, error) {
 	url := fmt.Sprintf("https://api.github.com/repos/%s/%s/actions/runs/%d/artifacts",
-		b.owner, b.repo, runID)
+		b.runnerOwner(), b.runnerRepo(), runID)
 	var resp struct {
 		Artifacts []struct {
 			ID   int64  `json:"id"`
@@ -309,7 +226,7 @@ func (b *GitHubActionsBuilder) downloadArtifact(runID int64) ([]byte, error) {
 
 	// Download redirect
 	dlURL := fmt.Sprintf("https://api.github.com/repos/%s/%s/actions/artifacts/%d/zip",
-		b.owner, b.repo, artifactID)
+		b.runnerOwner(), b.runnerRepo(), artifactID)
 	req, _ := http.NewRequest("GET", dlURL, nil)
 	req.Header.Set("Authorization", "token "+b.token)
 	req.Header.Set("Accept", "application/vnd.github+json")
@@ -325,21 +242,6 @@ func (b *GitHubActionsBuilder) downloadArtifact(runID int64) ([]byte, error) {
 	return io.ReadAll(res.Body)
 }
 
-func (b *GitHubActionsBuilder) deleteBranch(branch string) {
-	url := fmt.Sprintf("https://api.github.com/repos/%s/%s/git/refs/heads/%s",
-		b.owner, b.repo, branch)
-	req, _ := http.NewRequest("DELETE", url, nil)
-	req.Header.Set("Authorization", "token "+b.token)
-	req.Header.Set("Accept", "application/vnd.github+json")
-	req.Header.Set("Accept-Encoding", "identity")
-	req.Header.Set("User-Agent", "Savannah-Cloud/1.0")
-	req.Header.Set("X-GitHub-Api-Version", "2022-11-28")
-	client := &http.Client{Timeout: 30 * time.Second}
-	res, _ := client.Do(req)
-	if res != nil {
-		res.Body.Close()
-	}
-}
 
 func (b *GitHubActionsBuilder) ghGet(url string, out interface{}) error {
 	req, _ := http.NewRequest("GET", url, nil)
@@ -374,11 +276,7 @@ func (b *GitHubActionsBuilder) ghPost(url string, body interface{}, out interfac
 	req.Header.Set("Accept-Encoding", "identity")
 	req.Header.Set("User-Agent", "Savannah-Cloud/1.0")
 	req.Header.Set("X-GitHub-Api-Version", "2022-11-28")
-	
-	// Dump raw request for debugging
-	reqDump, _ := httputil.DumpRequestOut(req, true)
-	log.Printf("RAW REQUEST:\n%s", reqDump)
-	
+
 	client := &http.Client{Timeout: 30 * time.Second}
 	res, err := client.Do(req)
 	if err != nil {
@@ -387,7 +285,7 @@ func (b *GitHubActionsBuilder) ghPost(url string, body interface{}, out interfac
 	defer res.Body.Close()
 	if res.StatusCode >= 400 {
 		b2, _ := io.ReadAll(res.Body)
-		return fmt.Errorf("github API POST %s: %d %s (auth: %s...)", url, res.StatusCode, string(b2), b.token[:8])
+		return fmt.Errorf("github API POST %s: %d %s", url, res.StatusCode, string(b2))
 	}
 	return json.NewDecoder(res.Body).Decode(out)
 }

@@ -1,0 +1,46 @@
+name: Savannah Cloud Build Runner
+on:
+  workflow_dispatch:
+    inputs:
+      target_repo:
+        description: "owner/repo of the customer project to build"
+        required: true
+      target_branch:
+        description: "branch to check out"
+        required: true
+      build_command:
+        description: "command to run the build"
+        required: true
+      output_dir:
+        description: "directory containing build output to upload"
+        required: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout target repo
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ inputs.target_repo }}
+          ref: ${{ inputs.target_branch }}
+          token: ${{ secrets.BUILD_PAT }}
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+      - name: Install dependencies
+        run: npm install --legacy-peer-deps
+        env:
+          NODE_OPTIONS: "--max-old-space-size=6144"
+      - name: Build
+        run: ${{ inputs.build_command }}
+        env:
+          NODE_OPTIONS: "--max-old-space-size=6144"
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: dist
+          path: ${{ inputs.output_dir }}
+          retention-days: 1
