@@ -42,6 +42,25 @@ jobs:
         if: inputs.root_dir != '.'
         run: cd ${{ inputs.root_dir }}
       
+      - name: Parse savannah.yaml
+        id: savannah_config
+        run: |
+          if [ -f savannah.yaml ]; then
+            echo "Found savannah.yaml"
+            # Parse YAML and set outputs
+            BUILDER=$(yq -r '.build.builder // "nixpacks"' savannah.yaml)
+            ROOT_DIR=$(yq -r '.build.rootDir // "."' savannah.yaml)
+            BUILD_COMMAND=$(yq -r '.build.buildCommand // ""' savannah.yaml)
+            echo "builder=$BUILDER" >> $GITHUB_OUTPUT
+            echo "root_dir=$ROOT_DIR" >> $GITHUB_OUTPUT
+            echo "build_command=$BUILD_COMMAND" >> $GITHUB_OUTPUT
+          else
+            echo "No savannah.yaml found, using defaults"
+            echo "builder=nixpacks" >> $GITHUB_OUTPUT
+            echo "root_dir=." >> $GITHUB_OUTPUT
+            echo "build_command=" >> $GITHUB_OUTPUT
+          fi
+      
       - name: Build static site (Node.js)
         if: inputs.build_mode == 'static'
         uses: actions/setup-node@v4
@@ -73,32 +92,19 @@ jobs:
         if: inputs.build_mode == 'docker'
         uses: docker/setup-buildx-action@v3
       
-      - name: Generate Dockerfile if missing
-        if: inputs.build_mode == 'docker'
+      - name: Install Nixpacks
+        if: inputs.build_mode == 'docker' && steps.savannah_config.outputs.builder == 'nixpacks'
         run: |
-          if [ ! -f Dockerfile ]; then
-            echo "No Dockerfile found, generating..."
-            cat > Dockerfile << 'EOF'
-          FROM golang:1.26-alpine AS builder
-          WORKDIR /app
-          COPY go.mod go.sum ./
-          RUN go mod download
-          COPY . .
-          RUN CGO_ENABLED=0 GOOS=linux go build -o server ./...
-          
-          FROM alpine:latest
-          RUN apk --no-cache add ca-certificates
-          WORKDIR /root/
-          COPY --from=builder /app/server .
-          EXPOSE 8080
-          CMD ["./server"]
-          EOF
-          echo "Dockerfile generated"
-          cat Dockerfile
-          fi
+          curl -sSL https://nixpacks.com/install.sh | sh
       
-      - name: Build Docker image
-        if: inputs.build_mode == 'docker'
+      - name: Build with Nixpacks
+        if: inputs.build_mode == 'docker' && steps.savannah_config.outputs.builder == 'nixpacks'
+        run: |
+          nixpacks build . -o riftcloud-build:latest
+          docker save riftcloud-build:latest -o /tmp/image.tar
+      
+      - name: Build Docker image (fallback)
+        if: inputs.build_mode == 'docker' && steps.savannah_config.outputs.builder != 'nixpacks'
         uses: docker/build-push-action@v5
         with:
           context: .
