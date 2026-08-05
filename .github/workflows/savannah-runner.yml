@@ -101,8 +101,8 @@ jobs:
         if: inputs.build_mode == 'docker' && steps.savannah_config.outputs.builder == 'nixpacks'
         run: |
           nixpacks build . -o riftcloud-build:latest
-          docker tag riftcloud-build:latest riftcloud-build:latest
-          docker save riftcloud-build:latest -o /tmp/image.tar
+          IMAGE_ID=$(docker images -q riftcloud-build:latest)
+          docker save $IMAGE_ID -o /tmp/image.tar
       
       - name: Build Docker image (fallback)
         if: inputs.build_mode == 'docker' && steps.savannah_config.outputs.builder != 'nixpacks'
