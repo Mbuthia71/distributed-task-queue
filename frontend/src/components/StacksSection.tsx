@@ -21,6 +21,7 @@ const toneFor = (status: string): "success" | "warning" | "danger" | "neutral" =
 
 interface DraftService extends StackServiceInput {
   _key: string;
+  env_vars: Record<string, { value: string; id: string }>;
 }
 
 function emptyService(): DraftService {
@@ -70,28 +71,31 @@ export function StacksSection() {
 
   function addServiceEnvVar(key: string) {
     setServices((prev) =>
-      prev.map((s) => (s._key === key ? { ...s, env_vars: { ...s.env_vars, "": "" } } : s)),
-    );
-  }
-
-  function updateServiceEnvVar(key: string, oldKey: string, newKey: string, value: string) {
-    setServices((prev) =>
       prev.map((s) => {
         if (s._key !== key) return s;
-        const vars = { ...s.env_vars };
-        delete vars[oldKey];
-        vars[newKey] = value;
-        return { ...s, env_vars: vars };
+        const newId = Math.random().toString(36).slice(2, 9);
+        return { ...s, env_vars: { ...s.env_vars, [newId]: { key: "", value: "" } } };
       }),
     );
   }
 
-  function removeServiceEnvVar(key: string, envKey: string) {
+  function updateServiceEnvVar(serviceKey: string, envId: string, field: "key" | "value", newValue: string) {
     setServices((prev) =>
       prev.map((s) => {
-        if (s._key !== key) return s;
+        if (s._key !== serviceKey) return s;
+        const envVar = s.env_vars[envId];
+        if (!envVar) return s;
+        return { ...s, env_vars: { ...s.env_vars, [envId]: { ...envVar, [field]: newValue } } };
+      }),
+    );
+  }
+
+  function removeServiceEnvVar(serviceKey: string, envId: string) {
+    setServices((prev) =>
+      prev.map((s) => {
+        if (s._key !== serviceKey) return s;
         const vars = { ...s.env_vars };
-        delete vars[envKey];
+        delete vars[envId];
         return { ...s, env_vars: vars };
       }),
     );
@@ -103,14 +107,32 @@ export function StacksSection() {
     try {
       await createStack(
         stackName.trim(),
-        services.map(({ _key, ...s }) => s),
+        services.map((s) => {
+          // Convert env_vars from new structure to API format
+          const apiEnvVars: Record<string, string> = {};
+          Object.values(s.env_vars || {}).forEach((env) => {
+            if (env.key && env.key.trim()) {
+              apiEnvVars[env.key.trim()] = env.value || "";
+            }
+          });
+          return {
+            name: s.name.trim(),
+            repo: s.repo.trim(),
+            branch: s.branch || "main",
+            subdirectory: s.subdirectory || "",
+            framework: s.framework || "",
+            container_port: s.container_port || 8080,
+            expose: s.expose || false,
+            env_vars: apiEnvVars,
+          };
+        }),
       );
       setShowModal(false);
       setStackName("");
       setServices([emptyService()]);
       refetch();
-    } catch (err) {
-      alert(err instanceof Error ? err.message : "Failed to create stack");
+    } catch (err: any) {
+      alert(err?.message || "Failed to create stack");
     } finally {
       setBusy(false);
     }
@@ -331,24 +353,24 @@ export function StacksSection() {
                         Environment Variables (reference other services by name, e.g. http://fineract:8080)
                       </label>
                       <div className="space-y-2">
-                        {Object.entries(svc.env_vars ?? {}).map(([k, v]) => (
-                          <div key={k} className="flex gap-2">
+                        {Object.entries(svc.env_vars ?? {}).map(([envId, env]) => (
+                          <div key={envId} className="flex gap-2">
                             <input
                               type="text"
-                              value={k}
-                              onChange={(e) => updateServiceEnvVar(svc._key, k, e.target.value, v)}
+                              value={env.key}
+                              onChange={(e) => updateServiceEnvVar(svc._key, envId, "key", e.target.value)}
                               placeholder="KEY"
                               className="neu-inset h-9 w-1/3 px-3 text-xs text-foreground placeholder:text-muted-foreground focus:outline-none"
                             />
                             <input
                               type="text"
-                              value={v}
-                              onChange={(e) => updateServiceEnvVar(svc._key, k, k, e.target.value)}
+                              value={env.value}
+                              onChange={(e) => updateServiceEnvVar(svc._key, envId, "value", e.target.value)}
                               placeholder="value"
                               className="neu-inset h-9 flex-1 px-3 text-xs text-foreground placeholder:text-muted-foreground focus:outline-none"
                             />
                             <button
-                              onClick={() => removeServiceEnvVar(svc._key, k)}
+                              onClick={() => removeServiceEnvVar(svc._key, envId)}
                               className="grid size-9 shrink-0 place-items-center rounded-md text-muted-foreground hover:bg-muted"
                             >
                               <X className="size-4" />
