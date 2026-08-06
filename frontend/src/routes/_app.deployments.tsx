@@ -214,8 +214,8 @@ function DeploymentsPage() {
       />
 
       {showModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-background/80 backdrop-blur-sm">
-          <div className="neu-raised w-full max-w-md p-6">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-background/80 backdrop-blur-sm p-4">
+          <div className="neu-raised w-full max-w-md max-h-[90vh] overflow-y-auto p-6">
             <div className="mb-4 flex items-center justify-between">
               <h2 className="text-lg font-semibold text-foreground">New Deployment</h2>
               <button onClick={() => setShowModal(false)} className="text-muted-foreground hover:text-foreground">
