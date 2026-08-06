@@ -96,12 +96,19 @@ function AuthPage() {
     setSocialBusy(strategy);
     setError(null);
     try {
-      // @ts-expect-error - Clerk SDK types may not include this method
-      await clerk.authenticateWithRedirect({
-        strategy,
-        redirectUrl: "/sso-callback",
-        redirectUrlComplete: "/auth/clerk-callback",
-      });
+      if (mode === "signup") {
+        await clerk.client.signUp.authenticateWithRedirect({
+          strategy,
+          redirectUrl: "/sso-callback",
+          redirectUrlComplete: "/auth/clerk-callback",
+        });
+      } else {
+        await clerk.client.signIn.authenticateWithRedirect({
+          strategy,
+          redirectUrl: "/sso-callback",
+          redirectUrlComplete: "/auth/clerk-callback",
+        });
+      }
       // Note: socialBusy will reset on page navigation since this is a redirect
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not start sign-in.");

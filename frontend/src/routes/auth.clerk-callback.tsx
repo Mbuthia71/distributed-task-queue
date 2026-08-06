@@ -21,18 +21,26 @@ function ClerkCallback() {
     if (!isLoaded || attempted.current) return;
     attempted.current = true;
 
+    console.log("ClerkCallback - isLoaded:", isLoaded, "isSignedIn:", isSignedIn);
+
     if (!isSignedIn) {
+      console.log("ClerkCallback - Not signed in, redirecting to /auth");
       navigate({ to: "/auth", replace: true });
       return;
     }
 
     getToken()
       .then((token) => {
+        console.log("ClerkCallback - Got token:", !!token);
         if (!token) throw new Error("No Clerk session token available.");
         return exchangeClerkToken(token);
       })
-      .then(() => navigate({ to: "/", replace: true }))
+      .then(() => {
+        console.log("ClerkCallback - Token exchange successful, navigating to /");
+        navigate({ to: "/", replace: true });
+      })
       .catch((e) => {
+        console.error("ClerkCallback - Error:", e);
         setError(e instanceof Error ? e.message : "Sign-in failed.");
       });
   }, [isLoaded, isSignedIn, getToken, exchangeClerkToken, navigate]);
