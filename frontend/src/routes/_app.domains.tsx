@@ -8,6 +8,13 @@ import {
   Plus,
   ServerCog,
   ShieldCheck,
+  Trash2,
+  Edit,
+  ExternalLink,
+  RefreshCw,
+  Lock,
+  Unlock,
+  AlertTriangle,
 } from "lucide-react";
 import { SectionLabel } from "@/components/Card";
 import { PageHeader } from "@/components/PageHeader";
@@ -21,16 +28,16 @@ import { formatDate } from "@/lib/format";
 export const Route = createFileRoute("/_app/domains")({
   head: () => ({
     meta: [
-      { title: "Domains & Nameservers · Savannah Cloud" },
+      { title: "Domains & DNS · Savannah Cloud" },
       {
         name: "description",
         content:
-          "Point your domain to Savannah Cloud nameservers, verify DNS and manage SSL for every project.",
+          "Manage custom domains, configure DNS records, and handle SSL certificates for your deployments.",
       },
-      { property: "og:title", content: "Domains & Nameservers · Savannah Cloud" },
+      { property: "og:title", content: "Domains & DNS · Savannah Cloud" },
       {
         property: "og:description",
-        content: "Delegate your domain to ns1/ns2.savannahcloud.com and manage DNS and SSL.",
+        content: "Connect custom domains, manage DNS records, and configure SSL certificates.",
       },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary" },
@@ -38,6 +45,23 @@ export const Route = createFileRoute("/_app/domains")({
   }),
   component: DomainsPage,
 });
+
+interface DNSRecord {
+  id: string;
+  type: "A" | "AAAA" | "CNAME" | "MX" | "TXT" | "SRV" | "NS";
+  name: string;
+  value: string;
+  ttl: number;
+  proxy: boolean;
+}
+
+interface Subdomain {
+  id: string;
+  name: string;
+  deploymentId: string;
+  status: "active" | "pending" | "error";
+  sslStatus: "issued" | "pending" | "failed";
+}
 
 function CopyField({ value }: { value: string }) {
   const [copied, setCopied] = useState(false);
@@ -85,6 +109,8 @@ function DomainsPage() {
   const [adding, setAdding] = useState(false);
   const [newDomain, setNewDomain] = useState("");
   const [busy, setBusy] = useState(false);
+  const [selectedDomain, setSelectedDomain] = useState<string | null>(null);
+  const [activeTab, setActiveTab] = useState<"overview" | "dns" | "subdomains">("overview");
 
   useEffect(() => setDomains(fetchedDomains), [fetchedDomains]);
 
@@ -106,14 +132,16 @@ function DomainsPage() {
     refetch();
   }
 
+  const selectedDomainData = domains.find((d) => d.id === selectedDomain);
+
   return (
     <div>
       <PageHeader
         title="Domains"
-        description="Delegate domains to Savannah Cloud nameservers, then manage DNS and SSL."
+        description="Connect custom domains, manage DNS records, and configure SSL certificates."
         actions={
-          <button onClick={() => setAdding(true)} className="neu-pressable inline-flex items-center gap-2 rounded-full bg-primary px-5 py-2.5 text-sm font-medium text-primary-foreground">
-            <Plus className="size-4" /> Add domain
+          <button onClick={() => setAdding(true)} className="neu-pressable inline-flex items-center gap-2 rounded-full bg-primary px-5 py-2.5 text-sm font-semibold text-primary-foreground">
+            <Plus className="size-4" /> Add Domain
           </button>
         }
       />
@@ -126,17 +154,138 @@ function DomainsPage() {
             onChange={(e) => setNewDomain(e.target.value)}
             onKeyDown={(e) => e.key === "Enter" && handleAdd()}
             placeholder="yourdomain.com"
-            className="flex-1 rounded-lg border border-border bg-background px-3 py-2 text-sm outline-none focus:border-primary"
+            className="flex-1 rounded-lg border border-border bg-background px-3 py-2 text-sm font-medium outline-none focus:border-primary"
           />
-          <button disabled={busy} onClick={handleAdd} className="rounded-full bg-primary px-4 py-2 text-sm font-medium text-primary-foreground disabled:opacity-50">
+          <button disabled={busy} onClick={handleAdd} className="rounded-full bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground disabled:opacity-50">
             {busy ? "Adding…" : "Add"}
           </button>
-          <button onClick={() => setAdding(false)} className="text-xs font-medium text-muted-foreground hover:text-foreground">Cancel</button>
+          <button onClick={() => setAdding(false)} className="text-xs font-semibold text-muted-foreground hover:text-foreground">Cancel</button>
         </div>
       )}
 
-      {/* Nameserver delegation */}
-      <div className="mb-6 grid gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)]">
+      {/* Domain List */}
+      <div className="neu-raised overflow-hidden">
+        <div className="flex items-center justify-between px-6 py-5">
+          <SectionLabel>Connected Domains</SectionLabel>
+          <span className="text-xs text-muted-foreground">{domains.length} total</span>
+        </div>
+        <div className="overflow-x-auto">
+          <table className="w-full text-sm">
+            <thead>
+              <tr className="bg-foreground text-left text-[11px] uppercase tracking-wider text-background">
+                <th className="px-6 py-3 font-semibold">Domain</th>
+                <th className="px-6 py-3 font-semibold">Status</th>
+                <th className="px-6 py-3 font-semibold">Nameservers</th>
+                <th className="px-6 py-3 font-semibold">SSL</th>
+                <th className="px-6 py-3 font-semibold">Project</th>
+                <th className="px-6 py-3 font-semibold">Added</th>
+                <th className="px-6 py-3 text-right font-semibold" />
+              </tr>
+            </thead>
+            <tbody>
+              {domains.map((d) => (
+                <tr
+                  key={d.id}
+                  className={`border-b border-border/60 last:border-0 cursor-pointer transition-colors ${selectedDomain === d.id ? "bg-primary/10" : "hover:bg-muted/40"}`}
+                  onClick={() => setSelectedDomain(d.id)}
+                >
+                  <td className="px-6 py-4">
+                    <div className="flex min-w-0 items-center gap-3">
+                      <div className="neu-soft grid size-9 shrink-0 place-items-center rounded-2xl text-primary">
+                        <Globe className="size-4" />
+                      </div>
+                      <div className="truncate font-semibold text-foreground">{d.domain}</div>
+                    </div>
+                  </td>
+                  <td className="px-6 py-4">
+                    <StatusPill
+                      status={d.status}
+                      tone={d.status === "Active" ? "success" : d.status === "Error" ? "danger" : "warning"}
+                    />
+                  </td>
+                  <td className="px-6 py-4">
+                    <div className="flex flex-col gap-1">
+                      <StatusPill
+                        status={d.dnsStatus === "Verified" ? "Delegated" : d.dnsStatus}
+                        tone={
+                          d.dnsStatus === "Verified"
+                            ? "success"
+                            : d.dnsStatus === "Misconfigured"
+                              ? "danger"
+                              : "warning"
+                        }
+                      />
+                      <span className="num text-[10px] text-muted-foreground">{NAMESERVERS[0]}</span>
+                    </div>
+                  </td>
+                  <td className="px-6 py-4">
+                    <span className="inline-flex items-center gap-1.5 text-xs font-semibold">
+                      <ShieldCheck
+                        className={`size-3.5 ${d.sslStatus === "Issued" ? "text-success" : d.sslStatus === "Failed" ? "text-danger" : "text-warning"}`}
+                      />
+                      <span className="text-muted-foreground">{d.sslStatus}</span>
+                    </span>
+                  </td>
+                  <td className="px-6 py-4 text-xs text-muted-foreground">{d.linkedProject}</td>
+                  <td className="px-6 py-4 text-xs text-muted-foreground">{formatDate(d.addedAt)}</td>
+                  <td className="px-6 py-4 text-right">
+                    {d.status !== "Active" ? (
+                      <button
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleVerify(d.id);
+                        }}
+                        className="neu-soft neu-pressable rounded-xl px-3 py-1.5 text-xs font-semibold text-foreground"
+                      >
+                        Verify
+                      </button>
+                    ) : (
+                      <button
+                        aria-label="Domain actions"
+                        className="neu-soft neu-pressable grid size-8 place-items-center rounded-xl text-muted-foreground"
+                      >
+                        <MoreHorizontal className="size-4" />
+                      </button>
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      {/* Domain Detail Panel */}
+      {selectedDomain && selectedDomainData && (
+        <div className="mt-6 neu-raised overflow-hidden">
+          <div className="border-b border-border/50">
+            <div className="flex items-center gap-6 px-6">
+              {["overview", "dns", "subdomains"].map((tab) => (
+                <button
+                  key={tab}
+                  onClick={() => setActiveTab(tab as any)}
+                  className={`py-4 text-sm font-semibold capitalize transition-colors ${
+                    activeTab === tab
+                      ? "border-b-2 border-primary text-primary"
+                      : "text-muted-foreground hover:text-foreground"
+                  }`}
+                >
+                  {tab}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="p-6">
+            {activeTab === "overview" && <DomainOverview domain={selectedDomainData} />}
+            {activeTab === "dns" && <DNSRecords domain={selectedDomainData} />}
+            {activeTab === "subdomains" && <Subdomains domain={selectedDomainData} />}
+          </div>
+        </div>
+      )}
+
+      {/* Nameserver Info */}
+      <div className="mt-6 grid gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)]">
         <div className="card-anchor p-7">
           <div className="flex items-center gap-3">
             <div className="grid size-10 place-items-center rounded-2xl bg-white/10">
@@ -144,7 +293,7 @@ function DomainsPage() {
             </div>
             <div>
               <div className="label-eyebrow text-anchor-foreground/60">Delegation</div>
-              <div className="display text-2xl">Our nameservers</div>
+              <div className="display text-2xl font-bold">Our nameservers</div>
             </div>
           </div>
           <p className="mt-4 text-sm text-anchor-foreground/70">
@@ -157,7 +306,7 @@ function DomainsPage() {
                 key={ns}
                 className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 rounded-2xl bg-white/5 px-4 py-3 backdrop-blur"
               >
-                <code className="num truncate text-sm">{ns}</code>
+                <code className="num truncate text-sm font-medium">{ns}</code>
                 <button
                   type="button"
                   onClick={() => void navigator.clipboard?.writeText(ns)}
@@ -183,7 +332,7 @@ function DomainsPage() {
                   {i + 1}
                 </span>
                 <div className="min-w-0">
-                  <div className="text-sm font-medium text-foreground">{s.title}</div>
+                  <div className="text-sm font-semibold text-foreground">{s.title}</div>
                   <p className="mt-0.5 text-xs leading-relaxed text-muted-foreground">{s.body}</p>
                 </div>
               </li>
@@ -196,89 +345,226 @@ function DomainsPage() {
           </div>
         </div>
       </div>
+    </div>
+  );
+}
+
+function DomainOverview({ domain }: { domain: any }) {
+  return (
+    <div className="space-y-6">
+      <div className="flex items-center justify-between">
+        <div>
+          <h3 className="text-lg font-bold text-foreground">{domain.domain}</h3>
+          <p className="text-sm text-muted-foreground">Domain overview and configuration</p>
+        </div>
+        <button className="neu-soft neu-pressable inline-flex items-center gap-2 rounded-full bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground hover:brightness-110">
+          <RefreshCw className="size-4" /> Verify DNS
+        </button>
+      </div>
+
+      <div className="grid gap-4 md:grid-cols-3">
+        <div className="neu-soft rounded-xl p-4">
+          <div className="flex items-center gap-2 text-sm text-muted-foreground">
+            <Globe className="size-4" />
+            Status
+          </div>
+          <div className="mt-2 text-lg font-bold text-foreground">{domain.status}</div>
+        </div>
+        <div className="neu-soft rounded-xl p-4">
+          <div className="flex items-center gap-2 text-sm text-muted-foreground">
+            <ShieldCheck className="size-4" />
+            SSL
+          </div>
+          <div className="mt-2 text-lg font-bold text-foreground">{domain.sslStatus}</div>
+        </div>
+        <div className="neu-soft rounded-xl p-4">
+          <div className="flex items-center gap-2 text-sm text-muted-foreground">
+            <ServerCog className="size-4" />
+            DNS
+          </div>
+          <div className="mt-2 text-lg font-bold text-foreground">{domain.dnsStatus}</div>
+        </div>
+      </div>
+
+      <div className="neu-soft rounded-xl p-4">
+        <h4 className="mb-3 text-sm font-semibold text-foreground">Nameservers</h4>
+        <div className="space-y-2">
+          {NAMESERVERS.map((ns) => (
+            <div key={ns} className="flex items-center justify-between rounded-lg bg-muted/50 px-3 py-2">
+              <code className="text-sm font-medium text-foreground">{ns}</code>
+              <CopyField value={ns} />
+            </div>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function DNSRecords({ domain }: { domain: any }) {
+  const [records, setRecords] = useState<DNSRecord[]>([
+    { id: "1", type: "A", name: "@", value: "178.105.152.34", ttl: 3600, proxy: true },
+    { id: "2", type: "CNAME", name: "www", value: domain.domain, ttl: 3600, proxy: true },
+    { id: "3", type: "TXT", name: "@", value: "v=spf1 include:_spf.google.com ~all", ttl: 3600, proxy: false },
+  ]);
+  const [adding, setAdding] = useState(false);
+
+  return (
+    <div className="space-y-6">
+      <div className="flex items-center justify-between">
+        <div>
+          <h3 className="text-lg font-bold text-foreground">DNS Records</h3>
+          <p className="text-sm text-muted-foreground">Manage DNS records for {domain.domain}</p>
+        </div>
+        <button onClick={() => setAdding(true)} className="neu-soft neu-pressable inline-flex items-center gap-2 rounded-full bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground hover:brightness-110">
+          <Plus className="size-4" /> Add Record
+        </button>
+      </div>
+
+      {adding && (
+        <div className="neu-raised p-4">
+          <div className="grid gap-4 md:grid-cols-5">
+            <select className="neu-inset h-10 w-full px-3 text-sm font-medium text-foreground focus:outline-none">
+              <option value="A">A</option>
+              <option value="AAAA">AAAA</option>
+              <option value="CNAME">CNAME</option>
+              <option value="MX">MX</option>
+              <option value="TXT">TXT</option>
+              <option value="SRV">SRV</option>
+              <option value="NS">NS</option>
+            </select>
+            <input type="text" placeholder="Name" className="neu-inset h-10 w-full px-3 text-sm font-medium text-foreground focus:outline-none" />
+            <input type="text" placeholder="Value" className="neu-inset h-10 w-full px-3 text-sm font-medium text-foreground focus:outline-none" />
+            <input type="number" placeholder="TTL" defaultValue={3600} className="neu-inset h-10 w-full px-3 text-sm font-medium text-foreground focus:outline-none" />
+            <div className="flex gap-2">
+              <button className="flex-1 rounded-full bg-primary px-3 py-2 text-sm font-semibold text-primary-foreground">Add</button>
+              <button onClick={() => setAdding(false)} className="rounded-full px-3 py-2 text-sm font-semibold text-muted-foreground hover:text-foreground">Cancel</button>
+            </div>
+          </div>
+        </div>
+      )}
 
       <div className="neu-raised overflow-hidden">
-        <div className="flex items-center justify-between px-6 py-5">
-          <SectionLabel>Connected domains</SectionLabel>
-          <span className="text-xs text-muted-foreground">{domains.length} total</span>
-        </div>
-        <div className="overflow-x-auto">
-          <table className="w-full text-sm">
-            <thead>
-              <tr className="bg-foreground text-left text-[11px] uppercase tracking-wider text-background">
-                <th className="px-6 py-3 font-medium">Domain</th>
-                <th className="px-6 py-3 font-medium">Status</th>
-                <th className="px-6 py-3 font-medium">Nameservers</th>
-                <th className="px-6 py-3 font-medium">SSL</th>
-                <th className="px-6 py-3 font-medium">Project</th>
-                <th className="px-6 py-3 font-medium">Added</th>
-                <th className="px-6 py-3 text-right font-medium" />
+        <table className="w-full text-sm">
+          <thead>
+            <tr className="bg-muted/40 text-left text-[11px] uppercase tracking-wider text-muted-foreground">
+              <th className="px-4 py-3 font-semibold">Type</th>
+              <th className="px-4 py-3 font-semibold">Name</th>
+              <th className="px-4 py-3 font-semibold">Value</th>
+              <th className="px-4 py-3 font-semibold">TTL</th>
+              <th className="px-4 py-3 font-semibold">Proxy</th>
+              <th className="px-4 py-3 text-right font-semibold">Actions</th>
+            </tr>
+          </thead>
+          <tbody>
+            {records.map((record) => (
+              <tr key={record.id} className="border-b border-border/60 last:border-0">
+                <td className="px-4 py-3">
+                  <span className="rounded-full bg-primary/10 px-2 py-1 text-xs font-semibold text-primary">
+                    {record.type}
+                  </span>
+                </td>
+                <td className="px-4 py-3 font-medium text-foreground">{record.name}</td>
+                <td className="px-4 py-3">
+                  <code className="rounded bg-muted/50 px-2 py-1 text-xs text-foreground">{record.value}</code>
+                </td>
+                <td className="px-4 py-3 text-muted-foreground">{record.ttl}s</td>
+                <td className="px-4 py-3">
+                  {record.proxy ? (
+                    <Lock className="size-4 text-success" />
+                  ) : (
+                    <Unlock className="size-4 text-muted-foreground" />
+                  )}
+                </td>
+                <td className="px-4 py-3 text-right">
+                  <div className="flex justify-end gap-2">
+                    <button className="grid size-8 place-items-center rounded-full text-muted-foreground hover:bg-muted hover:text-foreground">
+                      <Edit className="size-4" />
+                    </button>
+                    <button className="grid size-8 place-items-center rounded-full text-muted-foreground hover:bg-danger-soft hover:text-danger">
+                      <Trash2 className="size-4" />
+                    </button>
+                  </div>
+                </td>
               </tr>
-            </thead>
-            <tbody>
-              {domains.map((d) => (
-                <tr key={d.id} className="border-b border-border/60 last:border-0 hover:bg-muted/40">
-                  <td className="px-6 py-4">
-                    <div className="flex min-w-0 items-center gap-3">
-                      <div className="neu-soft grid size-9 shrink-0 place-items-center rounded-2xl text-primary">
-                        <Globe className="size-4" />
-                      </div>
-                      <div className="truncate font-medium text-foreground">{d.domain}</div>
-                    </div>
-                  </td>
-                  <td className="px-6 py-4">
-                    <StatusPill
-                      status={d.status}
-                      tone={d.status === "Active" ? "success" : d.status === "Error" ? "danger" : "warning"}
-                    />
-                  </td>
-                  <td className="px-6 py-4">
-                    <div className="flex flex-col gap-1">
-                      <StatusPill
-                        status={d.dnsStatus === "Verified" ? "Delegated" : d.dnsStatus}
-                        tone={
-                          d.dnsStatus === "Verified"
-                            ? "success"
-                            : d.dnsStatus === "Misconfigured"
-                              ? "danger"
-                              : "warning"
-                        }
-                      />
-                      <span className="num text-[10px] text-muted-foreground">{NAMESERVERS[0]}</span>
-                    </div>
-                  </td>
-                  <td className="px-6 py-4">
-                    <span className="inline-flex items-center gap-1.5 text-xs">
-                      <ShieldCheck
-                        className={`size-3.5 ${d.sslStatus === "Issued" ? "text-success" : d.sslStatus === "Failed" ? "text-danger" : "text-warning"}`}
-                      />
-                      <span className="text-muted-foreground">{d.sslStatus}</span>
-                    </span>
-                  </td>
-                  <td className="px-6 py-4 text-xs text-muted-foreground">{d.linkedProject}</td>
-                  <td className="px-6 py-4 text-xs text-muted-foreground">{formatDate(d.addedAt)}</td>
-                  <td className="px-6 py-4 text-right">
-                    {d.status !== "Active" ? (
-                      <button
-                        onClick={() => handleVerify(d.id)}
-                        className="neu-soft neu-pressable rounded-xl px-3 py-1.5 text-xs font-medium text-foreground"
-                      >
-                        Verify
-                      </button>
-                    ) : (
-                      <button
-                        aria-label="Domain actions"
-                        className="neu-soft neu-pressable grid size-8 place-items-center rounded-xl text-muted-foreground"
-                      >
-                        <MoreHorizontal className="size-4" />
-                      </button>
-                    )}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}
+
+function Subdomains({ domain }: { domain: any }) {
+  const [subdomains, setSubdomains] = useState<Subdomain[]>([
+    { id: "1", name: "app", deploymentId: "dep-123", status: "active", sslStatus: "issued" },
+    { id: "2", name: "api", deploymentId: "dep-456", status: "pending", sslStatus: "pending" },
+  ]);
+  const [adding, setAdding] = useState(false);
+
+  return (
+    <div className="space-y-6">
+      <div className="flex items-center justify-between">
+        <div>
+          <h3 className="text-lg font-bold text-foreground">Subdomains</h3>
+          <p className="text-sm text-muted-foreground">Configure subdomains for {domain.domain}</p>
         </div>
+        <button onClick={() => setAdding(true)} className="neu-soft neu-pressable inline-flex items-center gap-2 rounded-full bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground hover:brightness-110">
+          <Plus className="size-4" /> Add Subdomain
+        </button>
+      </div>
+
+      {adding && (
+        <div className="neu-raised p-4">
+          <div className="grid gap-4 md:grid-cols-3">
+            <input type="text" placeholder="Subdomain (e.g., app)" className="neu-inset h-10 w-full px-3 text-sm font-medium text-foreground focus:outline-none" />
+            <select className="neu-inset h-10 w-full px-3 text-sm font-medium text-foreground focus:outline-none">
+              <option value="">Select deployment</option>
+              <option value="dep-123">banking-frontend</option>
+              <option value="dep-456">mpesa-bridge</option>
+            </select>
+            <div className="flex gap-2">
+              <button className="flex-1 rounded-full bg-primary px-3 py-2 text-sm font-semibold text-primary-foreground">Add</button>
+              <button onClick={() => setAdding(false)} className="rounded-full px-3 py-2 text-sm font-semibold text-muted-foreground hover:text-foreground">Cancel</button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      <div className="space-y-3">
+        {subdomains.map((sub) => (
+          <div key={sub.id} className="neu-soft rounded-xl p-4">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-4">
+                <div className="neu-soft grid size-10 place-items-center rounded-xl text-primary">
+                  <Globe className="size-5" />
+                </div>
+                <div>
+                  <div className="font-semibold text-foreground">{sub.name}.{domain.domain}</div>
+                  <div className="flex items-center gap-3 text-xs text-muted-foreground">
+                    <StatusPill status={sub.status} tone={sub.status === "active" ? "success" : "warning"} />
+                    <span>•</span>
+                    <span className="flex items-center gap-1">
+                      <ShieldCheck className={`size-3 ${sub.sslStatus === "issued" ? "text-success" : "text-warning"}`} />
+                      {sub.sslStatus}
+                    </span>
+                  </div>
+                </div>
+              </div>
+              <div className="flex items-center gap-3">
+                <a href={`https://${sub.name}.${domain.domain}`} target="_blank" rel="noreferrer" className="neu-soft neu-pressable grid size-8 place-items-center rounded-full text-muted-foreground hover:text-foreground">
+                  <ExternalLink className="size-4" />
+                </a>
+                <button className="grid size-8 place-items-center rounded-full text-muted-foreground hover:bg-muted hover:text-foreground">
+                  <Edit className="size-4" />
+                </button>
+                <button className="grid size-8 place-items-center rounded-full text-muted-foreground hover:bg-danger-soft hover:text-danger">
+                  <Trash2 className="size-4" />
+                </button>
+              </div>
+            </div>
+          </div>
+        ))}
       </div>
     </div>
   );

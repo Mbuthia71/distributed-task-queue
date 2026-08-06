@@ -45,10 +45,28 @@ export const Route = createFileRoute("/_app")({
 
 const mainMenu = [
   { to: "/", label: "Dashboard", icon: LayoutDashboard, exact: true },
-  { to: "/deployments", label: "Deployments", icon: Rocket },
+  {
+    to: "/deployments",
+    label: "Deployments",
+    icon: Rocket,
+    subItems: [
+      { to: "/deployments", label: "All Deployments" },
+      { to: "/deployments/new", label: "New Deployment" },
+      { to: "/deployments/stacks", label: "Multi-Service Stacks" },
+    ],
+  },
   { to: "/pipelines", label: "Pipelines", icon: GitBranch },
   { to: "/workflows", label: "Workflows", icon: WorkflowIcon },
-  { to: "/domains", label: "Domains", icon: Globe },
+  {
+    to: "/domains",
+    label: "Domains",
+    icon: Globe,
+    subItems: [
+      { to: "/domains", label: "All Domains" },
+      { to: "/domains/add", label: "Add Domain" },
+      { to: "/domains/dns", label: "DNS Records" },
+    ],
+  },
   { to: "/infrastructure", label: "Infrastructure", icon: Server },
   { to: "/monitoring", label: "Monitoring", icon: Activity },
 ] as const;
@@ -65,20 +83,49 @@ function NavItem({
   label,
   icon: Icon,
   exact,
+  subItems,
 }: {
   to: string;
   label: string;
   icon: typeof LayoutDashboard;
   exact?: boolean;
+  subItems?: { to: string; label: string }[];
 }) {
+  const [expanded, setExpanded] = useState(false);
+  const pathname = useRouterState({ select: (s) => s.location.pathname });
+  const isActive = pathname === to || (subItems && subItems.some((item) => pathname === item.to));
+
   return (
     <SidebarMenuItem>
-      <SidebarMenuButton asChild isActive={false} tooltip={label}>
+      <SidebarMenuButton
+        asChild
+        isActive={isActive}
+        tooltip={label}
+        onClick={() => subItems && setExpanded(!expanded)}
+      >
         <Link to={to} activeOptions={{ exact: !!exact }}>
           <Icon className="size-4" />
-          <span>{label}</span>
+          <span className="font-semibold">{label}</span>
+          {subItems && (
+            <ChevronDown
+              className={`ml-auto size-4 transition-transform ${expanded ? "rotate-180" : ""}`}
+            />
+          )}
         </Link>
       </SidebarMenuButton>
+      {subItems && expanded && (
+        <div className="ml-6 mt-1 space-y-1">
+          {subItems.map((item) => (
+            <Link
+              key={item.to}
+              to={item.to}
+              className="block rounded-md px-3 py-2 text-sm font-medium text-muted-foreground hover:bg-muted/50 hover:text-foreground"
+            >
+              {item.label}
+            </Link>
+          ))}
+        </div>
+      )}
     </SidebarMenuItem>
   );
 }
@@ -126,16 +173,19 @@ function AppLayout() {
         </AnimatePresence>
 
         {/* Sidebar */}
-        <Sidebar collapsible="icon">
-          <SidebarHeader>
-            <Link to="/" className="flex items-center gap-2.5">
-              <img src={logoUrl} alt="Savannah Cloud" className="h-7 w-auto" />
+        <Sidebar collapsible="icon" className="border-r border-border/50 bg-background/95 backdrop-blur-xl">
+          <SidebarHeader className="neu-raised border-b border-border/50 p-4">
+            <Link to="/" className="flex items-center gap-3">
+              <img src={logoUrl} alt="Savannah Cloud" className="h-9 w-auto" />
+              <span className="text-lg font-bold text-foreground">Savannah Cloud</span>
             </Link>
           </SidebarHeader>
 
-          <SidebarContent>
+          <SidebarContent className="p-3">
             <SidebarGroup>
-              <SidebarGroupLabel>Main Menu</SidebarGroupLabel>
+              <SidebarGroupLabel className="px-3 py-2 text-xs font-bold uppercase tracking-wider text-muted-foreground">
+                Platform
+              </SidebarGroupLabel>
               <SidebarGroupContent>
                 <SidebarMenu>
                   {mainMenu.map((m) => (
@@ -146,7 +196,9 @@ function AppLayout() {
             </SidebarGroup>
 
             <SidebarGroup>
-              <SidebarGroupLabel>Others</SidebarGroupLabel>
+              <SidebarGroupLabel className="px-3 py-2 text-xs font-bold uppercase tracking-wider text-muted-foreground">
+                Account
+              </SidebarGroupLabel>
               <SidebarGroupContent>
                 <SidebarMenu>
                   {otherMenu.map((m) => (
@@ -157,12 +209,14 @@ function AppLayout() {
             </SidebarGroup>
           </SidebarContent>
 
-          <SidebarFooter>
-            <div className="rounded-xl bg-muted/60 p-3 text-xs">
-              <div className="font-medium text-foreground">Edge network</div>
-              <div className="mt-1 flex items-center gap-1.5 text-muted-foreground">
-                <span className="size-1.5 rounded-full bg-success" />
-                Healthy · 99.98% uptime
+          <SidebarFooter className="neu-raised border-t border-border/50 p-4">
+            <div className="space-y-2">
+              <div className="flex items-center gap-2">
+                <span className="size-2 rounded-full bg-success" />
+                <span className="text-sm font-semibold text-foreground">Edge Network</span>
+              </div>
+              <div className="text-xs text-muted-foreground">
+                99.98% uptime · 12 regions
               </div>
             </div>
           </SidebarFooter>
