@@ -17,7 +17,14 @@ export function useApiData<T>(fetcher: () => Promise<T>, fallback: T, deps: unkn
     setError(null);
     fetcher()
       .then((d) => {
-        if (alive) setData(d);
+        if (alive) {
+          // Ensure arrays are never null
+          if (Array.isArray(fallback) && (d === null || d === undefined)) {
+            setData(fallback);
+          } else {
+            setData(d);
+          }
+        }
       })
       .catch((e) => {
         if (alive) {
