@@ -32,12 +32,13 @@ export const createDeployment = (
   name: string,
   framework?: string,
   buildCommand?: string,
-  outputDir?: string
+  outputDir?: string,
+  envVars?: Record<string, string>
 ): Promise<Deployment> =>
   USE_REAL_API
     ? apiFetch<Deployment>("/deployments", {
         method: "POST",
-        body: JSON.stringify({ repo, branch, name, framework, buildCommand, outputDir }),
+        body: JSON.stringify({ repo, branch, name, framework, buildCommand, outputDir, env_vars: envVars }),
       })
     : mock({
         id: `dep_${Math.random().toString(36).slice(2, 8)}`,

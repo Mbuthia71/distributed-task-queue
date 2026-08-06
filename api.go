@@ -903,6 +903,7 @@ func (s *Server) handleCreateDeployment(w http.ResponseWriter, r *http.Request) 
 		Framework:    body.Framework,
 		BuildCommand: body.BuildCommand,
 		OutputDir:    body.OutputDir,
+		EnvVars:      body.EnvVars,
 	})
 	job := Job{
 		ID:         jobID,

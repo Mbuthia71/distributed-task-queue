@@ -632,9 +632,16 @@ func NewViteDeployHandler(pg *PostgresStore, hub ...*DeploymentLogHub) HandlerFu
 				runCapture("", "docker", "stop", containerName)
 				runCapture("", "docker", "rm", containerName)
 
-				// Run container
+				// Run container with environment variables
 				logf(fmt.Sprintf("Starting container %s on port %d...", containerName, allocatedPort))
-				runOut, err := runCapture("", "docker", "run", "-d", "--name", containerName, "-p", fmt.Sprintf("%d:8080", allocatedPort), "--restart", "unless-stopped", imageName)
+				dockerArgs := []string{"run", "-d", "--name", containerName, "-p", fmt.Sprintf("%d:8080", allocatedPort), "--restart", "unless-stopped"}
+				// Add environment variables
+				for key, value := range dp.EnvVars {
+					dockerArgs = append(dockerArgs, "-e", fmt.Sprintf("%s=%s", key, value))
+					logf(fmt.Sprintf("  Setting env var: %s", key))
+				}
+				dockerArgs = append(dockerArgs, imageName)
+				runOut, err := runCapture("", "docker", dockerArgs...)
 				if err != nil {
 					logf(runOut)
 					return fail(fmt.Errorf("docker run: %w", err))

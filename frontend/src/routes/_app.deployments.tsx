@@ -1,6 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useState, useEffect } from "react";
-import { Rocket, Filter, MoreHorizontal, GitBranch, X, Loader2, Github, Terminal, ExternalLink, ChevronDown, ChevronUp, Settings, RefreshCw, Trash2 } from "lucide-react";
+import { Rocket, Filter, MoreHorizontal, GitBranch, X, Loader2, Github, Terminal, ExternalLink, ChevronDown, ChevronUp, Settings, RefreshCw, Trash2, Plus } from "lucide-react";
 import { SurfaceCard } from "@/components/Card";
 import { PageHeader } from "@/components/PageHeader";
 import { StatusPill } from "@/components/StatusPill";
@@ -116,6 +116,7 @@ function DeploymentsPage() {
   const [logs, setLogs] = useState("");
   const [loadingLogs, setLoadingLogs] = useState(false);
   const [showRawLogs, setShowRawLogs] = useState(false);
+  const [envVars, setEnvVars] = useState<Record<string, string>>({});
 
   // Auto-poll deployments in progress every 5 seconds
   useEffect(() => {
@@ -135,7 +136,7 @@ function DeploymentsPage() {
     if (!repo.trim() || !name.trim()) return;
     setBusy(true);
     try {
-      await createDeployment(repo.trim(), branch.trim(), name.trim(), framework, buildCommand, outputDir);
+      await createDeployment(repo.trim(), branch.trim(), name.trim(), framework, buildCommand, outputDir, envVars);
       setShowModal(false);
       setRepo("");
       setBranch("main");
@@ -143,6 +144,7 @@ function DeploymentsPage() {
       setFramework("auto");
       setBuildCommand("");
       setOutputDir("");
+      setEnvVars({});
       setShowAdvanced(false);
       refetch();
     } catch (err) {
@@ -305,6 +307,51 @@ function DeploymentsPage() {
                       placeholder="dist"
                       className="neu-inset h-12 w-full px-4 text-sm text-foreground placeholder:text-muted-foreground focus:outline-none"
                     />
+                  </div>
+                  <div>
+                    <label className="mb-2 block text-sm text-muted-foreground">Environment Variables</label>
+                    <div className="space-y-2">
+                      {Object.entries(envVars).map(([key, value]) => (
+                        <div key={key} className="flex gap-2">
+                          <input
+                            type="text"
+                            value={key}
+                            onChange={(e) => {
+                              const updated = { ...envVars };
+                              delete updated[key];
+                              updated[e.target.value] = value;
+                              setEnvVars(updated);
+                            }}
+                            placeholder="KEY"
+                            className="neu-inset h-10 w-1/3 px-3 text-sm text-foreground placeholder:text-muted-foreground focus:outline-none"
+                          />
+                          <input
+                            type="text"
+                            value={value}
+                            onChange={(e) => setEnvVars({ ...envVars, [key]: e.target.value })}
+                            placeholder="value"
+                            className="neu-inset h-10 flex-1 px-3 text-sm text-foreground placeholder:text-muted-foreground focus:outline-none"
+                          />
+                          <button
+                            onClick={() => {
+                              const updated = { ...envVars };
+                              delete updated[key];
+                              setEnvVars(updated);
+                            }}
+                            className="grid size-10 shrink-0 place-items-center rounded-md text-muted-foreground hover:bg-muted"
+                          >
+                            <X className="size-4" />
+                          </button>
+                        </div>
+                      ))}
+                      <button
+                        onClick={() => setEnvVars({ ...envVars, "": "" })}
+                        className="flex items-center gap-2 text-sm text-muted-foreground hover:text-foreground"
+                      >
+                        <Plus className="size-4" />
+                        Add variable
+                      </button>
+                    </div>
                   </div>
                 </div>
               )}
