@@ -31,7 +31,8 @@ export const formatDate = (iso: string, withTime = false) => {
   return `${date} · ${time}`;
 };
 
-export const timeAgo = (iso: string) => {
+export const timeAgo = (iso: string | null | undefined) => {
+  if (!iso) return "—";
   const diff = (Date.now() - new Date(iso).getTime()) / 1000;
   if (diff < 60) return `${Math.floor(diff)}s ago`;
   if (diff < 3600) return `${Math.floor(diff / 60)}m ago`;
@@ -39,8 +40,8 @@ export const timeAgo = (iso: string) => {
   return `${Math.floor(diff / 86400)}d ago`;
 };
 
-export const duration = (s: number) => {
-  if (s === 0) return "—";
+export const duration = (s: number | null | undefined) => {
+  if (s == null || s === 0) return "—";
   if (s < 60) return `${s}s`;
   const m = Math.floor(s / 60);
   const r = s % 60;
