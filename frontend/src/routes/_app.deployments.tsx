@@ -121,6 +121,7 @@ function DeploymentsPage() {
 
   // Auto-poll deployments in progress every 5 seconds
   useEffect(() => {
+    if (!deployments || !Array.isArray(deployments)) return;
     const hasInProgress = deployments.some(d =>
       d.status === "Deploying" || d.status === "queued" || d.status === "building"
     );
@@ -393,7 +394,7 @@ function DeploymentsPage() {
               </tr>
             </thead>
             <tbody>
-              {deployments.map((d) => (
+              {deployments && Array.isArray(deployments) && deployments.map((d) => (
                 <tr key={d.id} className="border-b border-border last:border-0 hover:bg-muted/40">
                   <td className="px-6 py-4">
                     <div className="flex items-center gap-3">
