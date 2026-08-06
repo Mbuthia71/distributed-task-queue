@@ -23,8 +23,13 @@ import {
 
 const mock = <T,>(value: T) => Promise.resolve(value);
 
-export const listDeployments = (): Promise<Deployment[]> =>
-  USE_REAL_API ? apiFetch<Deployment[]>("/console/deployments") : mock(deployments);
+export const listDeployments = async (): Promise<Deployment[]> => {
+  if (USE_REAL_API) {
+    const result = await apiFetch<Deployment[]>("/console/deployments");
+    return result || [];
+  }
+  return mock(deployments);
+};
 
 export const createDeployment = (
   repo: string,
@@ -53,14 +58,29 @@ export const createDeployment = (
         deployedAt: new Date().toISOString(),
       } as Deployment);
 
-export const listPipelines = (): Promise<Pipeline[]> =>
-  USE_REAL_API ? apiFetch<Pipeline[]>("/pipelines") : mock(pipelines);
+export const listPipelines = async (): Promise<Pipeline[]> => {
+  if (USE_REAL_API) {
+    const result = await apiFetch<Pipeline[]>("/pipelines");
+    return result || [];
+  }
+  return mock(pipelines);
+};
 
-export const listWorkflows = (): Promise<Workflow[]> =>
-  USE_REAL_API ? apiFetch<Workflow[]>("/workflows") : mock(workflows);
+export const listWorkflows = async (): Promise<Workflow[]> => {
+  if (USE_REAL_API) {
+    const result = await apiFetch<Workflow[]>("/workflows");
+    return result || [];
+  }
+  return mock(workflows);
+};
 
-export const listDomains = (): Promise<Domain[]> =>
-  USE_REAL_API ? apiFetch<Domain[]>("/domains") : mock(domains);
+export const listDomains = async (): Promise<Domain[]> => {
+  if (USE_REAL_API) {
+    const result = await apiFetch<Domain[]>("/domains");
+    return result || [];
+  }
+  return mock(domains);
+};
 
 export const addDomain = (domain: string): Promise<Domain> =>
   USE_REAL_API
@@ -78,8 +98,13 @@ export const addDomain = (domain: string): Promise<Domain> =>
 export const verifyDomain = (id: string): Promise<{ ok: boolean }> =>
   USE_REAL_API ? apiFetch(`/domains/${id}/verify`, { method: "POST" }) : mock({ ok: true });
 
-export const listApiKeys = (): Promise<ApiKey[]> =>
-  USE_REAL_API ? apiFetch<ApiKey[]>("/console/api-keys") : mock(apiKeys);
+export const listApiKeys = async (): Promise<ApiKey[]> => {
+  if (USE_REAL_API) {
+    const result = await apiFetch<ApiKey[]>("/console/api-keys");
+    return result || [];
+  }
+  return mock(apiKeys);
+};
 
 export interface CreatedApiKey {
   key: { id: string; name: string; prefix: string; scopes: string[] };
@@ -102,8 +127,13 @@ export const createApiKey = (name: string, scope: string = "*"): Promise<Created
 export const deleteApiKey = (id: string): Promise<void> =>
   USE_REAL_API ? apiFetch(`/api-keys/${id}`, { method: "DELETE" }) : mock(undefined);
 
-export const listApprovals = (): Promise<DeploymentApproval[]> =>
-  USE_REAL_API ? apiFetch<DeploymentApproval[]>("/approvals") : mock(deploymentApprovals);
+export const listApprovals = async (): Promise<DeploymentApproval[]> => {
+  if (USE_REAL_API) {
+    const result = await apiFetch<DeploymentApproval[]>("/approvals");
+    return result || [];
+  }
+  return mock(deploymentApprovals);
+};
 
 export const getDashboard = (): Promise<typeof dashboard> =>
   USE_REAL_API ? apiFetch<typeof dashboard>("/dashboard") : mock(dashboard);
@@ -153,7 +183,10 @@ export interface OrgMember {
   role: string;
 }
 
-export const listMembers = (): Promise<OrgMember[]> => apiFetch<OrgMember[]>("/org/members");
+export const listMembers = async (): Promise<OrgMember[]> => {
+  const result = await apiFetch<OrgMember[]>("/org/members");
+  return result || [];
+};
 
 export interface RawApiKey {
   id: string;
@@ -162,7 +195,10 @@ export interface RawApiKey {
   scopes: string[];
 }
 
-export const listRawApiKeys = (): Promise<RawApiKey[]> => apiFetch<RawApiKey[]>("/api-keys");
+export const listRawApiKeys = async (): Promise<RawApiKey[]> => {
+  const result = await apiFetch<RawApiKey[]>("/api-keys");
+  return result || [];
+};
 
 export const getDeploymentLogs = (id: string): Promise<string> =>
   apiFetch<string>(`/deployments/${id}/logs`);
@@ -210,6 +246,7 @@ export interface StackService {
   name: string;
   repo: string;
   branch: string;
+  subdirectory?: string;
   framework?: string;
   container_port: number;
   expose: boolean;
@@ -234,7 +271,10 @@ export interface StackData {
   updated_at: string;
 }
 
-export const listStacks = (): Promise<StackData[]> => apiFetch<StackData[]>("/stacks");
+export const listStacks = async (): Promise<StackData[]> => {
+  const result = await apiFetch<StackData[]>("/stacks");
+  return result || [];
+};
 
 export const createStack = (name: string, services: StackServiceInput[]): Promise<StackData> =>
   apiFetch<StackData>("/stacks", {
