@@ -133,6 +133,13 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("GET /deployments/{id}/history", sm(s.handleGetDeploymentHistory))
 	s.mux.HandleFunc("POST /deployments/{id}/rollback", sm(s.handleRollbackDeployment))
 
+	// Stacks (multi-service deployments sharing a Docker network)
+	s.mux.HandleFunc("GET /stacks", sm(s.handleListStacks))
+	s.mux.HandleFunc("POST /stacks", sm(s.handleCreateStack))
+	s.mux.HandleFunc("GET /stacks/{id}", sm(s.handleGetStack))
+	s.mux.HandleFunc("DELETE /stacks/{id}", sm(s.handleDeleteStack))
+	s.mux.HandleFunc("GET /stacks/{id}/logs/stream", sm(s.handleStackLogsStream))
+
 	// Integrations
 	s.mux.HandleFunc("GET /integrations", sm(s.handleListIntegrations))
 	s.mux.HandleFunc("POST /integrations", sm(s.handleUpsertIntegration))
@@ -1424,6 +1431,182 @@ func (s *Server) handleDeploymentLogsStream(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	s.deploymentLogHub.Subscribe(w, r, deploymentID)
+}
+
+// GET /stacks — list all stacks (with services) for the org
+func (s *Server) handleListStacks(w http.ResponseWriter, r *http.Request) {
+	claims, _ := ClaimsFromCtx(r.Context())
+	pg, ok := s.tenants.(*PostgresStore)
+	if !ok {
+		writeErr(w, http.StatusNotImplemented, "not supported")
+		return
+	}
+	list, err := pg.ListStacks(claims.OrgID)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	if list == nil {
+		list = []Stack{}
+	}
+	writeJSON(w, http.StatusOK, list)
+}
+
+// POST /stacks — create a multi-service stack and enqueue its deploy job.
+// Body: { "name": "kindred-core", "services": [{ "name": "fineract", "repo": "org/fineract", "branch": "main", "container_port": 8080, "expose": false, "env_vars": {...} }, ...] }
+func (s *Server) handleCreateStack(w http.ResponseWriter, r *http.Request) {
+	claims, _ := ClaimsFromCtx(r.Context())
+	pg, ok := s.tenants.(*PostgresStore)
+	if !ok {
+		writeErr(w, http.StatusNotImplemented, "not supported")
+		return
+	}
+	var body struct {
+		Name     string `json:"name"`
+		Services []struct {
+			Name          string            `json:"name"`
+			Repo          string            `json:"repo"`
+			Branch        string            `json:"branch"`
+			Framework     FrameworkType     `json:"framework"`
+			ContainerPort int               `json:"container_port"`
+			Expose        bool              `json:"expose"`
+			EnvVars       map[string]string `json:"env_vars"`
+		} `json:"services"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		writeErr(w, http.StatusBadRequest, "invalid JSON")
+		return
+	}
+	if body.Name == "" {
+		writeErr(w, http.StatusBadRequest, "name is required")
+		return
+	}
+	if len(body.Services) == 0 {
+		writeErr(w, http.StatusBadRequest, "at least one service is required")
+		return
+	}
+
+	now := time.Now()
+	stackID := GenerateID()
+	slug := strings.ToLower(strings.ReplaceAll(body.Name, " ", "-"))
+
+	st := Stack{
+		ID:        stackID,
+		OrgID:     claims.OrgID,
+		Name:      body.Name,
+		Slug:      slug,
+		Status:    "queued",
+		CreatedAt: now,
+		UpdatedAt: now,
+	}
+
+	for _, svcBody := range body.Services {
+		if svcBody.Repo == "" {
+			writeErr(w, http.StatusBadRequest, "each service requires a repo")
+			return
+		}
+		containerPort := svcBody.ContainerPort
+		if containerPort == 0 {
+			containerPort = 8080
+		}
+		name := svcBody.Name
+		if name == "" {
+			parts := strings.Split(svcBody.Repo, "/")
+			name = strings.ToLower(strings.ReplaceAll(parts[len(parts)-1], "_", "-"))
+		}
+		branch := svcBody.Branch
+		if branch == "" {
+			branch = "main"
+		}
+		st.Services = append(st.Services, StackService{
+			ID:            GenerateID(),
+			StackID:       stackID,
+			Name:          name,
+			Repo:          svcBody.Repo,
+			Branch:        branch,
+			Framework:     svcBody.Framework,
+			ContainerPort: containerPort,
+			Expose:        svcBody.Expose,
+			EnvVars:       svcBody.EnvVars,
+			Status:        "queued",
+			CreatedAt:     now,
+			UpdatedAt:     now,
+		})
+	}
+
+	jobID := "stack-deploy-" + GenerateID()
+	st.JobID = jobID
+	if err := pg.CreateStack(st); err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+
+	sp, _ := json.Marshal(StackDeployPayload{
+		JobID:   jobID,
+		StackID: stackID,
+		OrgID:   claims.OrgID,
+	})
+	job := Job{
+		ID:         jobID,
+		OrgID:      claims.OrgID,
+		Type:       "stack_deploy",
+		Payload:    sp,
+		Status:     StatusPending,
+		MaxRetries: 1,
+		CreatedAt:  now,
+		UpdatedAt:  now,
+	}
+	_ = s.store.Save(job)
+	_ = s.queue.Push(job)
+
+	writeJSON(w, http.StatusCreated, st)
+}
+
+// GET /stacks/{id}
+func (s *Server) handleGetStack(w http.ResponseWriter, r *http.Request) {
+	claims, _ := ClaimsFromCtx(r.Context())
+	pg, ok := s.tenants.(*PostgresStore)
+	if !ok {
+		writeErr(w, http.StatusNotImplemented, "not supported")
+		return
+	}
+	st, err := pg.GetStack(r.PathValue("id"), claims.OrgID)
+	if err != nil {
+		writeErr(w, http.StatusNotFound, "stack not found")
+		return
+	}
+	writeJSON(w, http.StatusOK, st)
+}
+
+// DELETE /stacks/{id}
+func (s *Server) handleDeleteStack(w http.ResponseWriter, r *http.Request) {
+	claims, _ := ClaimsFromCtx(r.Context())
+	pg, ok := s.tenants.(*PostgresStore)
+	if !ok {
+		writeErr(w, http.StatusNotImplemented, "not supported")
+		return
+	}
+	if err := pg.DeleteStack(r.PathValue("id"), claims.OrgID); err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"status": "deleted"})
+}
+
+// GET /stacks/{id}/logs/stream — SSE stream of live stack build logs
+func (s *Server) handleStackLogsStream(w http.ResponseWriter, r *http.Request) {
+	claims, _ := ClaimsFromCtx(r.Context())
+	pg, ok := s.tenants.(*PostgresStore)
+	if !ok {
+		http.Error(w, "not supported", http.StatusNotImplemented)
+		return
+	}
+	stackID := r.PathValue("id")
+	if _, err := pg.GetStack(stackID, claims.OrgID); err != nil {
+		http.Error(w, "stack not found", http.StatusNotFound)
+		return
+	}
+	s.deploymentLogHub.Subscribe(w, r, stackID)
 }
 
 // GET /deployments/{id}/history — last 10 deploys of a deployment for rollback

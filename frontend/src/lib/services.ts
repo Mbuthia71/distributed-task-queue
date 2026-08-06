@@ -191,3 +191,57 @@ export const setDeploymentDomain = (id: string, domain: string): Promise<void> =
 
 export const deleteDeploymentDomain = (id: string): Promise<void> =>
   apiFetch<void>(`/deployments/${id}/domain`, { method: "DELETE" });
+
+// ---- Stacks (multi-service deployments sharing a Docker network) ----
+export interface StackServiceInput {
+  name: string;
+  repo: string;
+  branch?: string;
+  framework?: string;
+  container_port?: number;
+  expose?: boolean;
+  env_vars?: Record<string, string>;
+}
+
+export interface StackService {
+  id: string;
+  stack_id: string;
+  name: string;
+  repo: string;
+  branch: string;
+  framework?: string;
+  container_port: number;
+  expose: boolean;
+  env_vars?: Record<string, string>;
+  status: string;
+  url?: string;
+  port?: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface StackData {
+  id: string;
+  org_id: string;
+  name: string;
+  slug: string;
+  network_name: string;
+  status: string;
+  job_id: string;
+  services: StackService[];
+  created_at: string;
+  updated_at: string;
+}
+
+export const listStacks = (): Promise<StackData[]> => apiFetch<StackData[]>("/stacks");
+
+export const createStack = (name: string, services: StackServiceInput[]): Promise<StackData> =>
+  apiFetch<StackData>("/stacks", {
+    method: "POST",
+    body: JSON.stringify({ name, services }),
+  });
+
+export const getStack = (id: string): Promise<StackData> => apiFetch<StackData>(`/stacks/${id}`);
+
+export const deleteStack = (id: string): Promise<{ status: string }> =>
+  apiFetch<{ status: string }>(`/stacks/${id}`, { method: "DELETE" });

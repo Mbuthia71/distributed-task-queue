@@ -4,6 +4,7 @@ import { Rocket, Filter, MoreHorizontal, GitBranch, X, Loader2, Github, Terminal
 import { SurfaceCard } from "@/components/Card";
 import { PageHeader } from "@/components/PageHeader";
 import { StatusPill } from "@/components/StatusPill";
+import { StacksSection } from "@/components/StacksSection";
 import { deployments as mockDeployments } from "@/lib/api";
 import { listDeployments, createDeployment, getDeploymentLogs, retryDeployment, deleteDeployment } from "@/lib/services";
 import { useApiData } from "@/hooks/useApiData";
@@ -561,6 +562,8 @@ function DeploymentsPage() {
           </div>
         </div>
       )}
+
+      <StacksSection />
     </div>
   );
 }

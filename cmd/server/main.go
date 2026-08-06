@@ -78,6 +78,7 @@ func main() {
 	pool.Register("webhook", taskqueue.WebhookHandler)
 	pool.Register("generate_pdf", taskqueue.GeneratePDFHandler)
 	pool.Register("git_deploy", taskqueue.NewViteDeployHandler(pg, srv.DeploymentLogHub()))
+	pool.Register("stack_deploy", taskqueue.NewStackDeployHandler(pg, srv.DeploymentLogHub()))
 
 	if os.Getenv("RESEND_API_KEY") != "" {
 		slog.Info("resend email delivery enabled")

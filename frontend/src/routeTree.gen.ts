@@ -24,6 +24,7 @@ import { Route as AppDeploymentsRouteImport } from './routes/_app.deployments'
 import { Route as AppConsoleRouteImport } from './routes/_app.console'
 import { Route as AppBillingRouteImport } from './routes/_app.billing'
 import { Route as AppApiKeysRouteImport } from './routes/_app.api-keys'
+import { Route as AppDeploymentsIdRouteImport } from './routes/_app.deployments.$id'
 
 const SsoCallbackRoute = SsoCallbackRouteImport.update({
   id: '/sso-callback',
@@ -99,6 +100,11 @@ const AppApiKeysRoute = AppApiKeysRouteImport.update({
   path: '/api-keys',
   getParentRoute: () => AppRoute,
 } as any)
+const AppDeploymentsIdRoute = AppDeploymentsIdRouteImport.update({
+  id: '/$id',
+  path: '/$id',
+  getParentRoute: () => AppDeploymentsRoute,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof AppIndexRoute
@@ -107,7 +113,7 @@ export interface FileRoutesByFullPath {
   '/api-keys': typeof AppApiKeysRoute
   '/billing': typeof AppBillingRoute
   '/console': typeof AppConsoleRoute
-  '/deployments': typeof AppDeploymentsRoute
+  '/deployments': typeof AppDeploymentsRouteWithChildren
   '/domains': typeof AppDomainsRoute
   '/infrastructure': typeof AppInfrastructureRoute
   '/monitoring': typeof AppMonitoringRoute
@@ -115,6 +121,7 @@ export interface FileRoutesByFullPath {
   '/settings': typeof AppSettingsRoute
   '/workflows': typeof AppWorkflowsRoute
   '/auth/clerk-callback': typeof AuthClerkCallbackRoute
+  '/deployments/$id': typeof AppDeploymentsIdRoute
 }
 export interface FileRoutesByTo {
   '/auth': typeof AuthRouteWithChildren
@@ -122,7 +129,7 @@ export interface FileRoutesByTo {
   '/api-keys': typeof AppApiKeysRoute
   '/billing': typeof AppBillingRoute
   '/console': typeof AppConsoleRoute
-  '/deployments': typeof AppDeploymentsRoute
+  '/deployments': typeof AppDeploymentsRouteWithChildren
   '/domains': typeof AppDomainsRoute
   '/infrastructure': typeof AppInfrastructureRoute
   '/monitoring': typeof AppMonitoringRoute
@@ -131,6 +138,7 @@ export interface FileRoutesByTo {
   '/workflows': typeof AppWorkflowsRoute
   '/auth/clerk-callback': typeof AuthClerkCallbackRoute
   '/': typeof AppIndexRoute
+  '/deployments/$id': typeof AppDeploymentsIdRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -140,7 +148,7 @@ export interface FileRoutesById {
   '/_app/api-keys': typeof AppApiKeysRoute
   '/_app/billing': typeof AppBillingRoute
   '/_app/console': typeof AppConsoleRoute
-  '/_app/deployments': typeof AppDeploymentsRoute
+  '/_app/deployments': typeof AppDeploymentsRouteWithChildren
   '/_app/domains': typeof AppDomainsRoute
   '/_app/infrastructure': typeof AppInfrastructureRoute
   '/_app/monitoring': typeof AppMonitoringRoute
@@ -149,6 +157,7 @@ export interface FileRoutesById {
   '/_app/workflows': typeof AppWorkflowsRoute
   '/auth/clerk-callback': typeof AuthClerkCallbackRoute
   '/_app/': typeof AppIndexRoute
+  '/_app/deployments/$id': typeof AppDeploymentsIdRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -167,6 +176,7 @@ export interface FileRouteTypes {
     | '/settings'
     | '/workflows'
     | '/auth/clerk-callback'
+    | '/deployments/$id'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/auth'
@@ -183,6 +193,7 @@ export interface FileRouteTypes {
     | '/workflows'
     | '/auth/clerk-callback'
     | '/'
+    | '/deployments/$id'
   id:
     | '__root__'
     | '/_app'
@@ -200,6 +211,7 @@ export interface FileRouteTypes {
     | '/_app/workflows'
     | '/auth/clerk-callback'
     | '/_app/'
+    | '/_app/deployments/$id'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -315,14 +327,33 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppApiKeysRouteImport
       parentRoute: typeof AppRoute
     }
+    '/_app/deployments/$id': {
+      id: '/_app/deployments/$id'
+      path: '/$id'
+      fullPath: '/deployments/$id'
+      preLoaderRoute: typeof AppDeploymentsIdRouteImport
+      parentRoute: typeof AppDeploymentsRoute
+    }
   }
 }
+
+interface AppDeploymentsRouteChildren {
+  AppDeploymentsIdRoute: typeof AppDeploymentsIdRoute
+}
+
+const AppDeploymentsRouteChildren: AppDeploymentsRouteChildren = {
+  AppDeploymentsIdRoute: AppDeploymentsIdRoute,
+}
+
+const AppDeploymentsRouteWithChildren = AppDeploymentsRoute._addFileChildren(
+  AppDeploymentsRouteChildren,
+)
 
 interface AppRouteChildren {
   AppApiKeysRoute: typeof AppApiKeysRoute
   AppBillingRoute: typeof AppBillingRoute
   AppConsoleRoute: typeof AppConsoleRoute
-  AppDeploymentsRoute: typeof AppDeploymentsRoute
+  AppDeploymentsRoute: typeof AppDeploymentsRouteWithChildren
   AppDomainsRoute: typeof AppDomainsRoute
   AppInfrastructureRoute: typeof AppInfrastructureRoute
   AppMonitoringRoute: typeof AppMonitoringRoute
@@ -336,7 +367,7 @@ const AppRouteChildren: AppRouteChildren = {
   AppApiKeysRoute: AppApiKeysRoute,
   AppBillingRoute: AppBillingRoute,
   AppConsoleRoute: AppConsoleRoute,
-  AppDeploymentsRoute: AppDeploymentsRoute,
+  AppDeploymentsRoute: AppDeploymentsRouteWithChildren,
   AppDomainsRoute: AppDomainsRoute,
   AppInfrastructureRoute: AppInfrastructureRoute,
   AppMonitoringRoute: AppMonitoringRoute,

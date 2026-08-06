@@ -245,6 +245,35 @@ CREATE TABLE IF NOT EXISTS billing_transactions (
     ps_transaction_id TEXT,
     created_at        TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+
+CREATE TABLE IF NOT EXISTS stacks (
+    id            TEXT PRIMARY KEY,
+    org_id        TEXT NOT NULL REFERENCES orgs(id),
+    name          TEXT NOT NULL,
+    slug          TEXT NOT NULL,
+    network_name  TEXT NOT NULL DEFAULT '',
+    status        TEXT NOT NULL DEFAULT 'queued',
+    job_id        TEXT NOT NULL DEFAULT '',
+    created_at    TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at    TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS stack_services (
+    id              TEXT PRIMARY KEY,
+    stack_id        TEXT NOT NULL REFERENCES stacks(id) ON DELETE CASCADE,
+    name            TEXT NOT NULL,
+    repo            TEXT NOT NULL,
+    branch          TEXT NOT NULL DEFAULT 'main',
+    framework       TEXT NOT NULL DEFAULT '',
+    container_port  INTEGER NOT NULL DEFAULT 8080,
+    expose          BOOLEAN NOT NULL DEFAULT false,
+    env_vars        TEXT NOT NULL DEFAULT '{}',
+    status          TEXT NOT NULL DEFAULT 'queued',
+    url             TEXT NOT NULL DEFAULT '',
+    port            INTEGER NOT NULL DEFAULT 0,
+    created_at      TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at      TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
 `
 
 // rlsSchema enables Row-Level Security on all tenant-scoped tables.
