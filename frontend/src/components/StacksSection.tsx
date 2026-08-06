@@ -19,9 +19,9 @@ const toneFor = (status: string): "success" | "warning" | "danger" | "neutral" =
   return "neutral";
 };
 
-interface DraftService extends StackServiceInput {
+interface DraftService extends Omit<StackServiceInput, "env_vars"> {
   _key: string;
-  env_vars: Record<string, { value: string; id: string }>;
+  env_vars: Record<string, { key: string; value: string }>;
 }
 
 function emptyService(): DraftService {
