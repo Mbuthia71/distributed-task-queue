@@ -264,6 +264,7 @@ CREATE TABLE IF NOT EXISTS stack_services (
     name            TEXT NOT NULL,
     repo            TEXT NOT NULL,
     branch          TEXT NOT NULL DEFAULT 'main',
+    subdirectory    TEXT NOT NULL DEFAULT '',
     framework       TEXT NOT NULL DEFAULT '',
     container_port  INTEGER NOT NULL DEFAULT 8080,
     expose          BOOLEAN NOT NULL DEFAULT false,

@@ -564,7 +564,7 @@ func NewViteDeployHandler(pg *PostgresStore, hub ...*DeploymentLogHub) HandlerFu
 					}
 				}
 			}
-			builder, err := NewGitHubActionsBuilder(token, dp.Repo, branch, fw, plainVars, logf)
+			builder, err := NewGitHubActionsBuilder(token, dp.Repo, branch, "", fw, plainVars, logf)
 			if err != nil {
 				return fail(fmt.Errorf("github builder: %w", err))
 			}

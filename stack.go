@@ -15,6 +15,7 @@ type StackService struct {
 	Name          string            `json:"name"` // container name + DNS hostname on the stack network
 	Repo          string            `json:"repo"`
 	Branch        string            `json:"branch"`
+	Subdirectory  string            `json:"subdirectory,omitempty"` // path within repo for monorepo support
 	Framework     FrameworkType     `json:"framework,omitempty"`
 	ContainerPort int               `json:"container_port"` // port the service listens on inside its container
 	Expose        bool              `json:"expose"`          // allocate a public host port + nginx route
@@ -73,9 +74,9 @@ func (s *PostgresStore) CreateStack(st Stack) error {
 		}
 		envJSON, _ := json.Marshal(svc.EnvVars)
 		_, err = tx.Exec(`
-			INSERT INTO stack_services (id, stack_id, name, repo, branch, framework, container_port, expose, env_vars, status, url, port, created_at, updated_at)
-			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)`,
-			svc.ID, st.ID, svc.Name, svc.Repo, svc.Branch, string(svc.Framework), svc.ContainerPort, svc.Expose,
+			INSERT INTO stack_services (id, stack_id, name, repo, branch, subdirectory, framework, container_port, expose, env_vars, status, url, port, created_at, updated_at)
+			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)`,
+			svc.ID, st.ID, svc.Name, svc.Repo, svc.Branch, svc.Subdirectory, string(svc.Framework), svc.ContainerPort, svc.Expose,
 			string(envJSON), svc.Status, svc.URL, svc.Port, svc.CreatedAt, svc.UpdatedAt)
 		if err != nil {
 			return err
@@ -125,7 +126,7 @@ func (s *PostgresStore) ListStacks(orgID string) ([]Stack, error) {
 
 func (s *PostgresStore) listStackServices(stackID string) ([]StackService, error) {
 	rows, err := s.db.Query(`
-		SELECT id, stack_id, name, repo, branch, framework, container_port, expose, env_vars, status, url, port, created_at, updated_at
+		SELECT id, stack_id, name, repo, branch, subdirectory, framework, container_port, expose, env_vars, status, url, port, created_at, updated_at
 		FROM stack_services WHERE stack_id=$1 ORDER BY created_at ASC`, stackID)
 	if err != nil {
 		return nil, err
@@ -135,7 +136,7 @@ func (s *PostgresStore) listStackServices(stackID string) ([]StackService, error
 	for rows.Next() {
 		var svc StackService
 		var fw, envJSON string
-		if err := rows.Scan(&svc.ID, &svc.StackID, &svc.Name, &svc.Repo, &svc.Branch, &fw, &svc.ContainerPort,
+		if err := rows.Scan(&svc.ID, &svc.StackID, &svc.Name, &svc.Repo, &svc.Branch, &svc.Subdirectory, &fw, &svc.ContainerPort,
 			&svc.Expose, &envJSON, &svc.Status, &svc.URL, &svc.Port, &svc.CreatedAt, &svc.UpdatedAt); err != nil {
 			return nil, err
 		}

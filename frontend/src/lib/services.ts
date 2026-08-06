@@ -197,6 +197,7 @@ export interface StackServiceInput {
   name: string;
   repo: string;
   branch?: string;
+  subdirectory?: string;
   framework?: string;
   container_port?: number;
   expose?: boolean;

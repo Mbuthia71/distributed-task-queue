@@ -29,6 +29,7 @@ function emptyService(): DraftService {
     name: "",
     repo: "",
     branch: "main",
+    subdirectory: "",
     container_port: 8080,
     expose: false,
     env_vars: {},
@@ -292,6 +293,16 @@ export function StacksSection() {
                           value={svc.branch}
                           onChange={(e) => updateService(svc._key, { branch: e.target.value })}
                           placeholder="main"
+                          className="neu-inset h-10 w-full px-3 text-sm text-foreground placeholder:text-muted-foreground focus:outline-none"
+                        />
+                      </div>
+                      <div>
+                        <label className="mb-1 block text-xs text-muted-foreground">Subdirectory (for monorepos)</label>
+                        <input
+                          type="text"
+                          value={svc.subdirectory || ""}
+                          onChange={(e) => updateService(svc._key, { subdirectory: e.target.value })}
+                          placeholder="mpesa-bridge"
                           className="neu-inset h-10 w-full px-3 text-sm text-foreground placeholder:text-muted-foreground focus:outline-none"
                         />
                       </div>

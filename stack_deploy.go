@@ -71,7 +71,7 @@ func NewStackDeployHandler(pg *PostgresStore, hub ...*DeploymentLogHub) HandlerF
 				branch = "main"
 			}
 
-			builder, err := NewGitHubActionsBuilder(token, svc.Repo, branch, svc.Framework, svc.EnvVars, logf)
+			builder, err := NewGitHubActionsBuilder(token, svc.Repo, branch, svc.Subdirectory, svc.Framework, svc.EnvVars, logf)
 			if err != nil {
 				logf(fmt.Sprintf("service %s: builder error: %v", svc.Name, err))
 				_ = pg.UpdateStackServiceStatus(svc.ID, "failed", "", 0)

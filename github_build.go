@@ -27,14 +27,15 @@ type GitHubBuildResult struct {
 // GitHubActionsBuilder offloads Node.js builds to GitHub Actions and downloads
 // the resulting artifact instead of building locally (keeps VPS RAM negligible).
 type GitHubActionsBuilder struct {
-	token     string
-	owner     string
-	repo      string
-	branch    string // source branch to build from
-	framework FrameworkType
-	envVars   map[string]string
-	logf      func(string)
-	buildMode string // "static" or "docker", set during dispatchWorkflow
+	token        string
+	owner        string
+	repo         string
+	branch       string // source branch to build from
+	subdirectory string // path within repo for monorepo support
+	framework    FrameworkType
+	envVars      map[string]string
+	logf         func(string)
+	buildMode    string // "static" or "docker", set during dispatchWorkflow
 }
 
 // retryWithBackoff executes a function with exponential backoff retry.
@@ -65,19 +66,20 @@ func retryWithBackoff(maxRetries int, initialDelay, maxDelay time.Duration, fn f
 }
 
 // NewGitHubActionsBuilder constructs a builder from a "owner/repo" string.
-func NewGitHubActionsBuilder(token, ownerRepo, branch string, fw FrameworkType, envVars map[string]string, logf func(string)) (*GitHubActionsBuilder, error) {
+func NewGitHubActionsBuilder(token, ownerRepo, branch, subdirectory string, fw FrameworkType, envVars map[string]string, logf func(string)) (*GitHubActionsBuilder, error) {
 	parts := strings.SplitN(ownerRepo, "/", 2)
 	if len(parts) != 2 {
 		return nil, fmt.Errorf("invalid repo format: %s", ownerRepo)
 	}
 	return &GitHubActionsBuilder{
-		token:     token,
-		owner:     parts[0],
-		repo:      parts[1],
-		branch:    branch,
-		framework: fw,
-		envVars:   envVars,
-		logf:      logf,
+		token:        token,
+		owner:        parts[0],
+		repo:         parts[1],
+		branch:       branch,
+		subdirectory: subdirectory,
+		framework:    fw,
+		envVars:      envVars,
+		logf:         logf,
 	}, nil
 }
 
@@ -245,11 +247,15 @@ func (b *GitHubActionsBuilder) dispatchWorkflow() error {
 		b.buildMode = buildMode // Store for later use in Build()
 
 		var out interface{}
+		rootDir := "."
+		if b.subdirectory != "" {
+			rootDir = b.subdirectory
+		}
 		inputs := map[string]string{
 			"target_repo":   fmt.Sprintf("%s/%s", b.owner, b.repo),
 			"target_branch": b.branch,
 			"build_mode":    buildMode,
-			"root_dir":      ".",
+			"root_dir":      rootDir,
 		}
 
 		if buildMode == "static" {
@@ -269,7 +275,11 @@ func (b *GitHubActionsBuilder) dispatchWorkflow() error {
 // hasDockerfile checks if the repo has a Dockerfile by checking the GitHub API.
 // Returns true if Dockerfile exists or if we can't determine (defaults to docker for safety).
 func (b *GitHubActionsBuilder) hasDockerfile() bool {
-	url := fmt.Sprintf("https://api.github.com/repos/%s/%s/contents/Dockerfile", b.owner, b.repo)
+	dockerfilePath := "Dockerfile"
+	if b.subdirectory != "" {
+		dockerfilePath = fmt.Sprintf("%s/Dockerfile", b.subdirectory)
+	}
+	url := fmt.Sprintf("https://api.github.com/repos/%s/%s/contents/%s", b.owner, b.repo, dockerfilePath)
 	var resp struct {
 		Name string `json:"name"`
 	}
@@ -278,7 +288,7 @@ func (b *GitHubActionsBuilder) hasDockerfile() bool {
 	if err != nil {
 		return true
 	}
-	return resp.Name == "Dockerfile"
+	return true
 }
 
 // dispatchMatrixWorkflow triggers a matrix workflow for monorepo builds.
