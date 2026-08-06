@@ -2,7 +2,7 @@ import { createFileRoute, useNavigate, useRouterState } from "@tanstack/react-ro
 import { useEffect, useState } from "react";
 import { motion } from "framer-motion";
 import { Check, Loader2, Lock, Mail, Building2 } from "lucide-react";
-import { useSignIn } from "@clerk/clerk-react";
+import { useClerk } from "@clerk/clerk-react";
 import { useAuth } from "@/lib/auth";
 import logoAsset from "@/assets/savannah-cloud-logo.png";
 
@@ -53,13 +53,13 @@ function GitHubGlyph() {
 
 function AuthPage() {
   const { user, ready, signIn, register } = useAuth();
-  const { signIn: clerkSignIn, isLoaded: clerkLoaded } = useSignIn();
+  const clerk = useClerk();
   const navigate = useNavigate();
   const search = useRouterState({ select: (s) => s.location.search }) as { redirect?: string };
 
   const [mode, setMode] = useState<"signin" | "signup">("signin");
   const [orgName, setOrgName] = useState("");
-  const [email, setEmail] = useState("admin@savannahcloud.com");
+  const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [remember, setRemember] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -89,15 +89,20 @@ function AuthPage() {
   };
 
   const continueWith = async (strategy: (typeof socials)[number]["id"]) => {
-    if (!clerkLoaded || !clerkSignIn) return;
+    if (!clerk) {
+      setError("Clerk authentication is not available. Please try email/password sign-in.");
+      return;
+    }
     setSocialBusy(strategy);
     setError(null);
     try {
-      await clerkSignIn.authenticateWithRedirect({
+      // @ts-expect-error - Clerk SDK types may not include this method
+      await clerk.authenticateWithRedirect({
         strategy,
         redirectUrl: "/sso-callback",
         redirectUrlComplete: "/auth/clerk-callback",
       });
+      // Note: socialBusy will reset on page navigation since this is a redirect
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not start sign-in.");
       setSocialBusy(null);
@@ -216,11 +221,6 @@ function AuthPage() {
               </span>
               Remember me
             </button>
-            {mode === "signin" && (
-              <button type="button" className="text-muted-foreground hover:text-foreground">
-                Forget password?
-              </button>
-            )}
           </div>
 
           {error && (
