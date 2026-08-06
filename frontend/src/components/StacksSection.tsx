@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Boxes, Plus, X, Trash2, Loader2, ChevronDown, ChevronUp } from "lucide-react";
+import { Boxes, Plus, X, Trash2, Loader2, ChevronDown, ChevronUp, RefreshCw } from "lucide-react";
 import { SurfaceCard } from "@/components/Card";
 import { StatusPill } from "@/components/StatusPill";
 import { TimeAgo } from "@/components/TimeAgo";
@@ -148,6 +148,28 @@ export function StacksSection() {
     }
   }
 
+  async function handleRetry(stack: StackData) {
+    if (!confirm(`Retry deploying stack "${stack.name}"? This will re-deploy all services with the same configuration.`)) return;
+    try {
+      await createStack(
+        stack.name,
+        stack.services.map((s) => ({
+          name: s.name,
+          repo: s.repo,
+          branch: s.branch,
+          subdirectory: s.subdirectory || "",
+          framework: s.framework || "",
+          container_port: s.container_port,
+          expose: s.expose,
+          env_vars: s.env_vars || {},
+        })),
+      );
+      refetch();
+    } catch (err) {
+      alert(err instanceof Error ? err.message : "Failed to retry stack");
+    }
+  }
+
   return (
     <div className="mt-10">
       <div className="mb-4 flex items-center justify-between">
@@ -198,6 +220,15 @@ export function StacksSection() {
                 <div className="flex items-center gap-3">
                   <StatusPill status={stack.status} tone={toneFor(stack.status)} />
                   <TimeAgo iso={stack.created_at} className="text-xs text-muted-foreground" />
+                  {stack.status === "failed" && (
+                    <button
+                      onClick={() => handleRetry(stack)}
+                      className="neu-soft neu-pressable inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold text-foreground hover:brightness-110"
+                      title="Retry deployment"
+                    >
+                      <RefreshCw className="size-3.5" /> Retry
+                    </button>
+                  )}
                   <button
                     onClick={() => handleDelete(stack.id)}
                     className="grid size-8 place-items-center rounded-full text-muted-foreground hover:bg-danger-soft hover:text-danger"

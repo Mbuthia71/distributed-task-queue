@@ -37,13 +37,11 @@ jobs:
           repository: ${{ inputs.target_repo }}
           ref: ${{ inputs.target_branch }}
           token: ${{ secrets.BUILD_PAT }}
-      
-      - name: Change to root directory
-        if: inputs.root_dir != '.'
-        run: cd ${{ inputs.root_dir }}
-      
+          path: repo
+
       - name: Parse savannah.yaml
         id: savannah_config
+        working-directory: repo/${{ inputs.root_dir }}
         run: |
           if [ -f savannah.yaml ]; then
             echo "Found savannah.yaml"
@@ -60,59 +58,63 @@ jobs:
             echo "root_dir=." >> $GITHUB_OUTPUT
             echo "build_command=" >> $GITHUB_OUTPUT
           fi
-      
+
       - name: Build static site (Node.js)
         if: inputs.build_mode == 'static'
         uses: actions/setup-node@v4
         with:
           node-version: '20'
           cache: 'npm'
-      
+          cache-dependency-path: repo/${{ inputs.root_dir }}/package-lock.json
+
       - name: Install dependencies
         if: inputs.build_mode == 'static'
+        working-directory: repo/${{ inputs.root_dir }}
         run: npm install --legacy-peer-deps
         env:
           NODE_OPTIONS: "--max-old-space-size=6144"
-      
+
       - name: Build static site
         if: inputs.build_mode == 'static'
+        working-directory: repo/${{ inputs.root_dir }}
         run: ${{ inputs.build_command }}
         env:
           NODE_OPTIONS: "--max-old-space-size=6144"
-      
+
       - name: Upload static artifact
         if: inputs.build_mode == 'static'
         uses: actions/upload-artifact@v4
         with:
           name: dist
-          path: ${{ inputs.output_dir }}
+          path: repo/${{ inputs.root_dir }}/${{ inputs.output_dir }}
           retention-days: 1
-      
+
       - name: Set up Docker Buildx
         if: inputs.build_mode == 'docker'
         uses: docker/setup-buildx-action@v3
-      
+
       - name: Install Nixpacks
         if: inputs.build_mode == 'docker' && steps.savannah_config.outputs.builder == 'nixpacks'
         run: |
           curl -fsSL https://nixpacks.com/install.sh | bash -s -- -y
-      
+
       - name: Build with Nixpacks
         if: inputs.build_mode == 'docker' && steps.savannah_config.outputs.builder == 'nixpacks'
+        working-directory: repo/${{ inputs.root_dir }}
         run: |
           nixpacks build . --name riftcloud-build:latest
           docker save riftcloud-build:latest -o /tmp/image.tar
-      
+
       - name: Build Docker image (fallback)
         if: inputs.build_mode == 'docker' && steps.savannah_config.outputs.builder != 'nixpacks'
         uses: docker/build-push-action@v5
         with:
-          context: .
-          file: ${{ inputs.dockerfile_path }}
+          context: repo/${{ inputs.root_dir }}
+          file: repo/${{ inputs.root_dir }}/${{ inputs.dockerfile_path }}
           tags: riftcloud-build:latest
           outputs: type=docker,dest=/tmp/image.tar
           push: false
-      
+
       - name: Upload Docker artifact
         if: inputs.build_mode == 'docker'
         uses: actions/upload-artifact@v4
