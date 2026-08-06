@@ -68,7 +68,8 @@ const migrationStages = [
   { id: "failed", title: "Migration stopped", subtext: "Deployment failed" },
 ];
 
-function getMigrationStage(logs: string): { stage: typeof migrationStages[number]; details: string } {
+function getMigrationStage(logs: string | null | undefined): { stage: typeof migrationStages[number]; details: string } {
+  if (!logs) return { stage: migrationStages[0], details: "Initializing" };
   const lowerLogs = logs.toLowerCase();
   
   if (lowerLogs.includes("error") || lowerLogs.includes("failed")) {
@@ -121,7 +122,7 @@ function DeploymentsPage() {
 
   // Auto-poll deployments in progress every 5 seconds
   useEffect(() => {
-    if (!deployments || !Array.isArray(deployments)) return;
+    if (!deployments || !Array.isArray(deployments) || deployments.length === 0) return;
     const hasInProgress = deployments.some((d) =>
       d?.status === "Deploying" || d?.status === "Queued"
     );
@@ -394,63 +395,73 @@ function DeploymentsPage() {
               </tr>
             </thead>
             <tbody>
-              {deployments && Array.isArray(deployments) && deployments.map((d) => (
-                <tr key={d?.id} className="border-b border-border last:border-0 hover:bg-muted/40">
+              {deployments && Array.isArray(deployments) && deployments.length > 0 && deployments.filter((d): d is NonNullable<typeof d> => d != null && d.id != null).map((d) => {
+                // Ensure all required fields have fallbacks
+                const safeName = d.name || d.id || "unknown";
+                const safeBranch = d.branch || "main";
+                const safeCommit = d.commit || "unknown";
+                const safeRegion = d.region || "nbo1";
+                const safeStatus = d.status || "Queued";
+                const safeFramework = d.framework || "Auto-detect";
+                const safeAuthor = d.author || "unknown";
+
+                return (
+                <tr key={d.id} className="border-b border-border last:border-0 hover:bg-muted/40">
                   <td className="px-6 py-4">
                     <div className="flex items-center gap-3">
                       <div className="grid size-9 place-items-center rounded-lg bg-primary/10 text-primary">
                         <Rocket className="size-4" />
                       </div>
                       <div>
-                        <div className="font-medium text-foreground">{d?.name}</div>
-                        <div className="text-xs text-muted-foreground">{d?.author}</div>
+                        <div className="font-medium text-foreground">{safeName}</div>
+                        <div className="text-xs text-muted-foreground">{safeAuthor}</div>
                       </div>
                     </div>
                   </td>
                   <td className="px-6 py-4">
-                    <span className={`inline-flex rounded-full px-2.5 py-0.5 text-xs font-medium ${frameworkBadge[d?.framework] ?? "bg-muted text-muted-foreground"}`}>
-                      {d?.framework}
+                    <span className={`inline-flex rounded-full px-2.5 py-0.5 text-xs font-medium ${frameworkBadge[safeFramework] ?? "bg-muted text-muted-foreground"}`}>
+                      {safeFramework}
                     </span>
                   </td>
                   <td className="px-6 py-4">
                     <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
-                      <GitBranch className="size-3" /> {d?.branch}
+                      <GitBranch className="size-3" /> {safeBranch}
                     </div>
-                    <div className="num mt-0.5 text-xs text-muted-foreground/70">{d?.commit}</div>
+                    <div className="num mt-0.5 text-xs text-muted-foreground/70">{safeCommit}</div>
                   </td>
                   <td className="px-6 py-4">
                     <StatusPill
                       status={
-                        d?.status === "Deploying" || d?.status === "Queued"
-                          ? getMigrationStage(d?.buildLogs || "").stage.title.split(" ").slice(0, 2).join(" ")
-                          : d?.status
+                        safeStatus === "Deploying" || safeStatus === "Queued"
+                          ? getMigrationStage(d.buildLogs || "").stage.title?.split(" ")?.slice(0, 2)?.join(" ") || safeStatus
+                          : safeStatus
                       }
                       tone={
-                        d?.status === "Live"
+                        safeStatus === "Live"
                           ? "success"
-                          : d?.status === "Failed"
+                          : safeStatus === "Failed"
                           ? "danger"
-                          : d?.status === "Deploying"
+                          : safeStatus === "Deploying"
                           ? "info"
                           : "warning"
                       }
                     />
                   </td>
-                  <td className="px-6 py-4 text-xs uppercase tracking-wider text-muted-foreground">{d?.region}</td>
-                  <td className="num px-6 py-4 text-xs text-muted-foreground">{duration(d?.buildSeconds)}</td>
-                  <td className="px-6 py-4 text-xs text-muted-foreground"><TimeAgo iso={d?.deployedAt} /></td>
+                  <td className="px-6 py-4 text-xs uppercase tracking-wider text-muted-foreground">{safeRegion}</td>
+                  <td className="num px-6 py-4 text-xs text-muted-foreground">{duration(d.buildSeconds)}</td>
+                  <td className="px-6 py-4 text-xs text-muted-foreground"><TimeAgo iso={d.deployedAt} /></td>
                   <td className="px-6 py-4 text-right">
                     <div className="flex items-center justify-end gap-2">
                       <button
-                        onClick={() => handleViewLogs(d?.id, d?.name)}
+                        onClick={() => handleViewLogs(d.id, safeName)}
                         className="grid size-7 place-items-center rounded-md text-muted-foreground hover:bg-muted"
                         title="View logs"
                       >
                         <Terminal className="size-4" />
                       </button>
-                      {d?.status === "Failed" && (
+                      {safeStatus === "Failed" && (
                         <button
-                          onClick={() => handleRetry(d?.id)}
+                          onClick={() => handleRetry(d.id)}
                           className="grid size-7 place-items-center rounded-md text-muted-foreground hover:bg-muted"
                           title="Retry deployment"
                         >
@@ -458,7 +469,7 @@ function DeploymentsPage() {
                         </button>
                       )}
                       <a
-                        href={`https://${d?.name?.toLowerCase().replace(/\s+/g, '-')}.savannahcloud.com`}
+                        href={`https://${safeName.toLowerCase().replace(/\s+/g, '-')}.savannahcloud.com`}
                         target="_blank"
                         rel="noopener noreferrer"
                         className="grid size-7 place-items-center rounded-md text-muted-foreground hover:bg-muted"
@@ -467,7 +478,7 @@ function DeploymentsPage() {
                         <ExternalLink className="size-4" />
                       </a>
                       <button
-                        onClick={() => handleDelete(d?.id)}
+                        onClick={() => handleDelete(d.id)}
                         className="grid size-7 place-items-center rounded-md text-muted-foreground hover:bg-muted hover:text-danger"
                         title="Delete deployment"
                       >
@@ -476,7 +487,8 @@ function DeploymentsPage() {
                     </div>
                   </td>
                 </tr>
-              ))}
+              );
+              })}
             </tbody>
           </table>
         </div>
