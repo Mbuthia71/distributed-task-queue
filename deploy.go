@@ -13,6 +13,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"time"
 )
 
 //go:embed dashboard/public/sav.png
@@ -641,11 +642,16 @@ func NewViteDeployHandler(pg *PostgresStore, hub ...*DeploymentLogHub) HandlerFu
 				logf(runOut)
 
 				// Health check before marking live
+				// Add startup delay for container initialization (especially for Go apps)
+				logf("Waiting for container to start (5s)...")
+				time.Sleep(5 * time.Second)
+
 				hc := NewHealthChecker()
 				healthURL := fmt.Sprintf("http://localhost:%d", allocatedPort)
 				logf(fmt.Sprintf("Performing health check on %s...", healthURL))
-				if !hc.Check(healthURL, 10) {
-					return fail(fmt.Errorf("health check failed for %s", healthURL))
+				// Increase retries for Docker deployments (30 retries = ~15 minutes max)
+				if !hc.Check(healthURL, 30) {
+					return fail(fmt.Errorf("health check failed for %s after 30 attempts", healthURL))
 				}
 				logf("Health check passed ✓")
 
