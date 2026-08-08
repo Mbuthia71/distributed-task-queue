@@ -8,7 +8,7 @@ export const USE_REAL_API = API_BASE_URL.length > 0;
 
 export const NAMESERVERS = ["ns1.savannahcloud.com", "ns2.savannahcloud.com"] as const;
 
-const TOKEN_KEY = "savannah.token";
+export const TOKEN_KEY = "savannah.token";
 
 function readToken(): string | null {
   if (typeof window === "undefined") return null;

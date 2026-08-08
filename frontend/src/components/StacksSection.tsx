@@ -153,7 +153,7 @@ export function StacksSection() {
     try {
       await createStack(
         stack.name,
-        stack.services.map((s) => ({
+        (stack.services ?? []).map((s) => ({
           name: s.name,
           repo: s.repo,
           branch: s.branch,
@@ -212,7 +212,7 @@ export function StacksSection() {
                   <div>
                     <div className="text-sm font-medium text-foreground">{stack.name}</div>
                     <div className="text-xs text-muted-foreground">
-                      {stack.services.length} service{stack.services.length !== 1 ? "s" : ""} ·
+                      {(stack.services ?? []).length} service{(stack.services ?? []).length !== 1 ? "s" : ""} ·
                       network <code>{stack.network_name || "pending"}</code>
                     </div>
                   </div>
@@ -252,7 +252,7 @@ export function StacksSection() {
                       </tr>
                     </thead>
                     <tbody>
-                      {stack.services.map((svc) => (
+                      {(stack.services ?? []).map((svc) => (
                         <tr key={svc.id} className="border-t border-border/60">
                           <td className="px-5 py-2.5 font-medium text-foreground">{svc.name}</td>
                           <td className="px-5 py-2.5 text-muted-foreground">{svc.repo}</td>

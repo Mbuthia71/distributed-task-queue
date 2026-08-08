@@ -89,7 +89,7 @@ function NavItem({
   label: string;
   icon: typeof LayoutDashboard;
   exact?: boolean;
-  subItems?: { to: string; label: string }[];
+  subItems?: readonly { to: string; label: string }[];
 }) {
   const [expanded, setExpanded] = useState(false);
   const pathname = useRouterState({ select: (s) => s.location.pathname });

@@ -4,7 +4,7 @@ import { KeyRound, Plus, MoreHorizontal, X } from "lucide-react";
 import { SurfaceCard } from "@/components/Card";
 import { PageHeader } from "@/components/PageHeader";
 import { EmptyState } from "@/components/EmptyState";
-import { apiKeys as mockApiKeys } from "@/lib/api";
+import { apiKeys as mockApiKeys, type ApiKey } from "@/lib/api";
 import { listApiKeys, createApiKey, deleteApiKey } from "@/lib/services";
 import { useApiData } from "@/hooks/useApiData";
 import { formatDate } from "@/lib/format";
@@ -56,7 +56,7 @@ function ApiKeysPage() {
           createdAt: new Date().toISOString().slice(0, 10),
           lastUsedAt: "",
           createdBy: "you",
-        },
+        } as ApiKey,
         ...prev,
       ]);
       setNewName("");

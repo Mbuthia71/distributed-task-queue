@@ -29,6 +29,18 @@ export interface Deployment {
   region: string;
   buildSeconds: number;
   deployedAt: string;
+  buildLogs?: string;
+  services?: DeploymentService[];
+}
+
+export interface DeploymentService {
+  id: string;
+  name: string;
+  path: string;
+  framework: string;
+  port: number;
+  status: string;
+  url?: string;
 }
 
 export interface Pipeline {

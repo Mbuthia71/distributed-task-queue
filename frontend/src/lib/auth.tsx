@@ -7,7 +7,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { apiFetch, USE_REAL_API } from "./config";
+import { apiFetch, USE_REAL_API, TOKEN_KEY } from "./config";
 import { currentUser } from "./api";
 
 export interface SessionUser {
@@ -28,7 +28,6 @@ interface AuthContextValue {
 }
 
 const STORAGE_KEY = "savannah.session";
-const TOKEN_KEY = "savannah.token";
 const AuthContext = createContext<AuthContextValue | null>(null);
 
 function readStoredSession(): SessionUser | null {
@@ -90,6 +89,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       return;
     }
     if (!token) {
+      // Clear any stale session data if no token exists
+      persist(null);
+      setUser(null);
       setReady(true);
       return;
     }
@@ -108,14 +110,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         setUser(session);
       })
       .catch(() => {
+        // Token expired or invalid - clear everything
         persistToken(null);
+        persist(null);
+        setUser(null);
       })
       .finally(() => setReady(true));
   }, []);
 
   const signIn = useCallback(async (email: string, password: string, remember = true) => {
-    if (!email.trim() || password.length < 4) {
-      throw new Error("Enter a valid email and a password of at least 4 characters.");
+    if (!email.trim() || password.length < 8) {
+      throw new Error("Enter a valid email and a password of at least 8 characters.");
     }
     if (USE_REAL_API) {
       const res = await apiFetch<{ token: string; user: { email: string; role: string }; org: { name: string } }>("/auth/login", {
@@ -147,8 +152,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const register = useCallback(async (orgName: string, email: string, password: string, remember = true) => {
-    if (!orgName.trim() || !email.trim() || password.length < 4) {
-      throw new Error("Enter a workspace name, valid email, and a password of at least 4 characters.");
+    if (!orgName.trim() || !email.trim() || password.length < 8) {
+      throw new Error("Enter a workspace name, valid email, and a password of at least 8 characters.");
     }
     if (USE_REAL_API) {
       const res = await apiFetch<{ token: string; user: { email: string; role: string }; org: { name: string } }>("/auth/register", {

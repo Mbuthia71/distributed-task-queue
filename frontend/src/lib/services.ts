@@ -266,7 +266,7 @@ export interface StackData {
   network_name: string;
   status: string;
   job_id: string;
-  services: StackService[];
+  services?: StackService[];
   created_at: string;
   updated_at: string;
 }

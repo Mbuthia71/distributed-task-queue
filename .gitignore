@@ -1,6 +1,7 @@
 # Binaries
 /server
 *.exe
+server.exe
 
 # Go build cache
 /dist/
@@ -8,10 +9,15 @@
 # Environment
 .env
 *.env
+.worker_secret.txt
 
 # Dashboard node modules and build
 dashboard/node_modules/
 dashboard/dist/
+
+# Frontend build artifacts
+frontend/.output/
+frontend/node_modules/
 
 # Docker data
 docker-data/
