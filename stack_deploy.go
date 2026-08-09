@@ -1,6 +1,7 @@
 package taskqueue
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"log/slog"
@@ -62,26 +63,31 @@ func NewStackDeployHandler(pg *PostgresStore, hub ...*DeploymentLogHub) HandlerF
 
 		anyFailed := false
 
-		for _, svc := range st.Services {
-			logf(fmt.Sprintf("=== Building service: %s (%s) ===", svc.Name, svc.Repo))
-			_ = pg.UpdateStackServiceStatus(svc.ID, "building", "", 0)
+	for _, svc := range st.Services {
+		logf(fmt.Sprintf("=== Building service: %s (%s) ===", svc.Name, svc.Repo))
+		_ = pg.UpdateStackServiceStatus(svc.ID, "building", "", 0)
 
-			branch := svc.Branch
-			if branch == "" {
-				branch = "main"
-			}
+		branch := svc.Branch
+		if branch == "" {
+			branch = "main"
+		}
 
-			builder, err := NewGitHubActionsBuilder(token, svc.Repo, branch, svc.Subdirectory, svc.Framework, svc.EnvVars, logf)
-			if err != nil {
-				logf(fmt.Sprintf("service %s: builder error: %v", svc.Name, err))
-				_ = pg.UpdateStackServiceStatus(svc.ID, "failed", "", 0)
-				anyFailed = true
-				continue
-			}
+		builder, err := NewGitHubActionsBuilder(token, svc.Repo, branch, svc.Subdirectory, svc.Framework, svc.EnvVars, logf)
+		if err != nil {
+			logf(fmt.Sprintf("service %s: builder error: %v", svc.Name, err))
+			_ = pg.UpdateStackServiceStatus(svc.ID, "failed", "", 0)
+			anyFailed = true
+			continue
+		}
 
-			buildResult, err := builder.Build()
-			if err != nil {
-				logf(fmt.Sprintf("service %s: build error: %v", svc.Name, err))
+		// Set custom build command if provided
+		if svc.BuildCommand != "" {
+			builder.SetCustomBuildCommand(svc.BuildCommand)
+		}
+
+		buildResult, err := builder.Build()
+		if err != nil {
+			logf(fmt.Sprintf("service %s: build error: %v", svc.Name, err))
 				_ = pg.UpdateStackServiceStatus(svc.ID, "failed", "", 0)
 				anyFailed = true
 				continue
@@ -135,7 +141,7 @@ func NewStackDeployHandler(pg *PostgresStore, hub ...*DeploymentLogHub) HandlerF
 				var hostPort int
 				if svc.Expose {
 					services := []Service{{Name: st.Slug + "-" + svc.Name, Framework: string(svc.Framework)}}
-					portMap, err := pg.AllocatePorts(services, sp.StackID+"-"+svc.Name)
+					portMap, err := pg.AllocatePorts(context.Background(), services, sp.StackID+"-"+svc.Name)
 					if err != nil {
 						logf(fmt.Sprintf("service %s: port allocation failed: %v", svc.Name, err))
 						_ = pg.UpdateStackServiceStatus(svc.ID, "failed", "", 0)

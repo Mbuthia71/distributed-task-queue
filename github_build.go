@@ -27,15 +27,16 @@ type GitHubBuildResult struct {
 // GitHubActionsBuilder offloads Node.js builds to GitHub Actions and downloads
 // the resulting artifact instead of building locally (keeps VPS RAM negligible).
 type GitHubActionsBuilder struct {
-	token        string
-	owner        string
-	repo         string
-	branch       string // source branch to build from
-	subdirectory string // path within repo for monorepo support
-	framework    FrameworkType
-	envVars      map[string]string
-	logf         func(string)
-	buildMode    string // "static" or "docker", set during dispatchWorkflow
+	token            string
+	owner            string
+	repo             string
+	branch           string // source branch to build from
+	subdirectory     string // path within repo for monorepo support
+	framework        FrameworkType
+	envVars          map[string]string
+	logf             func(string)
+	buildMode        string // "static" or "docker", set during dispatchWorkflow
+	customBuildCmd   string // custom build command override
 }
 
 // retryWithBackoff executes a function with exponential backoff retry.
@@ -72,15 +73,21 @@ func NewGitHubActionsBuilder(token, ownerRepo, branch, subdirectory string, fw F
 		return nil, fmt.Errorf("invalid repo format: %s", ownerRepo)
 	}
 	return &GitHubActionsBuilder{
-		token:        token,
-		owner:        parts[0],
-		repo:         parts[1],
-		branch:       branch,
-		subdirectory: subdirectory,
-		framework:    fw,
-		envVars:      envVars,
-		logf:         logf,
+		token:          token,
+		owner:          parts[0],
+		repo:           parts[1],
+		branch:         branch,
+		subdirectory:   subdirectory,
+		framework:      fw,
+		envVars:        envVars,
+		logf:           logf,
+		customBuildCmd: "",
 	}, nil
+}
+
+// SetCustomBuildCommand sets a custom build command to override framework defaults
+func (b *GitHubActionsBuilder) SetCustomBuildCommand(cmd string) {
+	b.customBuildCmd = cmd
 }
 
 // Build triggers a GitHub Actions workflow on the Savannah runner repo (avoids needing
@@ -259,10 +266,25 @@ func (b *GitHubActionsBuilder) dispatchWorkflow() error {
 		}
 
 		if buildMode == "static" {
-			inputs["build_command"] = b.buildCommand()
+			// Use custom build command if provided, otherwise use framework default
+			if b.customBuildCmd != "" {
+				inputs["build_command"] = b.customBuildCmd
+			} else {
+				inputs["build_command"] = b.buildCommand()
+			}
 			inputs["output_dir"] = b.artifactPath()
 		} else {
 			inputs["dockerfile_path"] = "Dockerfile"
+			// Add build target for monorepo systems like NX
+			if b.framework == FrameworkNX || b.framework == FrameworkTurborepo || b.framework == FrameworkLerna {
+				// Extract service name from subdirectory for build target
+				if b.subdirectory != "" {
+					// Convert path like "apps/authorization-service" to "authorization-service"
+					parts := strings.Split(b.subdirectory, "/")
+					serviceName := parts[len(parts)-1]
+					inputs["build_target"] = serviceName
+				}
+			}
 		}
 
 		return b.ghPost(url, map[string]interface{}{

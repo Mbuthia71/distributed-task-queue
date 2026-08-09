@@ -1,6 +1,7 @@
 package taskqueue
 
 import (
+	"context"
 	"crypto/rand"
 	"encoding/hex"
 	"fmt"
@@ -67,7 +68,7 @@ func (rp *ResourcePool) AllocatePostgres(orgID, deploymentID string) (*SharedRes
 		return nil, fmt.Errorf("postgres store required")
 	}
 
-	if err := pg.CreateSharedResource(*resource); err != nil {
+	if err := pg.CreateSharedResource(context.Background(), *resource); err != nil {
 		return nil, err
 	}
 
@@ -97,7 +98,7 @@ func (rp *ResourcePool) AllocateRedis(orgID, deploymentID string) (*SharedResour
 		return nil, fmt.Errorf("postgres store required")
 	}
 
-	if err := pg.CreateSharedResource(*resource); err != nil {
+	if err := pg.CreateSharedResource(context.Background(), *resource); err != nil {
 		return nil, err
 	}
 
@@ -110,7 +111,7 @@ func (rp *ResourcePool) ReleaseResource(resourceID string) error {
 	if !ok {
 		return fmt.Errorf("postgres store required")
 	}
-	return pg.DeleteSharedResource(resourceID)
+	return pg.DeleteSharedResource(context.Background(), resourceID)
 }
 
 // RefreshResource extends the TTL of a resource.
@@ -119,7 +120,7 @@ func (rp *ResourcePool) RefreshResource(resourceID string) error {
 	if !ok {
 		return fmt.Errorf("postgres store required")
 	}
-	return pg.RefreshSharedResource(resourceID, 24*time.Hour)
+	return pg.RefreshSharedResource(context.Background(), resourceID, 24*time.Hour)
 }
 
 // RunGC performs garbage collection on expired resources.
@@ -128,7 +129,7 @@ func (rp *ResourcePool) RunGC() (int, error) {
 	if !ok {
 		return 0, fmt.Errorf("postgres store required")
 	}
-	return pg.GCSharedResources()
+	return pg.GCSharedResources(context.Background())
 }
 
 // generateRandomPassword generates a cryptographically secure random password.

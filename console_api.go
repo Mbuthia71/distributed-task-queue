@@ -1,6 +1,7 @@
 package taskqueue
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"strings"
@@ -171,7 +172,7 @@ func (s *Server) consoleDeployments(orgID string) ([]consoleDeployment, error) {
 	if !ok {
 		return []consoleDeployment{}, nil
 	}
-	list, err := pg.ListDeployments(orgID)
+	list, err := pg.ListDeployments(context.Background(), orgID, 100, 0)
 	if err != nil {
 		return nil, err
 	}
@@ -261,7 +262,7 @@ func (s *Server) handleConsoleDeleteDeployment(w http.ResponseWriter, r *http.Re
 		writeErr(w, http.StatusNotImplemented, "not supported")
 		return
 	}
-	if err := pg.DeleteDeployment(id, claims.OrgID); err != nil {
+	if err := pg.DeleteDeployment(context.Background(), id, claims.OrgID, claims.UserID); err != nil {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}

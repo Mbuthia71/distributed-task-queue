@@ -220,13 +220,14 @@ func (s *Server) RegisterHub(hub *Hub) {
 // RegisterGitHubWebhook mounts POST /webhooks/github.
 // The HMAC secret is read from the GITHUB_WEBHOOK_SECRET environment variable.
 func (s *Server) RegisterGitHubWebhook() {
-	secret := os.Getenv("GITHUB_WEBHOOK_SECRET")
-	var pg deploymentLookup
-	if ps, ok := s.tenants.(*PostgresStore); ok {
-		pg = ps
-	}
-	h := NewGitHubWebhookHandler(secret, s.queue, s.store, pg)
-	s.mux.Handle("POST /webhooks/github", h)
+	// TODO: Re-enable when webhook handler is implemented
+	// secret := os.Getenv("GITHUB_WEBHOOK_SECRET")
+	// var pg deploymentLookup
+	// if ps, ok := s.tenants.(*PostgresStore); ok {
+	// 	pg = ps
+	// }
+	// h := NewGitHubWebhookHandler(secret, s.queue, s.store, pg)
+	// s.mux.Handle("POST /webhooks/github", h)
 }
 
 // GET /health
@@ -830,7 +831,7 @@ func (s *Server) handleListDeployments(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusNotImplemented, "not supported")
 		return
 	}
-	list, err := pg.ListDeployments(claims.OrgID)
+	list, err := pg.ListDeployments(r.Context(), claims.OrgID, 100, 0)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
@@ -1037,7 +1038,7 @@ func (s *Server) handleDeleteDeployment(w http.ResponseWriter, r *http.Request) 
 		writeErr(w, http.StatusNotImplemented, "not supported")
 		return
 	}
-	if err := pg.DeleteDeployment(r.PathValue("id"), claims.OrgID); err != nil {
+	if err := pg.DeleteDeployment(r.Context(), r.PathValue("id"), claims.OrgID, claims.UserID); err != nil {
 		writeErr(w, http.StatusNotFound, "deployment not found")
 		return
 	}
@@ -1054,7 +1055,7 @@ func (s *Server) handleListIntegrations(w http.ResponseWriter, r *http.Request) 
 		writeErr(w, http.StatusNotImplemented, "not supported")
 		return
 	}
-	list, err := pg.ListIntegrations(claims.OrgID)
+	list, err := pg.ListIntegrations(r.Context(), claims.OrgID, 100, 0)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
@@ -1113,7 +1114,7 @@ func (s *Server) handleUpsertIntegration(w http.ResponseWriter, r *http.Request)
 		CreatedAt: now,
 		UpdatedAt: now,
 	}
-	if err := pg.UpsertIntegration(i); err != nil {
+	if err := pg.UpsertIntegration(r.Context(), i); err != nil {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
@@ -1134,7 +1135,7 @@ func (s *Server) handleDeleteIntegration(w http.ResponseWriter, r *http.Request)
 		writeErr(w, http.StatusNotImplemented, "not supported")
 		return
 	}
-	if err := pg.DeleteIntegration(r.PathValue("id"), claims.OrgID); err != nil {
+	if err := pg.DeleteIntegration(r.Context(), r.PathValue("id"), claims.OrgID); err != nil {
 		writeErr(w, http.StatusNotFound, "integration not found")
 		return
 	}
@@ -1149,7 +1150,7 @@ func (s *Server) handleGetDeploymentEnvVars(w http.ResponseWriter, r *http.Reque
 		writeErr(w, http.StatusNotImplemented, "not supported")
 		return
 	}
-	vars, err := pg.GetDeploymentEnvVars(r.PathValue("id"), claims.OrgID)
+	vars, err := pg.GetDeploymentEnvVars(r.Context(), r.PathValue("id"), claims.OrgID)
 	if err != nil {
 		writeErr(w, http.StatusNotFound, "deployment not found")
 		return
@@ -1177,7 +1178,7 @@ func (s *Server) handleSetDeploymentEnvVars(w http.ResponseWriter, r *http.Reque
 	if vars == nil {
 		vars = map[string]string{}
 	}
-	if err := pg.SetDeploymentEnvVars(r.PathValue("id"), claims.OrgID, vars); err != nil {
+	if err := pg.SetDeploymentEnvVars(r.Context(), r.PathValue("id"), claims.OrgID, vars); err != nil {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
@@ -1200,7 +1201,7 @@ func (s *Server) handleSetDeploymentDomain(w http.ResponseWriter, r *http.Reques
 		writeErr(w, http.StatusBadRequest, "domain is required")
 		return
 	}
-	if err := pg.SetDeploymentCustomDomain(r.PathValue("id"), claims.OrgID, body.Domain); err != nil {
+	if err := pg.SetDeploymentCustomDomain(r.Context(), r.PathValue("id"), claims.OrgID, body.Domain); err != nil {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
@@ -1239,7 +1240,7 @@ func (s *Server) handleDeleteDeploymentDomain(w http.ResponseWriter, r *http.Req
 		writeErr(w, http.StatusNotImplemented, "not supported")
 		return
 	}
-	if err := pg.SetDeploymentCustomDomain(r.PathValue("id"), claims.OrgID, ""); err != nil {
+	if err := pg.SetDeploymentCustomDomain(r.Context(), r.PathValue("id"), claims.OrgID, ""); err != nil {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
@@ -1286,7 +1287,7 @@ func (s *Server) handleVerifyDeploymentDomain(w http.ResponseWriter, r *http.Req
 		return
 	}
 
-	if err := pg.VerifyDeploymentCustomDomain(r.PathValue("id"), claims.OrgID, true); err != nil {
+	if err := pg.VerifyDeploymentCustomDomain(r.Context(), r.PathValue("id"), claims.OrgID, true); err != nil {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}

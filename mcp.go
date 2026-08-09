@@ -1,5 +1,7 @@
 package taskqueue
 
+import "context"
+
 // MCP (Model Context Protocol) server for Savannah Cloud.
 //
 // Transport:  POST /mcp            — JSON-RPC 2.0 request/response
@@ -168,7 +170,7 @@ func (s *Server) handleMCP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if p.URI == "savannah://deployments" && pg != nil {
-			deps, _ := pg.ListDeployments(orgID)
+			deps, _ := pg.ListDeployments(context.Background(), orgID, 100, 0)
 			raw, _ := json.Marshal(deps)
 			writeJSON(w, http.StatusOK, rpcOK(req.ID, map[string]any{
 				"contents": []map[string]any{{
@@ -218,7 +220,7 @@ func (s *Server) mcpCallTool(w http.ResponseWriter, req rpcRequest, orgID string
 			writeJSON(w, http.StatusOK, toolErr("store not available"))
 			return
 		}
-		deps, err := pg.ListDeployments(orgID)
+		deps, err := pg.ListDeployments(context.Background(), orgID, 100, 0)
 		if err != nil {
 			writeJSON(w, http.StatusOK, toolErr(err.Error()))
 			return
@@ -287,7 +289,7 @@ func (s *Server) mcpCallTool(w http.ResponseWriter, req rpcRequest, orgID string
 			writeJSON(w, http.StatusOK, toolErr("store not available"))
 			return
 		}
-		if err := pg.DeleteDeployment(args.ID, orgID); err != nil {
+		if err := pg.DeleteDeployment(context.Background(), args.ID, orgID, "system"); err != nil {
 			writeJSON(w, http.StatusOK, toolErr(err.Error()))
 			return
 		}
@@ -327,7 +329,7 @@ func (s *Server) mcpCallTool(w http.ResponseWriter, req rpcRequest, orgID string
 			writeJSON(w, http.StatusOK, toolErr("store not available"))
 			return
 		}
-		if err := pg.SetDeploymentEnvVars(args.ID, orgID, args.Vars); err != nil {
+		if err := pg.SetDeploymentEnvVars(context.Background(), args.ID, orgID, args.Vars); err != nil {
 			writeJSON(w, http.StatusOK, toolErr(err.Error()))
 			return
 		}
@@ -349,7 +351,7 @@ func (s *Server) mcpCallTool(w http.ResponseWriter, req rpcRequest, orgID string
 			writeJSON(w, http.StatusOK, toolErr("deployment not found"))
 			return
 		}
-		_ = pg.UpdateDeploymentStatus(dep.ID, "queued", dep.URL, dep.CommitSHA)
+		_ = pg.UpdateDeploymentStatus(context.Background(), dep.ID, "queued", dep.URL, dep.CommitSHA)
 		payload, _ := json.Marshal(DeployPayload{
 			DeploymentID: dep.ID, OrgID: orgID,
 			Repo: dep.Repo, Branch: dep.Branch, Slug: dep.Slug,

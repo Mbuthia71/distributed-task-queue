@@ -26,6 +26,10 @@ on:
         description: "root directory of the project (for monorepos)"
         required: false
         default: "."
+      build_target:
+        description: "specific build target (for NX/Turborepo monorepos)"
+        required: false
+        default: ""
 
 jobs:
   build:
@@ -114,6 +118,8 @@ jobs:
           tags: riftcloud-build:latest
           outputs: type=docker,dest=/tmp/image.tar
           push: false
+          build-args: |
+            BUILD_TARGET=${{ inputs.build_target }}
 
       - name: Upload Docker artifact
         if: inputs.build_mode == 'docker'

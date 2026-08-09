@@ -277,6 +277,7 @@ CREATE TABLE IF NOT EXISTS stack_services (
 );
 
 ALTER TABLE stack_services ADD COLUMN IF NOT EXISTS subdirectory TEXT NOT NULL DEFAULT '';
+ALTER TABLE stack_services ADD COLUMN IF NOT EXISTS build_command TEXT NOT NULL DEFAULT '';
 `
 
 // rlsSchema enables Row-Level Security on all tenant-scoped tables.

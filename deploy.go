@@ -56,7 +56,12 @@ const (
 	FrameworkNestJS       FrameworkType = "nestjs"       // NestJS (Node.js)
 	FrameworkSpringBoot   FrameworkType = "springboot"   // Spring Boot (Java)
 	FrameworkRust         FrameworkType = "rust"         // Rust (Actix, Rocket, etc.)
-	
+
+	// Monorepo Build Systems
+	FrameworkNX           FrameworkType = "nx"           // NX monorepo
+	FrameworkTurborepo    FrameworkType = "turborepo"    // Turborepo
+	FrameworkLerna       FrameworkType = "lerna"       // Lerna
+
 	FrameworkUnknown      FrameworkType = "unknown"
 )
 
@@ -99,7 +104,18 @@ func detectFramework(dir string) FrameworkType {
 		return FrameworkPython
 	}
 
-	// 6. Node.js Ecosystem (package.json) — most specific detection first
+	// 6. Monorepo Build Systems (check before individual frameworks)
+	if fileExists(filepath.Join(dir, "nx.json")) {
+		return FrameworkNX
+	}
+	if fileExists(filepath.Join(dir, "turbo.json")) {
+		return FrameworkTurborepo
+	}
+	if fileExists(filepath.Join(dir, "lerna.json")) {
+		return FrameworkLerna
+	}
+
+	// 7. Node.js Ecosystem (package.json) — most specific detection first
 	pkgJSON := filepath.Join(dir, "package.json")
 	if raw, err := os.ReadFile(pkgJSON); err == nil {
 		s := string(raw)
@@ -447,7 +463,7 @@ func NewViteDeployHandler(pg *PostgresStore, hub ...*DeploymentLogHub) HandlerFu
 		logf := func(msg string) {
 			slog.Info("vite_deploy", "deployment_id", dp.DeploymentID, "msg", msg)
 			if pg != nil && dp.DeploymentID != "" {
-				_ = pg.AppendDeploymentLogs(dp.DeploymentID, msg+"\n")
+				_ = pg.AppendDeploymentLogs(context.Background(), dp.DeploymentID, msg+"\n")
 			}
 			if logHub != nil && dp.DeploymentID != "" {
 				logHub.BroadcastLog(dp.DeploymentID, "info", msg)
@@ -456,13 +472,13 @@ func NewViteDeployHandler(pg *PostgresStore, hub ...*DeploymentLogHub) HandlerFu
 
 		fail := func(err error) error {
 			if pg != nil && dp.DeploymentID != "" {
-				_ = pg.UpdateDeploymentStatus(dp.DeploymentID, "failed", "", "")
+				_ = pg.UpdateDeploymentStatus(context.Background(), dp.DeploymentID, "failed", "", "")
 			}
 			return err
 		}
 
 		if pg != nil && dp.DeploymentID != "" {
-			_ = pg.UpdateDeploymentStatus(dp.DeploymentID, "building", "", "")
+			_ = pg.UpdateDeploymentStatus(context.Background(), dp.DeploymentID, "building", "", "")
 		}
 
 		// 1. Clone repo (depth=1 for speed)
@@ -516,7 +532,7 @@ func NewViteDeployHandler(pg *PostgresStore, hub ...*DeploymentLogHub) HandlerFu
 
 		// 3a. Per-deployment env vars (highest priority)
 		if pg != nil && dp.DeploymentID != "" {
-			if depVars, err := pg.GetDeploymentEnvVars(dp.DeploymentID, dp.OrgID); err == nil {
+			if depVars, err := pg.GetDeploymentEnvVars(context.Background(), dp.DeploymentID, dp.OrgID); err == nil {
 				for k, v := range depVars {
 					env = append(env, k+"="+v)
 					logf(fmt.Sprintf("Injecting deployment env: %s", k))
@@ -526,7 +542,7 @@ func NewViteDeployHandler(pg *PostgresStore, hub ...*DeploymentLogHub) HandlerFu
 
 		// 3b. Org-level Supabase integration (fallback if not overridden above)
 		if pg != nil && dp.OrgID != "" {
-			if intg, err := pg.GetOrgIntegrationByType(dp.OrgID, "supabase"); err == nil {
+			if intg, err := pg.GetOrgIntegrationByType(context.Background(), dp.OrgID, "supabase"); err == nil {
 				decrypted, decErr := DecryptMap(intg.Config)
 				if decErr != nil {
 					logf(fmt.Sprintf("WARNING: could not decrypt integration config: %v", decErr))
@@ -547,14 +563,14 @@ func NewViteDeployHandler(pg *PostgresStore, hub ...*DeploymentLogHub) HandlerFu
 			// Collect plain env vars for injection into the workflow YAML
 			plainVars := map[string]string{}
 			if pg != nil && dp.DeploymentID != "" {
-				if dv, err := pg.GetDeploymentEnvVars(dp.DeploymentID, dp.OrgID); err == nil {
+				if dv, err := pg.GetDeploymentEnvVars(context.Background(), dp.DeploymentID, dp.OrgID); err == nil {
 					for k, v := range dv {
 						plainVars[k] = v
 					}
 				}
 			}
 			if pg != nil && dp.OrgID != "" {
-				if intg, err := pg.GetOrgIntegrationByType(dp.OrgID, "supabase"); err == nil {
+				if intg, err := pg.GetOrgIntegrationByType(context.Background(), dp.OrgID, "supabase"); err == nil {
 					if dec, err := DecryptMap(intg.Config); err == nil {
 						for k, v := range dec {
 							if _, exists := plainVars[k]; !exists {
@@ -613,7 +629,7 @@ func NewViteDeployHandler(pg *PostgresStore, hub ...*DeploymentLogHub) HandlerFu
 				if pg != nil && dp.DeploymentID != "" {
 					// Use transactional port allocation from deployment_store
 					services := []Service{{Name: slug, Framework: string(fw)}}
-					portMap, err := pg.AllocatePorts(services, dp.DeploymentID)
+					portMap, err := pg.AllocatePorts(context.Background(), services, dp.DeploymentID)
 					if err != nil {
 						return fail(fmt.Errorf("allocate port: %w", err))
 					}
@@ -670,7 +686,7 @@ func NewViteDeployHandler(pg *PostgresStore, hub ...*DeploymentLogHub) HandlerFu
 
 				deployURL := "https://" + destHost
 				if pg != nil && dp.DeploymentID != "" {
-					_ = pg.UpdateDeploymentStatus(dp.DeploymentID, "live", deployURL, commitSHA)
+					_ = pg.UpdateDeploymentStatus(context.Background(), dp.DeploymentID, "live", deployURL, commitSHA)
 				}
 				logf(fmt.Sprintf("Live at %s", deployURL))
 				return nil
@@ -701,7 +717,7 @@ func NewViteDeployHandler(pg *PostgresStore, hub ...*DeploymentLogHub) HandlerFu
 				}
 				deployURL := "https://" + destHost
 				if pg != nil && dp.DeploymentID != "" {
-					_ = pg.UpdateDeploymentStatus(dp.DeploymentID, "live", deployURL, commitSHA)
+					_ = pg.UpdateDeploymentStatus(context.Background(), dp.DeploymentID, "live", deployURL, commitSHA)
 				}
 				logf(fmt.Sprintf("Live at %s", deployURL))
 				return nil
@@ -786,7 +802,7 @@ func NewViteDeployHandler(pg *PostgresStore, hub ...*DeploymentLogHub) HandlerFu
 		// 8. Update deployment record to live
 		deployURL := "https://" + destHost
 		if pg != nil && dp.DeploymentID != "" {
-			_ = pg.UpdateDeploymentStatus(dp.DeploymentID, "live", deployURL, commitSHA)
+			_ = pg.UpdateDeploymentStatus(context.Background(), dp.DeploymentID, "live", deployURL, commitSHA)
 		}
 		logf(fmt.Sprintf("Live at %s", deployURL))
 		return nil
@@ -887,7 +903,7 @@ func deployContainer(
 
 	deployURL := fmt.Sprintf("http://%s.savannahcloud.com", slug)
 	if pg != nil && dp.DeploymentID != "" {
-		_ = pg.UpdateDeploymentStatus(dp.DeploymentID, "live", deployURL, "")
+		_ = pg.UpdateDeploymentStatus(context.Background(), dp.DeploymentID, "live", deployURL, "")
 	}
 	logf(fmt.Sprintf("Container live at %s (→ VPS port %d)", deployURL, port))
 	return nil
