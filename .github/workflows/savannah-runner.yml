@@ -106,7 +106,13 @@ jobs:
         if: inputs.build_mode == 'docker' && steps.savannah_config.outputs.builder == 'nixpacks'
         working-directory: repo/${{ inputs.root_dir }}
         run: |
-          nixpacks build . --name riftcloud-build:latest
+          BUILD_CMD="${{ steps.savannah_config.outputs.build_command }}"
+          if [ -n "$BUILD_CMD" ]; then
+            echo "Using custom build command from savannah.yaml: $BUILD_CMD"
+            nixpacks build . --name riftcloud-build:latest --build-cmd "$BUILD_CMD"
+          else
+            nixpacks build . --name riftcloud-build:latest
+          fi
           docker save riftcloud-build:latest -o /tmp/image.tar
 
       - name: Build Docker image (fallback)
