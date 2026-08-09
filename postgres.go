@@ -56,6 +56,9 @@ ALTER TABLE api_keys ADD COLUMN IF NOT EXISTS scopes TEXT NOT NULL DEFAULT '*';
 ALTER TABLE deployments ADD COLUMN IF NOT EXISTS custom_domain TEXT;
 ALTER TABLE deployments ADD COLUMN IF NOT EXISTS custom_domain_verified BOOLEAN NOT NULL DEFAULT false;
 ALTER TABLE deployments ADD COLUMN IF NOT EXISTS custom_domain_ssl BOOLEAN NOT NULL DEFAULT false;
+ALTER TABLE deployments ADD COLUMN IF NOT EXISTS previous_commit_sha TEXT;
+ALTER TABLE deployments ADD COLUMN IF NOT EXISTS previous_artifact_path TEXT;
+ALTER TABLE deployments ADD COLUMN IF NOT EXISTS deleted_at TIMESTAMPTZ;
 
 CREATE TABLE IF NOT EXISTS cloud_sms_keys (
     id                  TEXT PRIMARY KEY,
