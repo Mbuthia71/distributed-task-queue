@@ -102,14 +102,40 @@ jobs:
         run: |
           curl -fsSL https://nixpacks.com/install.sh | bash -s -- -y
 
-      - name: Auto-detect Nx/Turborepo project build target
+      - name: Setup Node for Nx detection
+        id: nx_setup
+        if: inputs.build_mode == 'docker' && steps.savannah_config.outputs.builder == 'nixpacks'
+        working-directory: repo
+        run: echo "is_nx=$([ -f nx.json ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/setup-node@v4
+        if: steps.nx_setup.outputs.is_nx == 'true'
+        with:
+          node-version: '20'
+
+      - name: Install dependencies (for Nx project graph detection)
+        if: steps.nx_setup.outputs.is_nx == 'true'
+        working-directory: repo
+        run: |
+          if [ -f pnpm-lock.yaml ]; then
+            npm install -g corepack@0.24.1 && corepack enable
+            pnpm install --frozen-lockfile
+          elif [ -f yarn.lock ]; then
+            corepack enable
+            yarn install --frozen-lockfile
+          else
+            npm ci --legacy-peer-deps || npm install --legacy-peer-deps
+          fi
+        continue-on-error: true
+
+      - name: Auto-detect Nx project build target via project graph
         id: nx_detect
         if: inputs.build_mode == 'docker' && steps.savannah_config.outputs.builder == 'nixpacks'
         working-directory: repo
         run: |
           ROOT_DIR="${{ inputs.root_dir }}"
 
-          if [ ! -f nx.json ]; then
+          if [ "${{ steps.nx_setup.outputs.is_nx }}" != "true" ]; then
             echo "Not an Nx workspace (no nx.json at repo root), skipping auto-detection"
             echo "nx_build_cmd=" >> "$GITHUB_OUTPUT"
             exit 0
@@ -123,18 +149,31 @@ jobs:
           fi
 
           NX_NAME=""
-          if [ -f "$ROOT_DIR/project.json" ]; then
+          # Ask Nx's own project graph which project owns ROOT_DIR - this is the
+          # authoritative source of truth, correct even for inferred/plugin-based
+          # (Nx "crystal") projects where the name doesn't match the folder or
+          # package.json name.
+          if $PKG_RUNNER nx graph --file=/tmp/nxgraph.json >/tmp/nxgraph.log 2>&1; then
+            NX_NAME=$(jq -r --arg root "$ROOT_DIR" \
+              '.graph.nodes | to_entries[] | select(.value.data.root == $root) | .key' \
+              /tmp/nxgraph.json | head -n1)
+          else
+            echo "nx graph failed, see log:"
+            cat /tmp/nxgraph.log || true
+          fi
+
+          # Fallback heuristic if the graph lookup didn't resolve (e.g. install failed)
+          if [ -z "$NX_NAME" ] && [ -f "$ROOT_DIR/project.json" ]; then
             NX_NAME=$(jq -r '.name // empty' "$ROOT_DIR/project.json")
           fi
           if [ -z "$NX_NAME" ] && [ -f "$ROOT_DIR/package.json" ]; then
-            # Nx can also infer the project name from package.json's "name" field,
-            # stripping any npm scope (e.g. "@org/authorization-service" -> "authorization-service").
             NX_NAME=$(jq -r '.name // empty' "$ROOT_DIR/package.json" | sed 's#^@[^/]*/##')
           fi
 
           if [ -n "$NX_NAME" ]; then
             TARGET="build"
-            if [ -f "$ROOT_DIR/project.json" ] && [ "$(jq -r '.targets.build.configurations.production // empty' "$ROOT_DIR/project.json")" != "" ]; then
+            HAS_PROD=$($PKG_RUNNER nx show project "$NX_NAME" --json 2>/dev/null | jq -r '.targets.build.configurations.production // empty' 2>/dev/null || true)
+            if [ -n "$HAS_PROD" ]; then
               TARGET="build:production"
             fi
             echo "Detected Nx project '$NX_NAME', target '$TARGET'"
