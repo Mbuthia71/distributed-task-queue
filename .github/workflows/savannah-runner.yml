@@ -102,13 +102,59 @@ jobs:
         run: |
           curl -fsSL https://nixpacks.com/install.sh | bash -s -- -y
 
+      - name: Auto-detect Nx/Turborepo project build target
+        id: nx_detect
+        if: inputs.build_mode == 'docker' && steps.savannah_config.outputs.builder == 'nixpacks'
+        working-directory: repo
+        run: |
+          ROOT_DIR="${{ inputs.root_dir }}"
+
+          if [ ! -f nx.json ]; then
+            echo "Not an Nx workspace (no nx.json at repo root), skipping auto-detection"
+            echo "nx_build_cmd=" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          PKG_RUNNER="npx"
+          if [ -f pnpm-lock.yaml ]; then
+            PKG_RUNNER="pnpx"
+          elif [ -f yarn.lock ]; then
+            PKG_RUNNER="yarn"
+          fi
+
+          NX_NAME=""
+          if [ -f "$ROOT_DIR/project.json" ]; then
+            NX_NAME=$(jq -r '.name // empty' "$ROOT_DIR/project.json")
+          fi
+          if [ -z "$NX_NAME" ] && [ -f "$ROOT_DIR/package.json" ]; then
+            # Nx can also infer the project name from package.json's "name" field,
+            # stripping any npm scope (e.g. "@org/authorization-service" -> "authorization-service").
+            NX_NAME=$(jq -r '.name // empty' "$ROOT_DIR/package.json" | sed 's#^@[^/]*/##')
+          fi
+
+          if [ -n "$NX_NAME" ]; then
+            TARGET="build"
+            if [ -f "$ROOT_DIR/project.json" ] && [ "$(jq -r '.targets.build.configurations.production // empty' "$ROOT_DIR/project.json")" != "" ]; then
+              TARGET="build:production"
+            fi
+            echo "Detected Nx project '$NX_NAME', target '$TARGET'"
+            echo "nx_build_cmd=$PKG_RUNNER nx run $NX_NAME:$TARGET" >> "$GITHUB_OUTPUT"
+          else
+            echo "Could not determine Nx project name for $ROOT_DIR, leaving build command to nixpacks auto-detection"
+            echo "nx_build_cmd=" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Build with Nixpacks
         if: inputs.build_mode == 'docker' && steps.savannah_config.outputs.builder == 'nixpacks'
         working-directory: repo/${{ inputs.root_dir }}
         run: |
+          # Precedence: explicit savannah.yaml override > auto-detected Nx project > nixpacks default detection
           BUILD_CMD="${{ steps.savannah_config.outputs.build_command }}"
+          if [ -z "$BUILD_CMD" ]; then
+            BUILD_CMD="${{ steps.nx_detect.outputs.nx_build_cmd }}"
+          fi
           if [ -n "$BUILD_CMD" ]; then
-            echo "Using custom build command from savannah.yaml: $BUILD_CMD"
+            echo "Using build command: $BUILD_CMD"
             nixpacks build . --name riftcloud-build:latest --build-cmd "$BUILD_CMD"
           else
             nixpacks build . --name riftcloud-build:latest
