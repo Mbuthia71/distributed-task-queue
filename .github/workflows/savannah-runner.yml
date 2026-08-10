@@ -68,8 +68,6 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: '20'
-          cache: 'npm'
-        working-directory: repo/${{ inputs.root_dir }}
 
       - name: Install dependencies
         if: inputs.build_mode == 'static'
