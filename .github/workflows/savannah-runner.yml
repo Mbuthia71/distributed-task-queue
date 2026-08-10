@@ -69,7 +69,10 @@ jobs:
         with:
           node-version: '20'
           cache: 'npm'
-          cache-dependency-path: ${{ inputs.root_dir }}/package-lock.json
+          cache-dependency-path: |
+            ${{ inputs.root_dir }}/package-lock.json
+            ${{ inputs.root_dir }}/pnpm-lock.yaml
+            ${{ inputs.root_dir }}/yarn.lock
 
       - name: Install dependencies
         if: inputs.build_mode == 'static'
@@ -91,6 +94,7 @@ jobs:
         with:
           name: dist
           path: repo/${{ inputs.root_dir }}/${{ inputs.output_dir }}
+          if-no-files-found: error
           retention-days: 1
 
       - name: Set up Docker Buildx
