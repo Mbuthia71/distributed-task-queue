@@ -308,8 +308,13 @@ func (b *GitHubActionsBuilder) hasDockerfile() bool {
 	err := b.ghGet(url, &resp)
 	// If we can't check (private repo, etc.), default to docker mode
 	if err != nil {
-		return true
+		// Check if it's a 404 (file doesn't exist) vs other errors
+		if strings.Contains(err.Error(), "404") {
+			return false // No Dockerfile: use static mode
+		}
+		return true // Other error: default to docker mode for safety
 	}
+	// File exists: use docker mode
 	return true
 }
 
