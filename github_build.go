@@ -313,8 +313,9 @@ func (b *GitHubActionsBuilder) hasDockerfile() bool {
 		if strings.Contains(err.Error(), "404") {
 			// No Dockerfile found - check if this is a backend framework that typically uses Docker
 			// Backend frameworks (Django, FastAPI, Laravel, NestJS, SpringBoot) usually need Docker
+			// Also default to Docker mode for unknown frameworks (safety)
 			switch b.framework {
-			case FrameworkDjango, FrameworkFastAPI, FrameworkLaravel, FrameworkNestJS, FrameworkSpringBoot, FrameworkGo, FrameworkRust:
+			case FrameworkDjango, FrameworkFastAPI, FrameworkLaravel, FrameworkNestJS, FrameworkSpringBoot, FrameworkGo, FrameworkRust, FrameworkUnknown:
 				return true // Backend frameworks: default to docker mode
 			default:
 				return false // Frontend frameworks: use static mode
