@@ -45,10 +45,7 @@ func NewResourcePool(store TenantStore) *ResourcePool {
 func (rp *ResourcePool) AllocatePostgres(orgID, deploymentID string) (*SharedResource, error) {
 	// Generate scoped credentials
 	username := fmt.Sprintf("org_%s", orgID[:8])
-	password, err := generateRandomPassword(32)
-	if err != nil {
-		return nil, fmt.Errorf("generate password: %w", err)
-	}
+	password := generateRandomPassword(32)
 	database := fmt.Sprintf("org_%s", orgID[:8])
 
 	resource := &SharedResource{
@@ -80,10 +77,7 @@ func (rp *ResourcePool) AllocatePostgres(orgID, deploymentID string) (*SharedRes
 
 // AllocateRedis allocates a shared Redis instance with scoped credentials.
 func (rp *ResourcePool) AllocateRedis(orgID, deploymentID string) (*SharedResource, error) {
-	password, err := generateRandomPassword(32)
-	if err != nil {
-		return nil, fmt.Errorf("generate password: %w", err)
-	}
+	password := generateRandomPassword(32)
 
 	resource := &SharedResource{
 		ID:          GenerateID(),

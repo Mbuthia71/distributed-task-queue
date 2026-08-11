@@ -2,8 +2,6 @@ package taskqueue
 
 import (
 	"context"
-	"crypto/rand"
-	"encoding/hex"
 	"fmt"
 	"strings"
 )
@@ -51,10 +49,7 @@ func (dp *DatabaseProvisioner) NeedsDatabase(fw FrameworkType, envVars map[strin
 // Returns the DATABASE_URL connection string.
 func (dp *DatabaseProvisioner) ProvisionDatabase(ctx context.Context, deploymentID, slug string) (string, error) {
 	// Generate random password
-	password, err := generateRandomPassword(32)
-	if err != nil {
-		return "", fmt.Errorf("generate password: %w", err)
-	}
+	password := generateRandomPassword(32)
 
 	// Create database name (slug + deployment ID suffix for uniqueness)
 	dbName := fmt.Sprintf("sc_%s_%s", slug, deploymentID[:8])
