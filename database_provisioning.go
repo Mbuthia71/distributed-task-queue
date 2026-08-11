@@ -29,7 +29,7 @@ func (dp *DatabaseProvisioner) NeedsDatabase(fw FrameworkType, envVars map[strin
 
 	// Framework-based detection
 	switch fw {
-	case FrameworkDjango, FrameworkFastAPI, FrameworkPython, FrameworkLaravel, FrameworkNestJS, FrameworkSpringBoot:
+	case FrameworkDjango, FrameworkFastAPI, FrameworkPython, FrameworkLaravel, FrameworkNestJS, FrameworkSpringBoot, FrameworkGo, FrameworkRust:
 		return true
 	}
 
