@@ -117,12 +117,3 @@ func (dp *DatabaseProvisioner) DropDatabase(ctx context.Context, deploymentID, s
 	dp.logf(fmt.Sprintf("Database dropped: %s", dbName))
 	return nil
 }
-
-// generateRandomPassword generates a secure random password.
-func generateRandomPassword(length int) (string, error) {
-	bytes := make([]byte, length)
-	if _, err := rand.Read(bytes); err != nil {
-		return "", err
-	}
-	return hex.EncodeToString(bytes)[:length], nil
-}
