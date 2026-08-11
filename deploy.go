@@ -1039,7 +1039,7 @@ RUN pip install --no-cache-dir -r requirements.txt gunicorn
 COPY . .
 RUN python manage.py collectstatic --noinput || true
 EXPOSE 8080
-CMD ["gunicorn", "--bind", "0.0.0.0:8080", "--workers", "4", "core.wsgi:application"]
+CMD ["sh", "-c", "python manage.py migrate --noinput || true; WSGI_MODULE=$(find . -maxdepth 2 -name wsgi.py | head -1 | sed 's|^\\./||; s|/wsgi.py$||; s|/|.|g'); gunicorn --bind 0.0.0.0:8080 --workers 4 ${WSGI_MODULE}.wsgi:application"]
 `
 
 const fastAPIDockerfile = `FROM python:3.11-slim
