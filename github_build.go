@@ -296,6 +296,7 @@ func (b *GitHubActionsBuilder) dispatchWorkflow() error {
 
 // hasDockerfile checks if the repo has a Dockerfile by checking the GitHub API.
 // Returns true if Dockerfile exists or if we can't determine (defaults to docker for safety).
+// Also defaults to docker mode for backend frameworks that typically use Docker.
 func (b *GitHubActionsBuilder) hasDockerfile() bool {
 	dockerfilePath := "Dockerfile"
 	if b.subdirectory != "" {
@@ -310,7 +311,14 @@ func (b *GitHubActionsBuilder) hasDockerfile() bool {
 	if err != nil {
 		// Check if it's a 404 (file doesn't exist) vs other errors
 		if strings.Contains(err.Error(), "404") {
-			return false // No Dockerfile: use static mode
+			// No Dockerfile found - check if this is a backend framework that typically uses Docker
+			// Backend frameworks (Django, FastAPI, Laravel, NestJS, SpringBoot) usually need Docker
+			switch b.framework {
+			case FrameworkDjango, FrameworkFastAPI, FrameworkLaravel, FrameworkNestJS, FrameworkSpringBoot, FrameworkGo, FrameworkRust, FrameworkJava:
+				return true // Backend frameworks: default to docker mode
+			default:
+				return false // Frontend frameworks: use static mode
+			}
 		}
 		return true // Other error: default to docker mode for safety
 	}
