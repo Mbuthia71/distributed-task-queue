@@ -672,9 +672,9 @@ func NewViteDeployHandler(pg *PostgresStore, hub ...*DeploymentLogHub) HandlerFu
 				hc := NewHealthChecker()
 				healthURL := fmt.Sprintf("http://localhost:%d", allocatedPort)
 				logf(fmt.Sprintf("Performing health check on %s...", healthURL))
-				// Increase retries for Docker deployments (30 retries = ~15 minutes max)
-				if !hc.Check(healthURL, 30) {
-					return fail(fmt.Errorf("health check failed for %s after 30 attempts", healthURL))
+				// Increase retries for Docker deployments (60 retries = ~30 minutes max for Go apps)
+				if !hc.Check(healthURL, 60) {
+					return fail(fmt.Errorf("health check failed for %s after 60 attempts", healthURL))
 				}
 				logf("Health check passed ✓")
 
