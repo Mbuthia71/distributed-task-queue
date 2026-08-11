@@ -83,12 +83,23 @@ jobs:
         env:
           NODE_OPTIONS: "--max-old-space-size=6144"
 
+      - name: Resolve static artifact path
+        id: static_artifact_path
+        if: inputs.build_mode == 'static'
+        run: |
+          ROOT_DIR="${{ inputs.root_dir }}"
+          if [ "$ROOT_DIR" = "." ] || [ -z "$ROOT_DIR" ]; then
+            echo "path=repo/${{ inputs.output_dir }}" >> "$GITHUB_OUTPUT"
+          else
+            echo "path=repo/$ROOT_DIR/${{ inputs.output_dir }}" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Upload static artifact
         if: inputs.build_mode == 'static'
         uses: actions/upload-artifact@v4
         with:
           name: dist
-          path: repo/${{ inputs.root_dir }}/${{ inputs.output_dir }}
+          path: ${{ steps.static_artifact_path.outputs.path }}
           if-no-files-found: error
           retention-days: 1
 
