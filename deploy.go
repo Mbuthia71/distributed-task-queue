@@ -513,8 +513,17 @@ func NewViteDeployHandler(pg *PostgresStore, hub ...*DeploymentLogHub) HandlerFu
 			logf(fmt.Sprintf("Detected framework: %s", fw))
 		}
 
-		// Python and Go use container-based deployment (different pipeline)
-		if fw == FrameworkPython || fw == FrameworkGo {
+		// 4 & 5. Build — GitHub Actions is the DEFAULT when GITHUB_TOKEN is set.
+		// Set BUILD_MODE=local to force an on-VPS npm build (not recommended for heavy frameworks).
+		buildMode := os.Getenv("BUILD_MODE")
+		useGitHub := token != "" && buildMode != "local"
+
+		// Python and Go use container-based deployment. When GitHub Actions is
+		// available, route through the standard Docker pipeline below so these
+		// deployments get PostgreSQL auto-provisioning + nginx reverse proxy
+		// parity with other backend frameworks. Only fall back to the local
+		// on-VPS docker build when GitHub Actions is disabled (BUILD_MODE=local).
+		if (fw == FrameworkPython || fw == FrameworkGo) && !useGitHub {
 			return deployContainer(dp, dir, fw, pg, logf, fail)
 		}
 
@@ -554,10 +563,6 @@ func NewViteDeployHandler(pg *PostgresStore, hub ...*DeploymentLogHub) HandlerFu
 			}
 		}
 
-		// 4 & 5. Build — GitHub Actions is the DEFAULT when GITHUB_TOKEN is set.
-		// Set BUILD_MODE=local to force an on-VPS npm build (not recommended for heavy frameworks).
-		buildMode := os.Getenv("BUILD_MODE")
-		useGitHub := token != "" && buildMode != "local"
 		if useGitHub {
 			// Collect plain env vars for injection into the workflow YAML
 			plainVars := map[string]string{}

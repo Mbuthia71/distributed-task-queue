@@ -130,6 +130,24 @@ func NewStackDeployHandler(pg *PostgresStore, hub ...*DeploymentLogHub) HandlerF
 				runCapture("", "docker", "stop", containerName)
 				runCapture("", "docker", "rm", containerName)
 
+				// Provision PostgreSQL database if this service needs one
+				dbProvisioner := NewDatabaseProvisioner(pg, logf)
+				if dbProvisioner.NeedsDatabase(svc.Framework, svc.EnvVars, false) {
+					logf(fmt.Sprintf("Service %s requires PostgreSQL database, provisioning...", svc.Name))
+					databaseURL, err := dbProvisioner.ProvisionDatabase(context.Background(), svc.ID, st.Slug+"-"+svc.Name)
+					if err != nil {
+						logf(fmt.Sprintf("service %s: database provisioning failed: %v", svc.Name, err))
+						_ = pg.UpdateStackServiceStatus(svc.ID, "failed", "", 0)
+						anyFailed = true
+						return
+					}
+					if svc.EnvVars == nil {
+						svc.EnvVars = make(map[string]string)
+					}
+					svc.EnvVars["DATABASE_URL"] = databaseURL
+					logf(fmt.Sprintf("DATABASE_URL injected for %s", svc.Name))
+				}
+
 				dockerArgs := []string{
 					"run", "-d",
 					"--name", containerName,
