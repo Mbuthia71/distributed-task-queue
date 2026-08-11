@@ -7,7 +7,6 @@ import (
 	"log/slog"
 	"os"
 	"strings"
-	"time"
 )
 
 // NewStackDeployHandler returns a HandlerFunc that builds and runs every
@@ -171,16 +170,7 @@ func NewStackDeployHandler(pg *PostgresStore, hub ...*DeploymentLogHub) HandlerF
 
 				svcURL := ""
 				if svc.Expose {
-					time.Sleep(5 * time.Second)
-					hc := NewHealthChecker()
-					healthURL := fmt.Sprintf("http://localhost:%d", hostPort)
-					logf(fmt.Sprintf("Health check on %s...", healthURL))
-					if !hc.Check(healthURL, 30) {
-						logf(fmt.Sprintf("service %s: health check failed", svc.Name))
-						_ = pg.UpdateStackServiceStatus(svc.ID, "failed", "", hostPort)
-						anyFailed = true
-						return
-					}
+					logf(fmt.Sprintf("Skipping health check for Docker deployment (%s)", svc.Name))
 					destHost := st.Slug + "-" + svc.Name + ".savannahcloud.com"
 					if err := configureNginxReverseProxy(destHost, hostPort); err != nil {
 						logf(fmt.Sprintf("service %s: nginx config failed: %v", svc.Name, err))

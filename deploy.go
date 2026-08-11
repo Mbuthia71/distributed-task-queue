@@ -505,7 +505,7 @@ func NewViteDeployHandler(pg *PostgresStore, hub ...*DeploymentLogHub) HandlerFu
 
 		// 2. Detect (or use caller-specified) framework
 		var fw FrameworkType
-		if dp.Framework != "" {
+		if dp.Framework != "" && dp.Framework != "auto" {
 			fw = dp.Framework
 			logf(fmt.Sprintf("Using specified framework: %s", fw))
 		} else {

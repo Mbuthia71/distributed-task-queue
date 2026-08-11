@@ -315,8 +315,8 @@ func (b *GitHubActionsBuilder) hasDockerfile() bool {
 			// Backend frameworks (Django, FastAPI, Laravel, NestJS, SpringBoot) usually need Docker
 			// Also default to Docker mode for unknown frameworks (safety)
 			switch b.framework {
-			case FrameworkDjango, FrameworkFastAPI, FrameworkLaravel, FrameworkNestJS, FrameworkSpringBoot, FrameworkGo, FrameworkRust, FrameworkUnknown:
-				return true // Backend frameworks: default to docker mode
+			case FrameworkDjango, FrameworkFastAPI, FrameworkLaravel, FrameworkNestJS, FrameworkSpringBoot, FrameworkGo, FrameworkRust, FrameworkUnknown, FrameworkType("auto"), FrameworkType(""):
+				return true // Backend frameworks / unresolved "auto": default to docker mode
 			default:
 				return false // Frontend frameworks: use static mode
 			}
