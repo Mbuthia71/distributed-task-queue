@@ -643,6 +643,23 @@ func NewViteDeployHandler(pg *PostgresStore, hub ...*DeploymentLogHub) HandlerFu
 				}
 				logf(fmt.Sprintf("Allocated port %d for %s", allocatedPort, slug))
 
+				// Provision PostgreSQL database if needed
+				dbProvisioner := NewDatabaseProvisioner(pg, logf)
+				if dbProvisioner.NeedsDatabase(fw, dp.EnvVars, false) {
+					logf("Deployment requires PostgreSQL database, provisioning...")
+					databaseURL, err := dbProvisioner.ProvisionDatabase(context.Background(), dp.DeploymentID, slug)
+					if err != nil {
+						logf(fmt.Sprintf("Failed to provision database: %v", err))
+						return fail(fmt.Errorf("provision database: %w", err))
+					}
+					// Inject DATABASE_URL into environment variables
+					if dp.EnvVars == nil {
+						dp.EnvVars = make(map[string]string)
+					}
+					dp.EnvVars["DATABASE_URL"] = databaseURL
+					logf("DATABASE_URL injected into container environment")
+				}
+
 				// Stop existing container if running
 				containerName := "sc-" + slug
 				runCapture("", "docker", "stop", containerName)
