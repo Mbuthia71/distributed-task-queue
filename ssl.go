@@ -195,7 +195,7 @@ func SetupSSLForDeployment(domain string, port int, email string) error {
 	sm := NewSSLManager(email)
 
 	// Check if certificate already exists
-	valid, expiry, err := sm.CheckCertificateStatus(domain)
+	valid, _, err := sm.CheckCertificateStatus(domain)
 	if err != nil {
 		return fmt.Errorf("failed to check certificate status: %w", err)
 	}

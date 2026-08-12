@@ -289,7 +289,7 @@ func (w *WAFMiddleware) detectSQLi(r *http.Request) bool {
 	}
 	
 	// Check headers
-	for key, values := range r.Header {
+	for _, values := range r.Header {
 		for _, value := range values {
 			if w.matchPatterns(value, sqlInjectionPatterns) {
 				return true
@@ -303,7 +303,7 @@ func (w *WAFMiddleware) detectSQLi(r *http.Request) bool {
 // detectXSS checks for XSS patterns
 func (w *WAFMiddleware) detectXSS(r *http.Request) bool {
 	// Check URL query parameters
-	for key, values := range r.URL.Query() {
+	for _, values := range r.URL.Query() {
 		for _, value := range values {
 			if w.matchPatterns(value, xssPatterns) {
 				return true
@@ -312,7 +312,7 @@ func (w *WAFMiddleware) detectXSS(r *http.Request) bool {
 	}
 	
 	// Check headers (especially User-Agent, Referer)
-	for key, values := range r.Header {
+	for _, values := range r.Header {
 		for _, value := range values {
 			if w.matchPatterns(value, xssPatterns) {
 				return true
@@ -350,7 +350,7 @@ func (w *WAFMiddleware) detectPathTraversal(r *http.Request) bool {
 // detectCommandInjection checks for command injection patterns
 func (w *WAFMiddleware) detectCommandInjection(r *http.Request) bool {
 	// Check query parameters
-	for key, values := range r.URL.Query() {
+	for _, values := range r.URL.Query() {
 		for _, value := range values {
 			if w.matchPatterns(value, commandInjectionPatterns) {
 				return true
@@ -359,7 +359,7 @@ func (w *WAFMiddleware) detectCommandInjection(r *http.Request) bool {
 	}
 	
 	// Check headers
-	for key, values := range r.Header {
+	for _, values := range r.Header {
 		for _, value := range values {
 			if w.matchPatterns(value, commandInjectionPatterns) {
 				return true

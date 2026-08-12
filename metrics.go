@@ -522,7 +522,7 @@ func (mc *MetricsCollector) StartMetricsCollection(deploymentID, orgID, containe
 // CollectAllDeploymentsMetrics collects metrics for all active deployments
 func (mc *MetricsCollector) CollectAllDeploymentsMetrics(ctx context.Context) error {
 	// Get all live deployments
-	deployments, err := mc.pg.ListDeployments("")
+	deployments, err := mc.pg.ListDeployments(ctx, "", 1000, 0)
 	if err != nil {
 		return err
 	}
