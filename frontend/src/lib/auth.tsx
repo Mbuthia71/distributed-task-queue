@@ -127,6 +127,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         method: "POST",
         body: JSON.stringify({ email, password }),
       });
+      if (!res?.token) throw new Error("Authentication failed");
       persistToken(res.token, remember);
       const { name, initials } = deriveNameAndInitials(res.user.email);
       const session: SessionUser = {
@@ -160,6 +161,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         method: "POST",
         body: JSON.stringify({ org_name: orgName, email, password }),
       });
+      if (!res?.token) throw new Error("Registration failed");
       persistToken(res.token, remember);
       const { name, initials } = deriveNameAndInitials(res.user.email);
       const session: SessionUser = {
@@ -192,6 +194,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       "/auth/clerk-exchange",
       { method: "POST", headers: { Authorization: `Bearer ${clerkToken}` } },
     );
+    if (!res?.token) throw new Error("Token exchange failed");
     persistToken(res.token, remember);
     const { name, initials } = deriveNameAndInitials(res.user.email);
     const session: SessionUser = {

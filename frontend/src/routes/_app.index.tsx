@@ -94,8 +94,7 @@ function StatCard({
 function Dashboard() {
   const { user } = useAuth();
   const { data: dashboard } = useApiData(getDashboard, mockDashboard, []);
-  const { data: deploymentApprovals } = useApiData(listApprovals, mockApprovals, []);
-  const buildPct = dashboard.buildMinutesIncluded
+  const buildPct = dashboard?.buildMinutesIncluded
     ? (dashboard.buildMinutesUsed / dashboard.buildMinutesIncluded) * 100
     : 0;
 
@@ -143,12 +142,12 @@ function Dashboard() {
 
       {/* Stat row */}
       <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
-        <StatCard delay={0.04} label="Total Deployments" value={Num(dashboard.totalDeployments)} delta={`+${dashboard.monthOverMonth.deployments}%`} positive icon={Rocket} hint={`${dashboard.liveDeployments} live`} />
-        <StatCard delay={0.06} label="Pipeline Runs" value={Num(dashboard.totalRuns)} delta={`+${dashboard.monthOverMonth.runs}%`} positive icon={Activity} hint="this month" />
-        <StatCard delay={0.08} label="Passing Rate" value={Pct(dashboard.passingRate)} delta={`+${dashboard.monthOverMonth.passing} pp`} positive icon={CheckCircle2} />
-        <StatCard delay={0.10} label="Active Domains" value={Num(dashboard.activeDomains)} delta={`+${dashboard.monthOverMonth.domains}`} positive icon={Globe} />
-        <StatCard delay={0.12} label="Monthly Usage" value={USD(dashboard.monthlyUsageUsd)} delta={`${dashboard.monthOverMonth.usage}%`} positive={dashboard.monthOverMonth.usage < 0} icon={DollarSign} />
-        <StatCard delay={0.14} label="Alerts" value={Num(dashboard.alerts)} delta={`${dashboard.monthOverMonth.alerts}`} positive={dashboard.monthOverMonth.alerts < 0} icon={AlertTriangle} hint="need attention" />
+        <StatCard delay={0.04} label="Total Deployments" value={Num(dashboard?.totalDeployments ?? 0)} delta={`+${dashboard?.monthOverMonth?.deployments ?? 0}%`} positive icon={Rocket} hint={`${dashboard?.liveDeployments ?? 0} live`} />
+        <StatCard delay={0.06} label="Pipeline Runs" value={Num(dashboard?.totalRuns ?? 0)} delta={`+${dashboard?.monthOverMonth?.runs ?? 0}%`} positive icon={Activity} hint="this month" />
+        <StatCard delay={0.08} label="Passing Rate" value={Pct(dashboard?.passingRate ?? 0)} delta={`+${dashboard?.monthOverMonth?.passing ?? 0} pp`} positive icon={CheckCircle2} />
+        <StatCard delay={0.10} label="Active Domains" value={Num(dashboard?.activeDomains ?? 0)} delta={`+${dashboard?.monthOverMonth?.domains ?? 0}`} positive icon={Globe} />
+        <StatCard delay={0.12} label="Monthly Usage" value={USD(dashboard?.monthlyUsageUsd ?? 0)} delta={`${dashboard?.monthOverMonth?.usage ?? 0}%`} positive={(dashboard?.monthOverMonth?.usage ?? 0) < 0} icon={DollarSign} />
+        <StatCard delay={0.14} label="Alerts" value={Num(dashboard?.alerts ?? 0)} delta={`${dashboard?.monthOverMonth?.alerts ?? 0}`} positive={(dashboard?.monthOverMonth?.alerts ?? 0) < 0} icon={AlertTriangle} hint="need attention" />
       </div>
 
       {/* Anchor + charts row */}
@@ -165,9 +164,9 @@ function Dashboard() {
           <div className="relative">
             <div className="label-eyebrow text-anchor-foreground/60">Total Build Minutes Used</div>
             <div className="num mt-6 text-4xl font-semibold tracking-tight">
-              {Num(dashboard.buildMinutesUsed)}
+              {Num(dashboard?.buildMinutesUsed ?? 0)}
               <span className="ml-2 text-base font-normal text-anchor-foreground/50">
-                / {Num(dashboard.buildMinutesIncluded)} min
+                / {Num(dashboard?.buildMinutesIncluded ?? 0)} min
               </span>
             </div>
             <div className="mt-2 text-xs text-anchor-foreground/60">
@@ -189,7 +188,7 @@ function Dashboard() {
             <div className="mt-8 grid grid-cols-2 gap-4 border-t border-white/10 pt-5">
               <div>
                 <div className="text-[10px] uppercase tracking-widest text-anchor-foreground/50">Egress this month</div>
-                <div className="num mt-1 text-lg font-semibold">{dashboard.egressGb} GB</div>
+                <div className="num mt-1 text-lg font-semibold">{dashboard?.egressGb ?? 0} GB</div>
               </div>
               <div>
                 <div className="text-[10px] uppercase tracking-widest text-anchor-foreground/50">Uptime</div>
@@ -204,21 +203,21 @@ function Dashboard() {
           <div className="flex items-start justify-between">
             <div>
               <SectionLabel>Deployments by framework</SectionLabel>
-              <div className="num text-2xl font-semibold">{Num(dashboard.totalDeployments)}</div>
+              <div className="num text-2xl font-semibold">{Num(dashboard?.totalDeployments ?? 0)}</div>
             </div>
           </div>
           <div className="mt-2 h-44">
             <ResponsiveContainer width="100%" height="100%">
               <PieChart>
                 <Pie
-                  data={dashboard.byFramework}
+                  data={dashboard?.byFramework ?? []}
                   innerRadius={48}
                   outerRadius={72}
                   paddingAngle={3}
                   dataKey="value"
                   stroke="none"
                 >
-                  {dashboard.byFramework.map((_, i) => (
+                  {(dashboard?.byFramework ?? []).map((_, i) => (
                     <Cell key={i} fill={donutColors[i % donutColors.length]} />
                   ))}
                 </Pie>
@@ -226,7 +225,7 @@ function Dashboard() {
             </ResponsiveContainer>
           </div>
           <div className="mt-2 space-y-2">
-            {dashboard.byFramework.map((p, i) => (
+            {(dashboard?.byFramework ?? []).map((p, i) => (
               <div key={p.name} className="flex items-center justify-between text-xs">
                 <div className="flex items-center gap-2">
                   <span className="size-2 rounded-full" style={{ background: donutColors[i % donutColors.length] }} />
@@ -245,7 +244,7 @@ function Dashboard() {
           </div>
           <div className="mt-4 h-60">
             <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={dashboard.weeklyFlow} barGap={6}>
+              <BarChart data={dashboard?.weeklyFlow ?? []} barGap={6}>
                 <CartesianGrid strokeDasharray="2 4" stroke="oklch(0 0 0 / 0.06)" vertical={false} />
                 <XAxis dataKey="label" tick={{ fontSize: 11, fill: "oklch(0.48 0.012 150)" }} axisLine={false} tickLine={false} />
                 <YAxis tick={{ fontSize: 11, fill: "oklch(0.48 0.012 150)" }} axisLine={false} tickLine={false} width={28} />
