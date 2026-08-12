@@ -23,7 +23,9 @@ async function req<T>(method: string, path: string, body?: unknown): Promise<T> 
     credentials: 'include', // send HttpOnly session cookie on every request
     body: body !== undefined ? JSON.stringify(body) : undefined,
   })
-  const data = await res.json().catch(() => null)
+  // Handle empty response bodies (e.g., 204 No Content from DELETE requests)
+  const text = await res.text()
+  const data = text ? JSON.parse(text) : null
   if (res.status === 401) {
     localStorage.removeItem('sc_token')
     window.location.href = '/login'
