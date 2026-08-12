@@ -87,8 +87,17 @@ func (c *MLServiceClient) AssessThreat(features RequestFeatures) (*ThreatAssessm
 	}
 
 	var assessment ThreatAssessment
-	if err := json.NewDecoder(resp.Body).Decode(&assessment); err != nil {
-		return nil, fmt.Errorf("failed to decode response: %w", err)
+	body, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return nil, fmt.Errorf("failed to read response body: %w", err)
+	}
+	
+	if len(body) == 0 {
+		return nil, fmt.Errorf("ML service returned empty response")
+	}
+	
+	if err := json.Unmarshal(body, &assessment); err != nil {
+		return nil, fmt.Errorf("failed to decode response: %w (body: %s)", err, string(body))
 	}
 
 	return &assessment, nil
