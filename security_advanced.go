@@ -1,7 +1,6 @@
 package taskqueue
 
 import (
-	"net"
 	"net/http"
 	"strings"
 	"sync"
