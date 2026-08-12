@@ -617,6 +617,9 @@ func SendInvoiceEmail(invoice *Invoice, orgName, recipientEmail string) error {
 		return fmt.Errorf("read pdf: %w", err)
 	}
 	
+	// Attach PDF to email (implementation depends on email service)
+	_ = pdfContent // Will be used when implementing email attachment
+	
 	// Create email payload
 	subject := fmt.Sprintf("Invoice %s for %s", invoice.InvoiceNumber, orgName)
 	body := fmt.Sprintf(`

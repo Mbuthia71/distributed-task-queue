@@ -652,6 +652,46 @@ func (s *PostgresStore) UpdateOrgEmailDomain(orgID, domain string, verified bool
 	return err
 }
 
+func (s *PostgresStore) ListOrgs(ctx context.Context) ([]Org, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT id, name, slug, email_domain, email_domain_verified, created_at FROM orgs ORDER BY created_at DESC`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var orgs []Org
+	for rows.Next() {
+		var o Org
+		if err := rows.Scan(&o.ID, &o.Name, &o.Slug, &o.EmailDomain, &o.EmailDomainVerified, &o.CreatedAt); err != nil {
+			return nil, err
+		}
+		orgs = append(orgs, o)
+	}
+	if orgs == nil {
+		orgs = []Org{}
+	}
+	return orgs, rows.Err()
+}
+
+func (s *PostgresStore) GetUsersByOrg(ctx context.Context, orgID string) ([]User, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT id, org_id, email, password_hash, role, created_at FROM users WHERE org_id=$1 ORDER BY created_at ASC`, orgID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var users []User
+	for rows.Next() {
+		var u User
+		if err := rows.Scan(&u.ID, &u.OrgID, &u.Email, &u.PasswordHash, &u.Role, &u.CreatedAt); err != nil {
+			return nil, err
+		}
+		users = append(users, u)
+	}
+	if users == nil {
+		users = []User{}
+	}
+	return users, rows.Err()
+}
+
 // --- Team management ------------------------------------------------------
 
 func (s *PostgresStore) ListOrgMembers(orgID string) ([]User, error) {
@@ -1018,10 +1058,10 @@ func (s *PostgresStore) CreateDeploymentMetrics(m DeploymentMetrics) error {
 	return err
 }
 
-func (s *PostgresStore) GetDeploymentMetrics(deploymentID string, limit int) ([]DeploymentMetrics, error) {
-	rows, err := s.db.Query(`
+func (s *PostgresStore) GetDeploymentMetrics(ctx context.Context, deploymentID string, orgID string, limit int) ([]DeploymentMetrics, error) {
+	rows, err := s.db.QueryContext(ctx, `
 		SELECT id, deployment_id, org_id, cpu_percent, memory_mb, memory_percent, disk_mb, network_in_mb, network_out_mb, timestamp
-		FROM deployment_metrics WHERE deployment_id=$1 ORDER BY timestamp DESC LIMIT $2`, deploymentID, limit)
+		FROM deployment_metrics WHERE deployment_id=$1 AND org_id=$2 ORDER BY timestamp DESC LIMIT $3`, deploymentID, orgID, limit)
 	if err != nil {
 		return nil, err
 	}
@@ -1060,6 +1100,28 @@ func (s *PostgresStore) GetDeploymentMetricsSummary(deploymentID string) (Deploy
 		return DeploymentMetrics{}, nil
 	}
 	return m, err
+}
+
+func (s *PostgresStore) GetDeploymentByID(ctx context.Context, deploymentID string, orgID string) (Deployment, error) {
+	var d Deployment
+	err := s.db.QueryRowContext(ctx, `
+		SELECT id, org_id, name, repo, branch, framework, status, url, 
+		       commit_sha, created_at, updated_at, env_vars
+		FROM deployments WHERE id=$1 AND org_id=$2`, deploymentID, orgID,
+	).Scan(&d.ID, &d.OrgID, &d.Name, &d.Repo, &d.Branch, &d.Framework, &d.Status, 
+		&d.URL, &d.CommitSHA, &d.CreatedAt, &d.UpdatedAt, &d.EnvVars)
+	if err == sql.ErrNoRows {
+		return d, ErrJobNotFound
+	}
+	return d, err
+}
+
+func (s *PostgresStore) UpdateDeployment(ctx context.Context, d Deployment) error {
+	_, err := s.db.ExecContext(ctx, `
+		UPDATE deployments SET name=$2, framework=$3, updated_at=$4
+		WHERE id=$1 AND org_id=$5`,
+		d.ID, d.Name, d.Framework, d.UpdatedAt, d.OrgID)
+	return err
 }
 
 func (s *PostgresStore) CleanupOldDeploymentMetrics(days int) error {

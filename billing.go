@@ -462,7 +462,7 @@ func (s *Server) handleGetUsage(w http.ResponseWriter, r *http.Request) {
 	periodStart := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, now.Location())
 	periodEnd := periodStart.AddDate(0, 1, 0).Add(-time.Second)
 	
-	usage, err := pg.GetUsageStats(r.Context(), claims.OrgID, periodStart, periodEnd)
+	usage, err := pg.GetUsageStatsByPeriod(r.Context(), claims.OrgID, periodStart, periodEnd)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return

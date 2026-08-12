@@ -55,14 +55,6 @@ func (bs *BillingScheduler) checkAndRunBilling() {
 	if now.Day() == 1 && now.Hour() == 0 {
 		slog.Info("running_monthly_billing", "month", now.Month()-1, "year", now.Year())
 		
-		// Calculate previous month
-		prevMonth := now.Month() - 1
-		prevYear := now.Year()
-		if prevMonth == 0 {
-			prevMonth = 12
-			prevYear = now.Year() - 1
-		}
-		
 		// Run billing for previous month
 		if err := RunMonthlyBilling(bs.pg); err != nil {
 			slog.Error("monthly_billing_failed", "error", err)
