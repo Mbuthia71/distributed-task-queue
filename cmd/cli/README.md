@@ -1,6 +1,6 @@
 # Savannah Cloud CLI
 
-Command-line interface for managing Savannah Cloud infrastructure.
+Command-line interface for managing Savannah Cloud infrastructure and deployments.
 
 ## Installation
 
@@ -21,6 +21,18 @@ savannah version
 
 ## Configuration
 
+### Authentication
+
+Login to Savannah Cloud:
+
+```bash
+savannah login --email your@email.com --password yourpassword
+```
+
+This saves your authentication token to `~/.savannah/token.txt`. You can also set the `SAVANNAH_API_KEY` environment variable instead.
+
+### API Key
+
 Set your API key as an environment variable:
 
 ```bash
@@ -34,6 +46,188 @@ savannah sms send --to +254712345678 --message "Hello" --key rtq_your_api_key_he
 ```
 
 ## Commands
+
+### Authentication
+
+#### `login`
+Authenticate with Savannah Cloud.
+
+```bash
+savannah login --email your@email.com --password yourpassword
+```
+
+**Options:**
+- `--email` (required) — Email address
+- `--password` (required) — Password
+- `--url` (optional) — API base URL (default: https://api.savannahcloud.com)
+
+#### `logout`
+Log out and clear stored credentials.
+
+```bash
+savannah logout
+```
+
+#### `whoami`
+Show current authenticated user.
+
+```bash
+savannah whoami
+```
+
+### Deployments
+
+#### `deploy`
+Create and trigger deployments.
+
+```bash
+# List all deployments
+savannah deploy list
+
+# Create a new deployment
+savannah deploy create --name myapp --repo owner/repo --branch main
+
+# Trigger a deployment
+savannah deploy trigger --id deployment_id
+
+# Delete a deployment
+savannah deploy delete --id deployment_id
+```
+
+**Subcommands:**
+
+##### `list`
+List all deployments.
+
+**Options:**
+- `--key` (optional) — API key
+
+##### `create`
+Create a new deployment.
+
+**Options:**
+- `--name` (required) — Deployment name
+- `--repo` (required) — GitHub repo (owner/repo)
+- `--branch` (optional, default: main) — Git branch
+- `--key` (optional) — API key
+
+##### `trigger`
+Trigger a deployment.
+
+**Options:**
+- `--id` (required) — Deployment ID
+- `--key` (optional) — API key
+
+##### `delete`
+Delete a deployment.
+
+**Options:**
+- `--id` (required) — Deployment ID
+- `--key` (optional) — API key
+
+#### `logs`
+View deployment logs.
+
+```bash
+savannah logs --id deployment_id
+```
+
+**Options:**
+- `--id` (required) — Deployment ID
+- `--follow` (optional) — Follow logs in real-time (not yet implemented)
+- `--key` (optional) — API key
+
+#### `status`
+Check deployment status.
+
+```bash
+savannah status --id deployment_id
+```
+
+**Options:**
+- `--id` (required) — Deployment ID
+- `--key` (optional) — API key
+
+#### `env`
+Manage environment variables for deployments.
+
+```bash
+# List environment variables
+savannah env list --id deployment_id
+
+# Set an environment variable
+savannah env set --id deployment_id --name API_KEY --value secret
+
+# Delete an environment variable
+savannah env delete --id deployment_id --name API_KEY
+```
+
+**Subcommands:**
+
+##### `list`
+List environment variables for a deployment.
+
+**Options:**
+- `--id` (required) — Deployment ID
+- `--key` (optional) — API key
+
+##### `set`
+Set an environment variable.
+
+**Options:**
+- `--id` (required) — Deployment ID
+- `--name` (required) — Variable name
+- `--value` (required) — Variable value
+- `--key` (optional) — API key
+
+##### `delete`
+Delete an environment variable.
+
+**Options:**
+- `--id` (required) — Deployment ID
+- `--name` (required) — Variable name
+- `--key` (optional) — API key
+
+### Development
+
+#### `init`
+Initialize a new Savannah Cloud project.
+
+```bash
+savannah init --name myapp --framework vite
+```
+
+**Options:**
+- `--name` (required) — Project name
+- `--framework` (optional, default: vite) — Framework (vite, next, nuxt, tanstack-start, go, python)
+
+This creates:
+- `savannah.json` — Project configuration
+- `.gitignore` — Git ignore file
+
+#### `dev`
+Start local development server.
+
+```bash
+savannah dev --port 3000
+```
+
+**Options:**
+- `--port` (optional, default: 3000) — Port to run on
+
+Automatically detects project type (Node.js, Go, Python) and runs the appropriate dev command.
+
+#### `build`
+Build project for deployment.
+
+```bash
+savannah build --output dist
+```
+
+**Options:**
+- `--output` (optional, default: dist) — Output directory
+
+Automatically detects framework from `package.json` and runs the appropriate build command.
 
 ### SMS
 
@@ -213,6 +407,38 @@ Delete a custom domain.
 
 ## Examples
 
+### Deploy a new project
+
+```bash
+# Initialize project
+savannah init --name myapp --framework vite
+
+# Login
+savannah login --email your@email.com --password yourpassword
+
+# Create deployment
+savannah deploy create --name myapp --repo owner/repo --branch main
+
+# Check status
+savannah status --id deployment_id
+
+# View logs
+savannah logs --id deployment_id
+```
+
+### Local development workflow
+
+```bash
+# Start dev server
+savannah dev --port 3000
+
+# Build for production
+savannah build --output dist
+
+# Trigger deployment
+savannah deploy trigger --id deployment_id
+```
+
 ### Send an SMS to multiple recipients
 
 ```bash
@@ -254,6 +480,9 @@ done
 
 ## Troubleshooting
 
+### "Not logged in"
+Run `savannah login` to authenticate, or set the `SAVANNAH_API_KEY` environment variable.
+
 ### "API key required"
 Make sure you've set the `SAVANNAH_API_KEY` environment variable or passed `--key` with your command.
 
@@ -272,6 +501,12 @@ savannah domains add --hostname example.com --delegated
 Then point your domain's nameservers to:
 - ns1.savannahcloud.com
 - ns2.savannahcloud.com
+
+### "Could not detect project type"
+Make sure you're in a project directory with one of:
+- `package.json` (Node.js)
+- `go.mod` (Go)
+- `requirements.txt` (Python)
 
 ## Getting Help
 

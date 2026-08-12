@@ -34,7 +34,8 @@ CREATE TABLE IF NOT EXISTS api_keys (
     prefix       TEXT NOT NULL,
     key_hash     TEXT NOT NULL UNIQUE,
     created_at   TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-    last_used_at TIMESTAMPTZ
+    last_used_at TIMESTAMPTZ,
+    expires_at   TIMESTAMPTZ
 );
 
 CREATE TABLE IF NOT EXISTS jobs (
@@ -53,12 +54,30 @@ CREATE TABLE IF NOT EXISTS jobs (
 ALTER TABLE jobs ADD COLUMN IF NOT EXISTS org_id TEXT;
 ALTER TABLE deployments ADD COLUMN IF NOT EXISTS env_vars TEXT NOT NULL DEFAULT '{}';
 ALTER TABLE api_keys ADD COLUMN IF NOT EXISTS scopes TEXT NOT NULL DEFAULT '*';
+ALTER TABLE api_keys ADD COLUMN IF NOT EXISTS expires_at TIMESTAMPTZ;
 ALTER TABLE deployments ADD COLUMN IF NOT EXISTS custom_domain TEXT;
 ALTER TABLE deployments ADD COLUMN IF NOT EXISTS custom_domain_verified BOOLEAN NOT NULL DEFAULT false;
 ALTER TABLE deployments ADD COLUMN IF NOT EXISTS custom_domain_ssl BOOLEAN NOT NULL DEFAULT false;
 ALTER TABLE deployments ADD COLUMN IF NOT EXISTS previous_commit_sha TEXT;
 ALTER TABLE deployments ADD COLUMN IF NOT EXISTS previous_artifact_path TEXT;
 ALTER TABLE deployments ADD COLUMN IF NOT EXISTS deleted_at TIMESTAMPTZ;
+
+CREATE TABLE IF NOT EXISTS deployment_metrics (
+    id              TEXT PRIMARY KEY,
+    deployment_id   TEXT NOT NULL REFERENCES deployments(id) ON DELETE CASCADE,
+    org_id          TEXT NOT NULL REFERENCES orgs(id),
+    cpu_percent     REAL NOT NULL DEFAULT 0,
+    memory_mb       INTEGER NOT NULL DEFAULT 0,
+    memory_percent  REAL NOT NULL DEFAULT 0,
+    disk_mb         INTEGER NOT NULL DEFAULT 0,
+    network_in_mb   INTEGER NOT NULL DEFAULT 0,
+    network_out_mb  INTEGER NOT NULL DEFAULT 0,
+    timestamp       TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS deployment_metrics_deployment_id_idx ON deployment_metrics(deployment_id);
+CREATE INDEX IF NOT EXISTS deployment_metrics_org_id_idx ON deployment_metrics(org_id);
+CREATE INDEX IF NOT EXISTS deployment_metrics_timestamp_idx ON deployment_metrics(timestamp DESC);
 
 CREATE TABLE IF NOT EXISTS cloud_sms_keys (
     id                  TEXT PRIMARY KEY,
@@ -142,12 +161,19 @@ CREATE TABLE IF NOT EXISTS audit_events (
     org_id      TEXT NOT NULL REFERENCES orgs(id),
     action      TEXT NOT NULL,
     actor       TEXT NOT NULL,
+    actor_type  TEXT NOT NULL DEFAULT 'user',
     target      TEXT NOT NULL,
+    target_type TEXT NOT NULL DEFAULT 'unknown',
+    metadata    TEXT NOT NULL DEFAULT '{}',
+    ip_address  TEXT,
+    user_agent  TEXT,
     created_at  TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
 CREATE INDEX IF NOT EXISTS audit_events_org_id_idx ON audit_events(org_id);
 CREATE INDEX IF NOT EXISTS audit_events_created_at_idx ON audit_events(created_at DESC);
+CREATE INDEX IF NOT EXISTS audit_events_action_idx ON audit_events(action);
+CREATE INDEX IF NOT EXISTS audit_events_actor_idx ON audit_events(actor);
 
 CREATE TABLE IF NOT EXISTS deployments (
     id           TEXT PRIMARY KEY,
@@ -223,6 +249,12 @@ CREATE TABLE IF NOT EXISTS support_attachments (
 
 ALTER TABLE orgs ADD COLUMN IF NOT EXISTS email_domain TEXT DEFAULT '';
 ALTER TABLE orgs ADD COLUMN IF NOT EXISTS email_domain_verified BOOLEAN NOT NULL DEFAULT false;
+
+ALTER TABLE audit_events ADD COLUMN IF NOT EXISTS actor_type TEXT NOT NULL DEFAULT 'user';
+ALTER TABLE audit_events ADD COLUMN IF NOT EXISTS target_type TEXT NOT NULL DEFAULT 'unknown';
+ALTER TABLE audit_events ADD COLUMN IF NOT EXISTS metadata TEXT NOT NULL DEFAULT '{}';
+ALTER TABLE audit_events ADD COLUMN IF NOT EXISTS ip_address TEXT;
+ALTER TABLE audit_events ADD COLUMN IF NOT EXISTS user_agent TEXT;
 
 CREATE TABLE IF NOT EXISTS billing_subscriptions (
     id                   TEXT PRIMARY KEY,
@@ -529,8 +561,8 @@ func (s *PostgresStore) CreateAPIKey(key APIKey) error {
 		scopes = "*"
 	}
 	_, err := s.db.Exec(
-		`INSERT INTO api_keys (id, org_id, name, prefix, key_hash, scopes, created_at) VALUES ($1,$2,$3,$4,$5,$6,$7)`,
-		key.ID, key.OrgID, key.Name, key.Prefix, key.KeyHash, scopes, key.CreatedAt,
+		`INSERT INTO api_keys (id, org_id, name, prefix, key_hash, scopes, created_at, expires_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
+		key.ID, key.OrgID, key.Name, key.Prefix, key.KeyHash, scopes, key.CreatedAt, key.ExpiresAt,
 	)
 	return err
 }
@@ -538,10 +570,11 @@ func (s *PostgresStore) CreateAPIKey(key APIKey) error {
 func (s *PostgresStore) GetAPIKeyByHash(hash string) (APIKey, error) {
 	var k APIKey
 	var lastUsed sql.NullTime
+	var expires sql.NullTime
 	var scopes string
 	err := s.db.QueryRow(
-		`SELECT id, org_id, name, prefix, key_hash, scopes, created_at, last_used_at FROM api_keys WHERE key_hash=$1`, hash,
-	).Scan(&k.ID, &k.OrgID, &k.Name, &k.Prefix, &k.KeyHash, &scopes, &k.CreatedAt, &lastUsed)
+		`SELECT id, org_id, name, prefix, key_hash, scopes, created_at, last_used_at, expires_at FROM api_keys WHERE key_hash=$1`, hash,
+	).Scan(&k.ID, &k.OrgID, &k.Name, &k.Prefix, &k.KeyHash, &scopes, &k.CreatedAt, &lastUsed, &expires)
 	if err == sql.ErrNoRows {
 		return k, ErrJobNotFound
 	}
@@ -553,12 +586,15 @@ func (s *PostgresStore) GetAPIKeyByHash(hash string) (APIKey, error) {
 	if lastUsed.Valid {
 		k.LastUsedAt = &lastUsed.Time
 	}
+	if expires.Valid {
+		k.ExpiresAt = &expires.Time
+	}
 	return k, err
 }
 
 func (s *PostgresStore) ListAPIKeys(orgID string) ([]APIKey, error) {
 	rows, err := s.db.Query(
-		`SELECT id, org_id, name, prefix, key_hash, scopes, created_at, last_used_at FROM api_keys WHERE org_id=$1 ORDER BY created_at DESC`, orgID,
+		`SELECT id, org_id, name, prefix, key_hash, scopes, created_at, last_used_at, expires_at FROM api_keys WHERE org_id=$1 ORDER BY created_at DESC`, orgID,
 	)
 	if err != nil {
 		return nil, err
@@ -568,8 +604,9 @@ func (s *PostgresStore) ListAPIKeys(orgID string) ([]APIKey, error) {
 	for rows.Next() {
 		var k APIKey
 		var lastUsed sql.NullTime
+		var expires sql.NullTime
 		var scopes string
-		if err := rows.Scan(&k.ID, &k.OrgID, &k.Name, &k.Prefix, &k.KeyHash, &scopes, &k.CreatedAt, &lastUsed); err != nil {
+		if err := rows.Scan(&k.ID, &k.OrgID, &k.Name, &k.Prefix, &k.KeyHash, &scopes, &k.CreatedAt, &lastUsed, &expires); err != nil {
 			return nil, err
 		}
 		if scopes != "" && scopes != "*" {
@@ -579,6 +616,9 @@ func (s *PostgresStore) ListAPIKeys(orgID string) ([]APIKey, error) {
 		}
 		if lastUsed.Valid {
 			k.LastUsedAt = &lastUsed.Time
+		}
+		if expires.Valid {
+			k.ExpiresAt = &expires.Time
 		}
 		keys = append(keys, k)
 	}
@@ -675,7 +715,7 @@ func (s *PostgresStore) AcceptInvite(token, userID string) error {
 
 func (s *PostgresStore) GetAuditLog(orgID string) ([]AuditEvent, error) {
 	rows, err := s.db.Query(
-		`SELECT id, org_id, action, actor, target, created_at FROM audit_events WHERE org_id=$1 ORDER BY created_at DESC LIMIT 100`, orgID)
+		`SELECT id, org_id, action, actor, actor_type, target, target_type, metadata, ip_address, user_agent, created_at FROM audit_events WHERE org_id=$1 ORDER BY created_at DESC LIMIT 100`, orgID)
 	if err != nil {
 		return nil, err
 	}
@@ -683,7 +723,7 @@ func (s *PostgresStore) GetAuditLog(orgID string) ([]AuditEvent, error) {
 	var events []AuditEvent
 	for rows.Next() {
 		var e AuditEvent
-		if err := rows.Scan(&e.ID, &e.OrgID, &e.Action, &e.Actor, &e.Target, &e.CreatedAt); err != nil {
+		if err := rows.Scan(&e.ID, &e.OrgID, &e.Action, &e.Actor, &e.ActorType, &e.Target, &e.TargetType, &e.Metadata, &e.IPAddress, &e.UserAgent, &e.CreatedAt); err != nil {
 			return nil, err
 		}
 		events = append(events, e)
@@ -693,8 +733,8 @@ func (s *PostgresStore) GetAuditLog(orgID string) ([]AuditEvent, error) {
 
 func (s *PostgresStore) CreateAuditEvent(e AuditEvent) error {
 	_, err := s.db.Exec(
-		`INSERT INTO audit_events (id, org_id, action, actor, target, created_at) VALUES ($1,$2,$3,$4,$5,$6)`,
-		e.ID, e.OrgID, e.Action, e.Actor, e.Target, e.CreatedAt)
+		`INSERT INTO audit_events (id, org_id, action, actor, actor_type, target, target_type, metadata, ip_address, user_agent, created_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
+		e.ID, e.OrgID, e.Action, e.Actor, e.ActorType, e.Target, e.TargetType, e.Metadata, e.IPAddress, e.UserAgent, e.CreatedAt)
 	return err
 }
 
@@ -966,6 +1006,65 @@ func (s *PostgresStore) GetUsageStats(orgID string) (UsageStats, error) {
 		st.SuccessRate = float64(st.Done) / float64(st.Total) * 100
 	}
 	return st, nil
+}
+
+// --- Deployment Metrics ----------------------------------------------------
+
+func (s *PostgresStore) CreateDeploymentMetrics(m DeploymentMetrics) error {
+	_, err := s.db.Exec(`
+		INSERT INTO deployment_metrics (id, deployment_id, org_id, cpu_percent, memory_mb, memory_percent, disk_mb, network_in_mb, network_out_mb, timestamp)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
+		m.ID, m.DeploymentID, m.OrgID, m.CPUPercent, m.MemoryMB, m.MemoryPercent, m.DiskMB, m.NetworkInMB, m.NetworkOutMB, m.Timestamp)
+	return err
+}
+
+func (s *PostgresStore) GetDeploymentMetrics(deploymentID string, limit int) ([]DeploymentMetrics, error) {
+	rows, err := s.db.Query(`
+		SELECT id, deployment_id, org_id, cpu_percent, memory_mb, memory_percent, disk_mb, network_in_mb, network_out_mb, timestamp
+		FROM deployment_metrics WHERE deployment_id=$1 ORDER BY timestamp DESC LIMIT $2`, deploymentID, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var metrics []DeploymentMetrics
+	for rows.Next() {
+		var m DeploymentMetrics
+		if err := rows.Scan(&m.ID, &m.DeploymentID, &m.OrgID, &m.CPUPercent, &m.MemoryMB, &m.MemoryPercent, &m.DiskMB, &m.NetworkInMB, &m.NetworkOutMB, &m.Timestamp); err != nil {
+			return nil, err
+		}
+		metrics = append(metrics, m)
+	}
+	if metrics == nil {
+		metrics = []DeploymentMetrics{}
+	}
+	return metrics, rows.Err()
+}
+
+func (s *PostgresStore) GetDeploymentMetricsSummary(deploymentID string) (DeploymentMetrics, error) {
+	var m DeploymentMetrics
+	err := s.db.QueryRow(`
+		SELECT 
+			deployment_id, org_id,
+			AVG(cpu_percent) as cpu_percent,
+			AVG(memory_mb) as memory_mb,
+			AVG(memory_percent) as memory_percent,
+			AVG(disk_mb) as disk_mb,
+			SUM(network_in_mb) as network_in_mb,
+			SUM(network_out_mb) as network_out_mb,
+			NOW() as timestamp
+		FROM deployment_metrics 
+		WHERE deployment_id=$1 AND timestamp >= NOW() - INTERVAL '1 hour'
+		GROUP BY deployment_id, org_id`, deploymentID,
+	).Scan(&m.DeploymentID, &m.OrgID, &m.CPUPercent, &m.MemoryMB, &m.MemoryPercent, &m.DiskMB, &m.NetworkInMB, &m.NetworkOutMB, &m.Timestamp)
+	if err == sql.ErrNoRows {
+		return DeploymentMetrics{}, nil
+	}
+	return m, err
+}
+
+func (s *PostgresStore) CleanupOldDeploymentMetrics(days int) error {
+	_, err := s.db.Exec(`DELETE FROM deployment_metrics WHERE timestamp < NOW() - INTERVAL '1 day' * $1`, days)
+	return err
 }
 
 // GetDeploymentHistory returns the last `limit` completed deploy snapshots for a deployment.

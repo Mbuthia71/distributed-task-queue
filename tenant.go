@@ -97,9 +97,19 @@ func APIKeyMiddleware(ts TenantStore, next http.HandlerFunc) http.HandlerFunc {
 			return
 		}
 
-		key, err := ts.GetAPIKeyByHash(HashAPIKey(raw))
+		hash, err := HashAPIKey(raw)
+		if err != nil {
+			writeErr(w, http.StatusInternalServerError, "hash error")
+			return
+		}
+		key, err := ts.GetAPIKeyByHash(hash)
 		if err != nil {
 			writeErr(w, http.StatusUnauthorized, "invalid API key")
+			return
+		}
+
+		if key.IsExpired() {
+			writeErr(w, http.StatusUnauthorized, "API key has expired")
 			return
 		}
 

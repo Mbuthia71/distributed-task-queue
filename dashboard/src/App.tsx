@@ -10,6 +10,7 @@ import ClerkCallback, { AfterOAuth } from './pages/ClerkCallback'
 import Join from './pages/Join'
 import Dashboard from './pages/Dashboard'
 import Deployments from './pages/Deployments'
+import DeploymentDetail from './pages/DeploymentDetail'
 import Pipelines from './pages/Pipelines'
 import Domains from './pages/Domains'
 import Email from './pages/Email'
@@ -79,6 +80,7 @@ export default function App() {
           <Route path="/" element={<Navigate to="/dashboard" replace />} />
           <Route path="/dashboard"   element={<Shell page={<Dashboard />} />} />
           <Route path="/deployments" element={<Shell page={<Deployments />} />} />
+          <Route path="/deployments/:id" element={<Shell page={<DeploymentDetail />} />} />
           <Route path="/pipelines"   element={<Shell page={<Pipelines />} />} />
           <Route path="/workflows"   element={<Shell page={<Workflows />} />} />
           <Route path="/domains"        element={<Shell page={<Domains />} />} />

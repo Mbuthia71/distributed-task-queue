@@ -732,6 +732,8 @@ func NewViteDeployHandler(pg *PostgresStore, hub ...*DeploymentLogHub) HandlerFu
 				deployURL := "https://" + destHost
 				if pg != nil && dp.DeploymentID != "" {
 					_ = pg.UpdateDeploymentStatus(context.Background(), dp.DeploymentID, "live", deployURL, commitSHA)
+					// Track deployment usage for billing
+					_ = pg.TrackUsage(context.Background(), dp.OrgID, "deployment", dp.DeploymentID, 1, "count")
 				}
 				logf(fmt.Sprintf("Live at %s", deployURL))
 				return nil
@@ -763,6 +765,8 @@ func NewViteDeployHandler(pg *PostgresStore, hub ...*DeploymentLogHub) HandlerFu
 				deployURL := "https://" + destHost
 				if pg != nil && dp.DeploymentID != "" {
 					_ = pg.UpdateDeploymentStatus(context.Background(), dp.DeploymentID, "live", deployURL, commitSHA)
+					// Track deployment usage for billing
+					_ = pg.TrackUsage(context.Background(), dp.OrgID, "deployment", dp.DeploymentID, 1, "count")
 				}
 				logf(fmt.Sprintf("Live at %s", deployURL))
 				return nil
@@ -939,8 +943,17 @@ func deployContainer(
 		return fail(fmt.Errorf("docker build: %w", err))
 	}
 
-	// Stop + remove existing container if any (redeploy path)
-	_, _ = runCapture("", "docker", "rm", "-f", containerName)
+	// Keep previous container version for rollback (rename instead of remove)
+	// Check if current container exists
+	inspectOut, _ := runCapture("", "docker", "inspect", containerName)
+	if inspectOut != "" {
+		// Container exists - rename it to keep as backup
+		timestamp := time.Now().Format("20060102-150405")
+		backupName := fmt.Sprintf("%s-backup-%s", containerName, timestamp)
+		logf(fmt.Sprintf("Backing up current container as %s", backupName))
+		_, _ = runCapture("", "docker", "rename", containerName, backupName)
+		_, _ = runCapture("", "docker", "stop", backupName)
+	}
 
 	port, err := findFreePort(9100, 9999)
 	if err != nil {
@@ -961,10 +974,96 @@ func deployContainer(
 
 	deployURL := fmt.Sprintf("http://%s.savannahcloud.com", slug)
 	if pg != nil && dp.DeploymentID != "" {
-		_ = pg.UpdateDeploymentStatus(context.Background(), dp.DeploymentID, "live", deployURL, "")
+		// Store the current commit SHA before updating for rollback capability
+		_ = pg.UpdateDeploymentStatus(context.Background(), dp.DeploymentID, "live", deployURL, dp.CommitSHA)
 	}
 	logf(fmt.Sprintf("Container live at %s (→ VPS port %d)", deployURL, port))
 	return nil
+}
+
+// RollbackDeployment rolls back a deployment to a previous container version
+func RollbackDeployment(slug string, backupTimestamp string, logf func(string), fail func(error) error) error {
+	containerName := "sc-svc-" + slug
+	backupName := fmt.Sprintf("%s-backup-%s", containerName, backupTimestamp)
+	
+	// Check if backup container exists
+	inspectOut, err := runCapture("", "docker", "inspect", backupName)
+	if err != nil || inspectOut == "" {
+		return fail(fmt.Errorf("backup container %s not found", backupName))
+	}
+	
+	logf(fmt.Sprintf("Rolling back to backup container: %s", backupName))
+	
+	// Stop current container
+	logf("Stopping current container...")
+	_, _ = runCapture("", "docker", "stop", containerName)
+	
+	// Rename current container to temporary backup
+	currentBackup := fmt.Sprintf("%s-temp-backup", containerName)
+	_, _ = runCapture("", "docker", "rename", containerName, currentBackup)
+	
+	// Start backup container
+	logf("Starting backup container...")
+	_, err = runCapture("", "docker", "start", backupName)
+	if err != nil {
+		// If start fails, try to restore current container
+		_, _ = runCapture("", "docker", "rename", currentBackup, containerName)
+		_, _ = runCapture("", "docker", "start", containerName)
+		return fail(fmt.Errorf("failed to start backup container: %w", err))
+	}
+	
+	// Rename backup container to current name
+	_, err = runCapture("", "docker", "rename", backupName, containerName)
+	if err != nil {
+		logf("Warning: failed to rename container, but backup is running")
+	}
+	
+	// Remove temporary backup
+	_, _ = runCapture("", "docker", "rm", "-f", currentBackup)
+	
+	logf(fmt.Sprintf("Rollback complete. Container %s is now running previous version", containerName))
+	return nil
+}
+
+// ListDeploymentBackups lists all backup containers for a deployment
+func ListDeploymentBackups(slug string) ([]string, error) {
+	containerName := "sc-svc-" + slug
+	pattern := fmt.Sprintf("%s-backup-", containerName)
+	
+	// List all containers matching the backup pattern
+	output, err := runCapture("", "docker", "ps", "-a", "--format", "{{.Names}}")
+	if err != nil {
+		return nil, err
+	}
+	
+	var backups []string
+	lines := strings.Split(output, "\n")
+	for _, line := range lines {
+		if strings.Contains(line, pattern) {
+			backups = append(backups, line)
+		}
+	}
+	
+	return backups, nil
+}
+
+// CleanupOldBackups removes old backup containers for a deployment, keeping only the most recent N
+func CleanupOldBackups(slug string, keepCount int, logf func(string)) {
+	backups, err := ListDeploymentBackups(slug)
+	if err != nil {
+		logf(fmt.Sprintf("Failed to list backups: %v", err))
+		return
+	}
+	
+	if len(backups) <= keepCount {
+		return
+	}
+	
+	// Remove oldest backups (keep most recent)
+	for i := 0; i < len(backups)-keepCount; i++ {
+		logf(fmt.Sprintf("Removing old backup: %s", backups[i]))
+		_, _ = runCapture("", "docker", "rm", "-f", backups[i])
+	}
 }
 
 // runCapture runs a command and returns combined stdout+stderr as a string.

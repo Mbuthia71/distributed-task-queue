@@ -107,6 +107,8 @@ Create a `.env` file at the project root. Docker Compose reads it automatically.
 | `PDNS_API_KEY` | No | PowerDNS REST API key. |
 | `PAYSTACK_SECRET_KEY` | No | Paystack secret key for billing. |
 | `PAYSTACK_PUBLIC_KEY` | No | Paystack public key. |
+| `CLERK_SECRET_KEY` | Yes (SSO) | Clerk secret key for JWT verification and user API. |
+| `CLERK_PUBLISHABLE_KEY` | Yes (SSO) | Clerk publishable key for frontend authentication (Google/GitHub OAuth). |
 
 **Generate a secure JWT_SECRET:**
 ```bash

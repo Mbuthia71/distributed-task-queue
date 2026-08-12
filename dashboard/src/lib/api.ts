@@ -98,6 +98,8 @@ export const api = {
   getDeployment: (id: string) => req<Deployment>('GET', `/deployments/${id}`),
   createDeployment: (body: { name?: string; repo: string; branch?: string; slug?: string; framework?: string; env_vars?: Record<string, string> }) =>
     req<Deployment>('POST', '/deployments', body),
+  updateDeployment: (id: string, body: { name?: string; framework?: string }) =>
+    req<Deployment>('PUT', `/deployments/${id}`, body),
   deleteDeployment: (id: string) => req<void>('DELETE', `/deployments/${id}`),
 
   // Deployment env vars
@@ -119,6 +121,9 @@ export const api = {
   getDeploymentHistory: (id: string) => req<Deployment[]>('GET', `/deployments/${id}/history`),
   rollbackDeployment: (id: string, target_commit_sha: string) =>
     req<{ job_id: string; status: string }>('POST', `/deployments/${id}/rollback`, { target_commit_sha }),
+
+  // Deployment metrics
+  getDeploymentMetrics: (id: string) => req<any[]>('GET', `/deployments/${id}/metrics`),
 
   // SSE logs stream URL helper (used with native EventSource)
   deploymentLogsStreamUrl: (id: string) => `${BASE}/deployments/${id}/logs/stream`,

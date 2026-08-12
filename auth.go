@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"strings"
 	"time"
 
 	"github.com/golang-jwt/jwt/v5"
@@ -33,6 +34,71 @@ type User struct {
 	CreatedAt    time.Time `json:"created_at"`
 }
 
+// HasPermission checks if a user's role grants a specific permission
+func (u User) HasPermission(permission string) bool {
+	// Define role permissions
+	rolePermissions := map[string][]string{
+		"owner": {"*"}, // Full access
+		"admin": {
+			"deployments:*",
+			"integrations:*",
+			"api_keys:*",
+			"org:*",
+			"team:*",
+		},
+		"developer": {
+			"deployments:read",
+			"deployments:create",
+			"deployments:update",
+			"integrations:read",
+		},
+		"viewer": {
+			"deployments:read",
+			"integrations:read",
+		},
+	}
+
+	permissions, exists := rolePermissions[u.Role]
+	if !exists {
+		return false
+	}
+
+	// Check for wildcard permission
+	for _, p := range permissions {
+		if p == "*" {
+			return true
+		}
+		// Check for resource wildcard (e.g., "deployments:*")
+		if strings.HasSuffix(p, ":*") {
+			resource := strings.TrimSuffix(p, ":*")
+			if strings.HasPrefix(permission, resource+":") {
+				return true
+			}
+		}
+		// Exact match
+		if p == permission {
+			return true
+		}
+	}
+
+	return false
+}
+
+// CanManageDeployment checks if user can manage deployments
+func (u User) CanManageDeployment() bool {
+	return u.HasPermission("deployments:create") || u.HasPermission("deployments:update") || u.HasPermission("deployments:delete")
+}
+
+// CanManageTeam checks if user can manage team members
+func (u User) CanManageTeam() bool {
+	return u.HasPermission("team:*") || u.HasPermission("team:invite") || u.HasPermission("team:remove")
+}
+
+// CanManageIntegrations checks if user can manage integrations
+func (u User) CanManageIntegrations() bool {
+	return u.HasPermission("integrations:*") || u.HasPermission("integrations:create") || u.HasPermission("integrations:update")
+}
+
 // APIKey is a pre-hashed key scoped to an Org.
 // The raw key is returned once at creation and never stored.
 type APIKey struct {
@@ -44,6 +110,7 @@ type APIKey struct {
 	Scopes      []string   `json:"scopes"` // e.g. ["email","sms","deployments","dns"] or ["*"]
 	CreatedAt   time.Time  `json:"created_at"`
 	LastUsedAt  *time.Time `json:"last_used_at,omitempty"`
+	ExpiresAt   *time.Time `json:"expires_at,omitempty"`
 }
 
 // HasScope reports whether the key grants access to the given service.
@@ -54,6 +121,14 @@ func (k APIKey) HasScope(service string) bool {
 		}
 	}
 	return false
+}
+
+// IsExpired reports whether the key has passed its expiration time.
+func (k APIKey) IsExpired() bool {
+	if k.ExpiresAt == nil {
+		return false
+	}
+	return time.Now().After(*k.ExpiresAt)
 }
 
 // Claims are embedded in JWT tokens.
@@ -115,23 +190,28 @@ func CheckPassword(hash, plain string) error {
 	return bcrypt.CompareHashAndPassword([]byte(hash), []byte(plain))
 }
 
-// GenerateAPIKey returns a random 32-byte hex key and its SHA-256 hex hash.
-// The raw key is shown to the user once; the SHA-256 hash is persisted for lookup.
+// GenerateAPIKey returns a random 32-byte hex key and its bcrypt hash.
+// The raw key is shown to the user once; the bcrypt hash is persisted for lookup.
 func GenerateAPIKey() (raw, hash string, err error) {
 	b := make([]byte, 32)
 	if _, err = rand.Read(b); err != nil {
 		return
 	}
 	raw = "rtq_" + hex.EncodeToString(b)
-	hash = HashAPIKey(raw)
+	hash, err = HashAPIKey(raw)
 	return
 }
 
-// HashAPIKey returns the SHA-256 hex digest of a raw API key.
-// This is deterministic so it can be used as a database lookup key.
-func HashAPIKey(raw string) string {
-	sum := sha256.Sum256([]byte(raw))
-	return hex.EncodeToString(sum[:])
+// HashAPIKey returns the bcrypt hash of a raw API key.
+// This uses bcrypt with default cost (10) for secure key storage.
+func HashAPIKey(raw string) (string, error) {
+	b, err := bcrypt.GenerateFromPassword([]byte(raw), bcrypt.DefaultCost)
+	return string(b), err
+}
+
+// VerifyAPIKey checks if a raw key matches a bcrypt hash.
+func VerifyAPIKey(raw, hash string) error {
+	return bcrypt.CompareHashAndPassword([]byte(hash), []byte(raw))
 }
 
 // GenerateID returns a random 16-byte hex string suitable as a primary key.
@@ -173,4 +253,33 @@ type UsageStats struct {
 	SuccessRate float64 `json:"success_rate"`
 	JobsToday   int     `json:"jobs_today"`
 	JobsWeek    int     `json:"jobs_week"`
+}
+
+// AuditEvent represents an administrative action performed in the system.
+type AuditEvent struct {
+	ID          string    `json:"id"`
+	OrgID       string    `json:"org_id"`
+	Action      string    `json:"action"`
+	Actor       string    `json:"actor"`
+	ActorType   string    `json:"actor_type"`
+	Target      string    `json:"target"`
+	TargetType  string    `json:"target_type"`
+	Metadata    string    `json:"metadata"`
+	IPAddress   string    `json:"ip_address"`
+	UserAgent   string    `json:"user_agent"`
+	CreatedAt   time.Time `json:"created_at"`
+}
+
+// DeploymentMetrics represents resource usage metrics for a deployment.
+type DeploymentMetrics struct {
+	ID             string    `json:"id"`
+	DeploymentID   string    `json:"deployment_id"`
+	OrgID          string    `json:"org_id"`
+	CPUPercent     float64   `json:"cpu_percent"`
+	MemoryMB       int       `json:"memory_mb"`
+	MemoryPercent  float64   `json:"memory_percent"`
+	DiskMB         int       `json:"disk_mb"`
+	NetworkInMB    int       `json:"network_in_mb"`
+	NetworkOutMB   int       `json:"network_out_mb"`
+	Timestamp      time.Time `json:"timestamp"`
 }

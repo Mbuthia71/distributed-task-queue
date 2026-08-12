@@ -3,7 +3,12 @@ package taskqueue
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
+	"fmt"
 	"log/slog"
+	"os/exec"
+	"strconv"
+	"strings"
 	"time"
 
 	"github.com/prometheus/client_golang/prometheus"
@@ -328,4 +333,234 @@ func (te *TelemetryEngine) updateDeploymentSuccessRate(ctx context.Context, orgI
 		rate := float64(successful) / float64(total)
 		MetricDeploymentSuccessRate.WithLabelValues(orgID).Set(rate)
 	}
+}
+
+// --- Container Metrics Collection ----------------------------------------------
+
+// MetricsCollector gathers resource usage metrics from Docker containers
+type MetricsCollector struct {
+	pg *PostgresStore
+}
+
+// NewMetricsCollector creates a new metrics collector
+func NewMetricsCollector(pg *PostgresStore) *MetricsCollector {
+	return &MetricsCollector{pg: pg}
+}
+
+// CollectContainerMetrics gathers metrics for a specific Docker container
+func (mc *MetricsCollector) CollectContainerMetrics(containerName string) (DeploymentMetrics, error) {
+	// Get container stats using docker stats command
+	cmd := exec.Command("docker", "stats", containerName, "--no-stream", "--format", "json")
+	output, err := cmd.CombinedOutput()
+	if err != nil {
+		return DeploymentMetrics{}, fmt.Errorf("docker stats failed: %w, output: %s", err, string(output))
+	}
+
+	// Parse docker stats output
+	var stats map[string]interface{}
+	if err := json.Unmarshal(output, &stats); err != nil {
+		// Fallback to text format parsing if JSON fails
+		return mc.parseTextStats(string(output))
+	}
+
+	return mc.parseDockerStats(stats), nil
+}
+
+// parseDockerStats parses the JSON output from docker stats
+func (mc *MetricsCollector) parseDockerStats(stats map[string]interface{}) DeploymentMetrics {
+	cpuPercent := 0.0
+	memoryMB := 0
+	memoryPercent := 0.0
+	networkInMB := 0
+	networkOutMB := 0
+
+	// Parse CPU percentage
+	if cpuStr, ok := stats["CPUPerc"].(string); ok {
+		cpuPercent = parsePercentage(cpuStr)
+	}
+
+	// Parse memory usage
+	if memUsage, ok := stats["MemUsage"].(string); ok {
+		parts := strings.Split(memUsage, "/")
+		if len(parts) > 0 {
+			memoryMB = parseMemoryMB(parts[0])
+		}
+		if len(parts) > 1 {
+			totalMB := parseMemoryMB(parts[1])
+			if totalMB > 0 {
+				memoryPercent = float64(memoryMB) / float64(totalMB) * 100
+			}
+		}
+	}
+
+	// Parse memory percentage if available directly
+	if memPerc, ok := stats["MemPerc"].(string); ok {
+		memoryPercent = parsePercentage(memPerc)
+	}
+
+	// Parse network I/O
+	if netIO, ok := stats["NetIO"].(string); ok {
+		parts := strings.Split(netIO, "/")
+		if len(parts) >= 2 {
+			networkInMB = parseMemoryMB(parts[0])
+			networkOutMB = parseMemoryMB(parts[1])
+		}
+	}
+
+	return DeploymentMetrics{
+		CPUPercent:    cpuPercent,
+		MemoryMB:      memoryMB,
+		MemoryPercent: memoryPercent,
+		NetworkInMB:   networkInMB,
+		NetworkOutMB:  networkOutMB,
+		Timestamp:     time.Now(),
+	}
+}
+
+// parseTextStats parses the text format output from docker stats (fallback)
+func (mc *MetricsCollector) parseTextStats(output string) (DeploymentMetrics, error) {
+	// Docker stats text format: "NAME CPU % MEM USAGE / LIMIT MEM % NET I/O BLOCK I/O PIDS"
+	fields := strings.Fields(output)
+	if len(fields) < 8 {
+		return DeploymentMetrics{}, fmt.Errorf("invalid docker stats output format")
+	}
+
+	cpuPercent := parsePercentage(fields[1])
+	memoryMB := parseMemoryMB(fields[2])
+	memoryPercent := parsePercentage(fields[4])
+	networkIO := strings.Split(fields[5], "/")
+	networkInMB := 0
+	networkOutMB := 0
+	if len(networkIO) >= 2 {
+		networkInMB = parseMemoryMB(networkIO[0])
+		networkOutMB = parseMemoryMB(networkIO[1])
+	}
+
+	return DeploymentMetrics{
+		CPUPercent:    cpuPercent,
+		MemoryMB:      memoryMB,
+		MemoryPercent: memoryPercent,
+		NetworkInMB:   networkInMB,
+		NetworkOutMB:  networkOutMB,
+		Timestamp:     time.Now(),
+	}, nil
+}
+
+// parsePercentage extracts percentage value from strings like "12.34%"
+func parsePercentage(s string) float64 {
+	s = strings.TrimSuffix(s, "%")
+	s = strings.TrimSpace(s)
+	val, err := strconv.ParseFloat(s, 64)
+	if err != nil {
+		return 0.0
+	}
+	return val
+}
+
+// parseMemoryMB extracts memory value in MB from strings like "512MiB", "1GiB", "256MB"
+func parseMemoryMB(s string) int {
+	s = strings.TrimSpace(s)
+	s = strings.ToUpper(s)
+
+	var value float64
+	var unit string
+
+	// Extract numeric value and unit
+	for i, r := range s {
+		if r >= '0' && r <= '9' || r == '.' {
+			continue
+		}
+		value, _ = strconv.ParseFloat(s[:i], 64)
+		unit = s[i:]
+		break
+	}
+
+	if value == 0 {
+		return 0
+	}
+
+	switch unit {
+	case "B", "BYTE":
+		return int(value / 1024 / 1024)
+	case "KB", "KIB":
+		return int(value / 1024)
+	case "MB", "MIB":
+		return int(value)
+	case "GB", "GIB":
+		return int(value * 1024)
+	case "TB", "TIB":
+		return int(value * 1024 * 1024)
+	default:
+		return int(value)
+	}
+}
+
+// CollectAndStoreMetrics collects metrics for a deployment and stores them in the database
+func (mc *MetricsCollector) CollectAndStoreMetrics(deploymentID, orgID, containerName string) error {
+	metrics, err := mc.CollectContainerMetrics(containerName)
+	if err != nil {
+		return err
+	}
+
+	metrics.ID = GenerateID()
+	metrics.DeploymentID = deploymentID
+	metrics.OrgID = orgID
+
+	return mc.pg.CreateDeploymentMetrics(metrics)
+}
+
+// StartMetricsCollection starts a background goroutine to collect metrics periodically
+func (mc *MetricsCollector) StartMetricsCollection(deploymentID, orgID, containerName string, interval time.Duration) {
+	ticker := time.NewTicker(interval)
+	go func() {
+		for range ticker.C {
+			_ = mc.CollectAndStoreMetrics(deploymentID, orgID, containerName)
+		}
+	}()
+}
+
+// CollectAllDeploymentsMetrics collects metrics for all active deployments
+func (mc *MetricsCollector) CollectAllDeploymentsMetrics(ctx context.Context) error {
+	// Get all live deployments
+	deployments, err := mc.pg.ListDeployments("")
+	if err != nil {
+		return err
+	}
+
+	for _, deployment := range deployments {
+		if deployment.Status != "live" {
+			continue
+		}
+
+		// Generate container name from deployment slug
+		containerName := "sc-svc-" + deployment.Slug
+		
+		// Collect and store metrics
+		_ = mc.CollectAndStoreMetrics(deployment.ID, deployment.OrgID, containerName)
+	}
+
+	return nil
+}
+
+// GetContainerDiskUsage gets disk usage for a container's filesystem
+func (mc *MetricsCollector) GetContainerDiskUsage(containerName string) (int, error) {
+	cmd := exec.Command("docker", "exec", containerName, "df", "-h", "/")
+	output, err := cmd.CombinedOutput()
+	if err != nil {
+		return 0, fmt.Errorf("docker exec df failed: %w", err)
+	}
+
+	// Parse df output to get disk usage
+	lines := strings.Split(string(output), "\n")
+	if len(lines) < 2 {
+		return 0, fmt.Errorf("invalid df output")
+	}
+
+	fields := strings.Fields(lines[1])
+	if len(fields) < 4 {
+		return 0, fmt.Errorf("invalid df format")
+	}
+
+	// Get used space (field 2)
+	return parseMemoryMB(fields[2]), nil
 }

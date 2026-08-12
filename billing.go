@@ -448,3 +448,175 @@ func (s *Server) handleGetTransactions(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, http.StatusOK, txns)
 }
+
+// GET /billing/usage - Get usage statistics for the current month
+func (s *Server) handleGetUsage(w http.ResponseWriter, r *http.Request) {
+	claims, _ := ClaimsFromCtx(r.Context())
+	pg, ok := s.tenants.(*PostgresStore)
+	if !ok {
+		writeErr(w, http.StatusNotImplemented, "not supported")
+		return
+	}
+	
+	now := time.Now()
+	periodStart := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, now.Location())
+	periodEnd := periodStart.AddDate(0, 1, 0).Add(-time.Second)
+	
+	usage, err := pg.GetUsageStats(r.Context(), claims.OrgID, periodStart, periodEnd)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	
+	writeJSON(w, http.StatusOK, map[string]interface{}{
+		"period_start": periodStart,
+		"period_end":   periodEnd,
+		"usage":        usage,
+	})
+}
+
+// GET /billing/invoices - Get all invoices for the organization
+func (s *Server) handleGetInvoices(w http.ResponseWriter, r *http.Request) {
+	claims, _ := ClaimsFromCtx(r.Context())
+	pg, ok := s.tenants.(*PostgresStore)
+	if !ok {
+		writeErr(w, http.StatusNotImplemented, "not supported")
+		return
+	}
+	
+	invoices, err := pg.ListInvoices(r.Context(), claims.OrgID)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	
+	writeJSON(w, http.StatusOK, invoices)
+}
+
+// GET /billing/invoices/:id - Get a specific invoice
+func (s *Server) handleGetInvoice(w http.ResponseWriter, r *http.Request) {
+	claims, _ := ClaimsFromCtx(r.Context())
+	invoiceID := r.URL.Query().Get("id")
+	if invoiceID == "" {
+		writeErr(w, http.StatusBadRequest, "invoice id required")
+		return
+	}
+	
+	pg, ok := s.tenants.(*PostgresStore)
+	if !ok {
+		writeErr(w, http.StatusNotImplemented, "not supported")
+		return
+	}
+	
+	invoice, err := pg.GetInvoiceByID(r.Context(), invoiceID)
+	if err != nil {
+		writeErr(w, http.StatusNotFound, "invoice not found")
+		return
+	}
+	
+	// Verify the invoice belongs to the user's org
+	if invoice.OrgID != claims.OrgID {
+		writeErr(w, http.StatusForbidden, "access denied")
+		return
+	}
+	
+	writeJSON(w, http.StatusOK, invoice)
+}
+
+// GET /billing/settings - Get billing settings
+func (s *Server) handleGetBillingSettings(w http.ResponseWriter, r *http.Request) {
+	claims, _ := ClaimsFromCtx(r.Context())
+	pg, ok := s.tenants.(*PostgresStore)
+	if !ok {
+		writeErr(w, http.StatusNotImplemented, "not supported")
+		return
+	}
+	
+	settings, err := pg.GetBillingSettings(r.Context(), claims.OrgID)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	
+	writeJSON(w, http.StatusOK, settings)
+}
+
+// PUT /billing/settings - Update billing settings
+func (s *Server) handleUpdateBillingSettings(w http.ResponseWriter, r *http.Request) {
+	claims, _ := ClaimsFromCtx(r.Context())
+	pg, ok := s.tenants.(*PostgresStore)
+	if !ok {
+		writeErr(w, http.StatusNotImplemented, "not supported")
+		return
+	}
+	
+	var settings BillingSettings
+	if err := json.NewDecoder(r.Body).Decode(&settings); err != nil {
+		writeErr(w, http.StatusBadRequest, "invalid request body")
+		return
+	}
+	
+	settings.OrgID = claims.OrgID
+	if settings.ID == "" {
+		settings.ID = GenerateID()
+	}
+	
+	if err := pg.UpdateBillingSettings(r.Context(), settings); err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	
+	writeJSON(w, http.StatusOK, settings)
+}
+
+// POST /billing/invoices/generate - Manually trigger invoice generation for a specific month
+func (s *Server) handleGenerateInvoice(w http.ResponseWriter, r *http.Request) {
+	claims, _ := ClaimsFromCtx(r.Context())
+	pg, ok := s.tenants.(*PostgresStore)
+	if !ok {
+		writeErr(w, http.StatusNotImplemented, "not supported")
+		return
+	}
+	
+	var body struct {
+		Year  int    `json:"year"`
+		Month string `json:"month"` // "1", "2", etc.
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		writeErr(w, http.StatusBadRequest, "invalid request body")
+		return
+	}
+	
+	if body.Year == 0 || body.Month == "" {
+		now := time.Now()
+		body.Year = now.Year()
+		body.Month = now.AddDate(0, -1, 0).Format("1") // Previous month
+	}
+	
+	month := time.Month(1)
+	switch body.Month {
+	case "1": month = time.January
+	case "2": month = time.February
+	case "3": month = time.March
+	case "4": month = time.April
+	case "5": month = time.May
+	case "6": month = time.June
+	case "7": month = time.July
+	case "8": month = time.August
+	case "9": month = time.September
+	case "10": month = time.October
+	case "11": month = time.November
+	case "12": month = time.December
+	default:
+		writeErr(w, http.StatusBadRequest, "invalid month")
+		return
+	}
+	
+	invoice, err := pg.GenerateMonthlyInvoice(r.Context(), claims.OrgID, body.Year, month)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	
+	writeJSON(w, http.StatusOK, invoice)
+}

@@ -26,6 +26,12 @@ type Server struct {
 	mux              *http.ServeMux
 	limiter          *rateLimiter
 	deploymentLogHub *DeploymentLogHub
+	waf              *WAFMiddleware
+	securityHeaders  *SecurityHeadersMiddleware
+	botDetection     *BotDetectionMiddleware
+	anomalyDetection *AnomalyDetectionMiddleware
+	geoBlocking      *GeoBlockingMiddleware
+	mlThreatDetection *MLThreatDetectionMiddleware
 }
 
 func NewServer(queue Queue, store JobStore, tenants TenantStore, sessions *SessionManager) *Server {
@@ -37,8 +43,14 @@ func NewServer(queue Queue, store JobStore, tenants TenantStore, sessions *Sessi
 		pdns:             NewPowerDNSClient(),
 		paystack:         NewPaystackClient(),
 		mux:              http.NewServeMux(),
-		limiter:          newRateLimiter(100, time.Minute),
+		limiter:          newRateLimiter(100, 1000, time.Minute), // 100 req/min per IP, 1000 req/min per deployment
 		deploymentLogHub: NewDeploymentLogHub(),
+		waf:              NewWAFMiddleware(DefaultWAFConfig()),
+		securityHeaders:  NewSecurityHeadersMiddleware(DefaultSecurityHeadersConfig()),
+		botDetection:     NewBotDetectionMiddleware(DefaultBotDetectionConfig()),
+		anomalyDetection: NewAnomalyDetectionMiddleware(DefaultAnomalyDetectionConfig()),
+		geoBlocking:      NewGeoBlockingMiddleware(DefaultGeoBlockingConfig()),
+		mlThreatDetection: NewMLThreatDetectionMiddleware(),
 	}
 	s.routes()
 	return s
@@ -48,6 +60,32 @@ func NewServer(queue Queue, store JobStore, tenants TenantStore, sessions *Sessi
 func (s *Server) DeploymentLogHub() *DeploymentLogHub { return s.deploymentLogHub }
 
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	// Apply security middleware chain
+	// 1. Security headers (always applied first)
+	s.securityHeaders.Middleware(func(w http.ResponseWriter, r *http.Request) {
+		// 2. WAF protection
+		s.waf.Middleware(func(w http.ResponseWriter, r *http.Request) {
+			// 3. Bot detection
+			s.botDetection.Middleware(func(w http.ResponseWriter, r *http.Request) {
+				// 4. Anomaly detection
+				s.anomalyDetection.Middleware(func(w http.ResponseWriter, r *http.Request) {
+					// 5. Geographic blocking
+					s.geoBlocking.Middleware(func(w http.ResponseWriter, r *http.Request) {
+						// 6. ML threat detection
+						s.mlThreatDetection.Middleware(func(w http.ResponseWriter, r *http.Request) {
+							// 7. CORS handling
+							s.handleCORS(w, r, func(w http.ResponseWriter, r *http.Request) {
+								s.mux.ServeHTTP(w, r)
+							})
+						})
+					})
+				})
+			})
+		})
+	})(w, r)
+}
+
+func (s *Server) handleCORS(w http.ResponseWriter, r *http.Request, next http.HandlerFunc) {
 	// Only allow specific trusted origins
 	allowedOrigins := map[string]bool{
 		"https://console.savannahcloud.com": true,
@@ -67,7 +105,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusNoContent)
 		return
 	}
-	s.mux.ServeHTTP(w, r)
+	next(w, r)
 }
 
 func (s *Server) routes() {
@@ -116,22 +154,24 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("GET /deployments", sm(s.handleListDeployments))
 	s.mux.HandleFunc("POST /deployments", sm(s.handleCreateDeployment))
 	s.mux.HandleFunc("GET /deployments/{id}", sm(s.handleGetDeployment))
+	s.mux.HandleFunc("PUT /deployments/{id}", sm(s.handleUpdateDeployment))
 	s.mux.HandleFunc("DELETE /deployments/{id}", sm(s.handleDeleteDeployment))
 
 	// Deployment env vars
-	s.mux.HandleFunc("GET /deployments/{id}/env-vars", sm(s.handleGetDeploymentEnvVars))
-	s.mux.HandleFunc("PUT /deployments/{id}/env-vars", sm(s.handleSetDeploymentEnvVars))
+	s.mux.HandleFunc("GET /deployments/{id}/env-vars", sm(s.limiter.DeploymentRateLimiterMiddleware(s.handleGetDeploymentEnvVars)))
+	s.mux.HandleFunc("PUT /deployments/{id}/env-vars", sm(s.limiter.DeploymentRateLimiterMiddleware(s.handleSetDeploymentEnvVars)))
 
 	// Deployment custom domain
-	s.mux.HandleFunc("POST /deployments/{id}/domain", sm(s.handleSetDeploymentDomain))
-	s.mux.HandleFunc("GET /deployments/{id}/domain", sm(s.handleGetDeploymentDomain))
-	s.mux.HandleFunc("DELETE /deployments/{id}/domain", sm(s.handleDeleteDeploymentDomain))
-	s.mux.HandleFunc("POST /deployments/{id}/domain/verify", sm(s.handleVerifyDeploymentDomain))
+	s.mux.HandleFunc("POST /deployments/{id}/domain", sm(s.limiter.DeploymentRateLimiterMiddleware(s.handleSetDeploymentDomain)))
+	s.mux.HandleFunc("GET /deployments/{id}/domain", sm(s.limiter.DeploymentRateLimiterMiddleware(s.handleGetDeploymentDomain)))
+	s.mux.HandleFunc("DELETE /deployments/{id}/domain", sm(s.limiter.DeploymentRateLimiterMiddleware(s.handleDeleteDeploymentDomain)))
+	s.mux.HandleFunc("POST /deployments/{id}/domain/verify", sm(s.limiter.DeploymentRateLimiterMiddleware(s.handleVerifyDeploymentDomain)))
 
-	// Deployment logs stream, history, rollback
-	s.mux.HandleFunc("GET /deployments/{id}/logs/stream", sm(s.handleDeploymentLogsStream))
-	s.mux.HandleFunc("GET /deployments/{id}/history", sm(s.handleGetDeploymentHistory))
-	s.mux.HandleFunc("POST /deployments/{id}/rollback", sm(s.handleRollbackDeployment))
+	// Deployment logs stream, history, rollback, metrics
+	s.mux.HandleFunc("GET /deployments/{id}/logs/stream", sm(s.limiter.DeploymentRateLimiterMiddleware(s.handleDeploymentLogsStream)))
+	s.mux.HandleFunc("GET /deployments/{id}/history", sm(s.limiter.DeploymentRateLimiterMiddleware(s.handleGetDeploymentHistory)))
+	s.mux.HandleFunc("POST /deployments/{id}/rollback", sm(s.limiter.DeploymentRateLimiterMiddleware(s.handleRollbackDeployment)))
+	s.mux.HandleFunc("GET /deployments/{id}/metrics", sm(s.limiter.DeploymentRateLimiterMiddleware(s.handleGetDeploymentMetrics)))
 
 	// Stacks (multi-service deployments sharing a Docker network)
 	s.mux.HandleFunc("GET /stacks", sm(s.handleListStacks))
@@ -189,6 +229,12 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("GET /billing/callback", s.handleBillingCallback)
 	s.mux.HandleFunc("POST /billing/webhook", s.handleBillingWebhook)
 	s.mux.HandleFunc("GET /billing/transactions", sm(s.handleGetTransactions))
+	s.mux.HandleFunc("GET /billing/usage", sm(s.handleGetUsage))
+	s.mux.HandleFunc("GET /billing/invoices", sm(s.handleGetInvoices))
+	s.mux.HandleFunc("GET /billing/invoices/view", sm(s.handleGetInvoice))
+	s.mux.HandleFunc("GET /billing/settings", sm(s.handleGetBillingSettings))
+	s.mux.HandleFunc("PUT /billing/settings", sm(s.handleUpdateBillingSettings))
+	s.mux.HandleFunc("POST /billing/invoices/generate", sm(s.handleGenerateInvoice))
 
 
 	// Console adapter (see console_api.go) — camelCase, display-ready payloads
@@ -475,12 +521,13 @@ func (s *Server) handleListAPIKeys(w http.ResponseWriter, r *http.Request) {
 }
 
 // POST /api-keys
-// Body: { "name":"CI pipeline key", "scopes":["email","sms"] }
+// Body: { "name":"CI pipeline key", "scopes":["email","sms"], "expires_in_days":365 }
 func (s *Server) handleCreateAPIKey(w http.ResponseWriter, r *http.Request) {
 	claims, _ := ClaimsFromCtx(r.Context())
 	var body struct {
-		Name   string   `json:"name"`
-		Scopes []string `json:"scopes"`
+		Name          string   `json:"name"`
+		Scopes        []string `json:"scopes"`
+		ExpiresInDays *int     `json:"expires_in_days,omitempty"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil || body.Name == "" {
 		writeErr(w, http.StatusBadRequest, "name is required")
@@ -494,6 +541,18 @@ func (s *Server) handleCreateAPIKey(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, "key generation failed")
 		return
 	}
+
+	// Set default expiration to 1 year if not specified
+	var expiresAt *time.Time
+	if body.ExpiresInDays != nil && *body.ExpiresInDays > 0 {
+		t := time.Now().AddDate(0, 0, *body.ExpiresInDays)
+		expiresAt = &t
+	} else {
+		// Default to 1 year expiration
+		t := time.Now().AddDate(1, 0, 0)
+		expiresAt = &t
+	}
+
 	key := APIKey{
 		ID:        GenerateID(),
 		OrgID:     claims.OrgID,
@@ -502,6 +561,7 @@ func (s *Server) handleCreateAPIKey(w http.ResponseWriter, r *http.Request) {
 		KeyHash:   hash,
 		Scopes:    body.Scopes,
 		CreatedAt: time.Now(),
+		ExpiresAt: expiresAt,
 	}
 	if err := s.tenants.CreateAPIKey(key); err != nil {
 		writeErr(w, http.StatusInternalServerError, err.Error())
@@ -1043,6 +1103,65 @@ func (s *Server) handleDeleteDeployment(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// PUT /deployments/{id}
+// Body: { "name": "New Name", "framework": "vite" }
+func (s *Server) handleUpdateDeployment(w http.ResponseWriter, r *http.Request) {
+	claims, _ := ClaimsFromCtx(r.Context())
+	pg, ok := s.tenants.(*PostgresStore)
+	if !ok {
+		writeErr(w, http.StatusNotImplemented, "not supported")
+		return
+	}
+	var body struct {
+		Name      string `json:"name"`
+		Framework string `json:"framework"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		writeErr(w, http.StatusBadRequest, "invalid JSON")
+		return
+	}
+	
+	d, err := pg.GetDeploymentByID(r.Context(), r.PathValue("id"), claims.OrgID)
+	if err != nil {
+		writeErr(w, http.StatusNotFound, "deployment not found")
+		return
+	}
+	
+	if body.Name != "" {
+		d.Name = body.Name
+	}
+	if body.Framework != "" {
+		d.Framework = FrameworkType(body.Framework)
+	}
+	d.UpdatedAt = time.Now()
+	
+	if err := pg.UpdateDeployment(r.Context(), d); err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, d)
+}
+
+// GET /deployments/{id}/metrics
+func (s *Server) handleGetDeploymentMetrics(w http.ResponseWriter, r *http.Request) {
+	claims, _ := ClaimsFromCtx(r.Context())
+	pg, ok := s.tenants.(*PostgresStore)
+	if !ok {
+		writeErr(w, http.StatusNotImplemented, "not supported")
+		return
+	}
+	
+	metrics, err := pg.GetDeploymentMetrics(r.Context(), r.PathValue("id"), claims.OrgID, 100)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	if metrics == nil {
+		metrics = []DeploymentMetrics{}
+	}
+	writeJSON(w, http.StatusOK, metrics)
 }
 
 // --- Integration handlers -------------------------------------------------

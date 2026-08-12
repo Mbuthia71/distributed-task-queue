@@ -40,12 +40,16 @@ type DeployPayload struct {
 	BuildCommand string            `json:"build_command,omitempty"`
 	OutputDir    string            `json:"output_dir,omitempty"`
 	EnvVars      map[string]string `json:"env_vars,omitempty"`
+	IsPreview    bool              `json:"is_preview,omitempty"`
+	PRNumber     int               `json:"pr_number,omitempty"`
 }
 
 // deploymentLookup is the subset of PostgresStore the webhook handler needs.
 type deploymentLookup interface {
 	GetDeploymentsByRepoBranch(repo, branch string) ([]Deployment, error)
 	UpdateDeploymentStatus(id, status, url, commitSHA string) error
+	GetDeploymentsByRepo(repo string) ([]Deployment, error)
+	CreateDeployment(d Deployment) error
 }
 
 // GitHubWebhookHandler handles POST /webhooks/github.
@@ -143,6 +147,63 @@ func (h *GitHubWebhookHandler) ServeHTTP(w http.ResponseWriter, r *http.Request)
 				matchedIDs = append(matchedIDs, jobID)
 			}
 		}
+
+		// 5b. Check if this is a PR branch and create preview deployment if enabled
+		if isPRBranch(branch) {
+			if mainDeps, err := h.pg.GetDeploymentsByRepoBranch(repoFull, "main"); err == nil && len(mainDeps) > 0 {
+				// Use the first main deployment as template for preview
+				mainDep := mainDeps[0]
+				previewSlug := fmt.Sprintf("%s-pr-%s", mainDep.Slug, branch)
+				
+				// Check if preview deployment already exists
+				if previewDeps, err := h.pg.GetDeploymentsByRepoBranch(repoFull, branch); err == nil && len(previewDeps) == 0 {
+					// Create new preview deployment
+					now := time.Now()
+					previewDep := Deployment{
+						ID:        GenerateID(),
+						OrgID:     mainDep.OrgID,
+						Name:      fmt.Sprintf("%s (PR: %s)", mainDep.Name, branch),
+						Repo:      repoFull,
+						Branch:    branch,
+						Slug:      previewSlug,
+						Status:    "queued",
+						Framework: mainDep.Framework,
+						CreatedAt: now,
+						UpdatedAt: now,
+					}
+					
+					if err := h.pg.CreateDeployment(previewDep); err == nil {
+						// Enqueue preview deployment job
+						shaPrefix := sha
+						if len(shaPrefix) > 8 {
+							shaPrefix = shaPrefix[:8]
+						}
+						jobID := fmt.Sprintf("preview-%s-%s", previewDep.ID, shaPrefix)
+						
+						payload, _ := json.Marshal(DeployPayload{
+							JobID:        jobID,
+							DeploymentID: previewDep.ID,
+							OrgID:        previewDep.OrgID,
+							Repo:         repoFull,
+							Branch:       branch,
+							CommitSHA:    sha,
+							Slug:         previewSlug,
+							Pusher:       push.Pusher.Name,
+							Framework:    mainDep.Framework,
+							IsPreview:    true,
+						})
+						
+						job := Job{
+							ID: jobID, OrgID: previewDep.OrgID, Type: "git_deploy",
+							Payload: payload, Status: StatusPending, MaxRetries: 3,
+							CreatedAt: now, UpdatedAt: now,
+						}
+						_ = h.store.Save(job)
+						_ = h.queue.Push(job)
+					}
+				}
+			}
+		}
 	}
 
 	// 6. Fallback: no Postgres or no registered deployments — enqueue a generic
@@ -177,19 +238,35 @@ func (h *GitHubWebhookHandler) ServeHTTP(w http.ResponseWriter, r *http.Request)
 
 // verifyGitHubSignature returns nil when sigHeader is a valid HMAC-SHA256 of
 // body signed with secret, using constant-time comparison to prevent timing attacks.
-func verifyGitHubSignature(secret, body []byte, sigHeader string) error {
-	const prefix = "sha256="
-	if !strings.HasPrefix(sigHeader, prefix) {
-		return fmt.Errorf("missing sha256= prefix")
+func verifyGitHubSignature(secret []byte, body []byte, sig string) error {
+	if sig == "" {
+		return errors.New("missing signature")
 	}
-	sig, err := hex.DecodeString(strings.TrimPrefix(sigHeader, prefix))
-	if err != nil {
-		return fmt.Errorf("invalid hex in signature")
-	}
-	mac := hmac.New(sha256.New, secret)
-	mac.Write(body)
-	if !hmac.Equal(mac.Sum(nil), sig) {
-		return fmt.Errorf("signature mismatch")
+	expectedSig := "sha256=" + hex.EncodeToString(hmacSHA256(secret, body))
+	if !hmac.Equal([]byte(sig), []byte(expectedSig)) {
+		return errors.New("signature mismatch")
 	}
 	return nil
+}
+
+func hmacSHA256(secret []byte, data []byte) []byte {
+	h := hmac.New(sha256.New, secret)
+	h.Write(data)
+	return h.Sum(nil)
+}
+
+// isPRBranch checks if a branch name indicates it's a pull request branch
+func isPRBranch(branch string) bool {
+	// Common PR branch patterns: "pr-123", "feature/...", "bugfix/...", "hotfix/...", "develop", "staging"
+	prPatterns := []string{"pr-", "feature/", "bugfix/", "hotfix/", "develop", "staging", "release/"}
+	
+	lowerBranch := strings.ToLower(branch)
+	for _, pattern := range prPatterns {
+		if strings.HasPrefix(lowerBranch, pattern) {
+			return true
+		}
+	}
+	
+	// Also consider any branch that's not main/master as a potential PR branch
+	return branch != "main" && branch != "master"
 }

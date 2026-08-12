@@ -32,6 +32,9 @@ func clerkFrontendAPIURL() string {
 	if pk == "" {
 		pk = os.Getenv("VITE_CLERK_PUBLISHABLE_KEY")
 	}
+	if pk == "" {
+		return "https://clerk.savannahcloud.com"
+	}
 	after, ok := strings.CutPrefix(pk, "pk_live_")
 	if !ok {
 		after, _ = strings.CutPrefix(pk, "pk_test_")

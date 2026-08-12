@@ -21,7 +21,8 @@ CREATE TABLE IF NOT EXISTS api_keys (
     prefix       TEXT NOT NULL,
     key_hash     TEXT NOT NULL UNIQUE,
     created_at   TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-    last_used_at TIMESTAMPTZ
+    last_used_at TIMESTAMPTZ,
+    expires_at   TIMESTAMPTZ
 );
 
 CREATE TABLE IF NOT EXISTS jobs (
@@ -39,6 +40,7 @@ CREATE TABLE IF NOT EXISTS jobs (
 
 ALTER TABLE jobs ADD COLUMN IF NOT EXISTS org_id TEXT;
 ALTER TABLE api_keys ADD COLUMN IF NOT EXISTS scopes TEXT NOT NULL DEFAULT '*';
+ALTER TABLE api_keys ADD COLUMN IF NOT EXISTS expires_at TIMESTAMPTZ;
 
 CREATE TABLE IF NOT EXISTS cloud_sms_keys (
     id                  TEXT PRIMARY KEY,
@@ -243,4 +245,69 @@ CREATE TABLE IF NOT EXISTS deployment_environments (
     created_at     TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_at     TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     UNIQUE (deployment_id, name)
+);
+
+CREATE TABLE IF NOT EXISTS usage_records (
+    id              TEXT PRIMARY KEY,
+    org_id          TEXT NOT NULL REFERENCES orgs(id),
+    resource_type   TEXT NOT NULL, -- 'deployment', 'sms', 'email', 'bandwidth', 'storage'
+    resource_id     TEXT, -- ID of the specific resource (deployment_id, etc.)
+    quantity        NUMERIC NOT NULL DEFAULT 0, -- Units used
+    unit            TEXT NOT NULL DEFAULT 'count', -- 'count', 'mb', 'gb', 'seconds', etc.
+    cost_in_cents   INTEGER NOT NULL DEFAULT 0, -- Cost in cents (KES)
+    period_start    TIMESTAMPTZ NOT NULL,
+    period_end      TIMESTAMPTZ NOT NULL,
+    created_at      TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS usage_records_org_id_idx ON usage_records(org_id);
+CREATE INDEX IF NOT EXISTS usage_records_period_idx ON usage_records(period_start, period_end);
+CREATE INDEX IF NOT EXISTS usage_records_resource_type_idx ON usage_records(resource_type);
+
+CREATE TABLE IF NOT EXISTS invoices (
+    id                  TEXT PRIMARY KEY,
+    org_id              TEXT NOT NULL REFERENCES orgs(id),
+    invoice_number      TEXT NOT NULL UNIQUE,
+    period_start        TIMESTAMPTZ NOT NULL,
+    period_end          TIMESTAMPTZ NOT NULL,
+    subtotal_cents      INTEGER NOT NULL DEFAULT 0,
+    tax_cents           INTEGER NOT NULL DEFAULT 0,
+    total_cents         INTEGER NOT NULL DEFAULT 0,
+    currency            TEXT NOT NULL DEFAULT 'KES',
+    status              TEXT NOT NULL DEFAULT 'pending', -- 'pending', 'sent', 'paid', 'overdue'
+    due_date            TIMESTAMPTZ NOT NULL,
+    paid_at             TIMESTAMPTZ,
+    pdf_url             TEXT,
+    created_at          TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at          TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS invoices_org_id_idx ON invoices(org_id);
+CREATE INDEX IF NOT EXISTS invoices_status_idx ON invoices(status);
+CREATE INDEX IF NOT EXISTS invoices_period_idx ON invoices(period_start, period_end);
+
+CREATE TABLE IF NOT EXISTS invoice_line_items (
+    id              TEXT PRIMARY KEY,
+    invoice_id      TEXT NOT NULL REFERENCES invoices(id) ON DELETE CASCADE,
+    description     TEXT NOT NULL,
+    quantity        NUMERIC NOT NULL DEFAULT 1,
+    unit_price_cents INTEGER NOT NULL DEFAULT 0,
+    total_cents     INTEGER NOT NULL DEFAULT 0,
+    resource_type   TEXT,
+    resource_id     TEXT,
+    created_at      TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS invoice_line_items_invoice_id_idx ON invoice_line_items(invoice_id);
+
+CREATE TABLE IF NOT EXISTS billing_settings (
+    id              TEXT PRIMARY KEY,
+    org_id          TEXT NOT NULL REFERENCES orgs(id) UNIQUE,
+    billing_model   TEXT NOT NULL DEFAULT 'pay_as_you_go', -- 'pay_as_you_go', 'subscription'
+    payment_method  TEXT, -- 'paystack', 'stripe', etc.
+    payment_details JSONB NOT NULL DEFAULT '{}',
+    credit_balance_cents INTEGER NOT NULL DEFAULT 0,
+    billing_email   TEXT,
+    created_at      TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at      TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );

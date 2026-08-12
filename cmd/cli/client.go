@@ -275,3 +275,174 @@ func (c *Client) DeleteDomain(hostname string) error {
 	_, err := c.do("DELETE", "/dns/zones/"+hostname, nil)
 	return err
 }
+
+// Deployments
+
+type Deployment struct {
+	ID           string            `json:"id"`
+	Name         string            `json:"name"`
+	Repo         string            `json:"repo"`
+	Branch       string            `json:"branch"`
+	Status       string            `json:"status"`
+	URL          string            `json:"url"`
+	CommitSHA    string            `json:"commit_sha"`
+	EnvVars      map[string]string `json:"env_vars"`
+	CreatedAt    string            `json:"created_at"`
+	UpdatedAt    string            `json:"updated_at"`
+}
+
+type DeployResponse struct {
+	DeploymentID string `json:"deployment_id"`
+	JobID        string `json:"job_id"`
+	Status       string `json:"status"`
+}
+
+type LogEntry struct {
+	Timestamp string `json:"timestamp"`
+	Level     string `json:"level"`
+	Message   string `json:"message"`
+}
+
+func (c *Client) ListDeployments() ([]Deployment, error) {
+	respBody, err := c.do("GET", "/deployments", nil)
+	if err != nil {
+		return nil, err
+	}
+
+	var deployments []Deployment
+	if err := json.Unmarshal(respBody, &deployments); err != nil {
+		return nil, err
+	}
+	return deployments, nil
+}
+
+func (c *Client) GetDeployment(id string) (*Deployment, error) {
+	respBody, err := c.do("GET", "/deployments/"+id, nil)
+	if err != nil {
+		return nil, err
+	}
+
+	var deployment Deployment
+	if err := json.Unmarshal(respBody, &deployment); err != nil {
+		return nil, err
+	}
+	return &deployment, nil
+}
+
+func (c *Client) CreateDeployment(name, repo, branch string, envVars map[string]string) (*DeployResponse, error) {
+	body := map[string]interface{}{
+		"name":      name,
+		"repo":      repo,
+		"branch":    branch,
+		"env_vars":  envVars,
+	}
+
+	respBody, err := c.do("POST", "/deployments", body)
+	if err != nil {
+		return nil, err
+	}
+
+	var resp DeployResponse
+	if err := json.Unmarshal(respBody, &resp); err != nil {
+		return nil, err
+	}
+	return &resp, nil
+}
+
+func (c *Client) TriggerDeployment(id string) (*DeployResponse, error) {
+	respBody, err := c.do("POST", "/deployments/"+id+"/trigger", nil)
+	if err != nil {
+		return nil, err
+	}
+
+	var resp DeployResponse
+	if err := json.Unmarshal(respBody, &resp); err != nil {
+		return nil, err
+	}
+	return &resp, nil
+}
+
+func (c *Client) DeleteDeployment(id string) error {
+	_, err := c.do("DELETE", "/deployments/"+id, nil)
+	return err
+}
+
+func (c *Client) GetDeploymentLogs(id string) ([]LogEntry, error) {
+	respBody, err := c.do("GET", "/deployments/"+id+"/logs", nil)
+	if err != nil {
+		return nil, err
+	}
+
+	var logs []LogEntry
+	if err := json.Unmarshal(respBody, &logs); err != nil {
+		return nil, err
+	}
+	return logs, nil
+}
+
+func (c *Client) SetEnvVar(id, key, value string) error {
+	body := map[string]string{
+		"key":   key,
+		"value": value,
+	}
+	_, err := c.do("POST", "/deployments/"+id+"/env", body)
+	return err
+}
+
+func (c *Client) DeleteEnvVar(id, key string) error {
+	_, err := c.do("DELETE", "/deployments/"+id+"/env/"+key, nil)
+	return err
+}
+
+// Authentication
+
+type LoginRequest struct {
+	Email    string `json:"email"`
+	Password string `json:"password"`
+}
+
+type LoginResponse struct {
+	Token string `json:"token"`
+	User  struct {
+		ID    string `json:"id"`
+		Email string `json:"email"`
+		Name  string `json:"name"`
+	} `json:"user"`
+}
+
+type User struct {
+	ID    string `json:"id"`
+	Email string `json:"email"`
+	Name  string `json:"name"`
+}
+
+func (c *Client) Login(email, password string) (*LoginResponse, error) {
+	body := map[string]string{
+		"email":    email,
+		"password": password,
+	}
+
+	respBody, err := c.do("POST", "/auth/login", body)
+	if err != nil {
+		return nil, err
+	}
+
+	var resp LoginResponse
+	if err := json.Unmarshal(respBody, &resp); err != nil {
+		return nil, err
+	}
+	return &resp, nil
+}
+
+func (c *Client) GetCurrentUser() (*User, error) {
+	respBody, err := c.do("GET", "/auth/me", nil)
+	if err != nil {
+		return nil, err
+	}
+
+	var user User
+	if err := json.Unmarshal(respBody, &user); err != nil {
+		return nil, err
+	}
+	return &user, nil
+}

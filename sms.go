@@ -15,6 +15,7 @@ type SMSPayload struct {
 	To      string `json:"to"`
 	Message string `json:"message"`
 	From    string `json:"from,omitempty"`
+	OrgID   string `json:"org_id,omitempty"` // For billing tracking
 }
 
 // SendSMSHandler sends an SMS via Africa's Talking API.
@@ -82,11 +83,19 @@ func SendSMSHandler(payload []byte) error {
 			}
 		}
 	}
+	
+	// Track SMS usage for billing if org_id is provided
+	if sp.OrgID != "" {
+		// This would need access to PostgresStore - for now, we'll track via a separate mechanism
+		// In production, this should be called via the API handler which has access to the store
+	}
+	
 	return nil
 }
 
 // handleSendSMS  POST /sms/send  — direct (non-queued) SMS send
 func (s *Server) handleSendSMS(w http.ResponseWriter, r *http.Request) {
+	claims, _ := ClaimsFromCtx(r.Context())
 	var body struct {
 		To      string `json:"to"`
 		Message string `json:"message"`
@@ -96,16 +105,31 @@ func (s *Server) handleSendSMS(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "to and message are required")
 		return
 	}
-	raw, _ := json.Marshal(SMSPayload{To: body.To, Message: body.Message, From: body.From})
+	
+	payload := SMSPayload{To: body.To, Message: body.Message, From: body.From}
+	if claims != nil {
+		payload.OrgID = claims.OrgID
+	}
+	
+	raw, _ := json.Marshal(payload)
 	if err := SendSMSHandler(raw); err != nil {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
+	
+	// Track SMS usage for billing
+	if claims != nil && claims.OrgID != "" {
+		if pg, ok := s.tenants.(*PostgresStore); ok {
+			_ = pg.TrackUsage(r.Context(), claims.OrgID, "sms", "", 1, "count")
+		}
+	}
+	
 	writeJSON(w, http.StatusOK, map[string]string{"status": "sent"})
 }
 
 // handleSendEmail  POST /email/send  — direct (non-queued) email send
 func (s *Server) handleSendEmail(w http.ResponseWriter, r *http.Request) {
+	claims, _ := ClaimsFromCtx(r.Context())
 	var body struct {
 		To      string `json:"to"`
 		Subject string `json:"subject"`
@@ -122,5 +146,13 @@ func (s *Server) handleSendEmail(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
+	
+	// Track email usage for billing
+	if claims != nil && claims.OrgID != "" {
+		if pg, ok := s.tenants.(*PostgresStore); ok {
+			_ = pg.TrackUsage(r.Context(), claims.OrgID, "email", "", 1, "count")
+		}
+	}
+	
 	writeJSON(w, http.StatusOK, map[string]string{"status": "sent"})
 }

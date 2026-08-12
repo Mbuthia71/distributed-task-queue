@@ -33,6 +33,7 @@ services:
       WORKER_SECRET: "${WORKER_SECRET:-}"
       CLERK_SECRET_KEY: "${CLERK_SECRET_KEY:-}"
       CLERK_PUBLISHABLE_KEY: "${CLERK_PUBLISHABLE_KEY:-}"
+      ML_SERVICE_URL: "http://ml-service:8001"
     depends_on:
       redis:
         condition: service_healthy
@@ -40,6 +41,8 @@ services:
         condition: service_healthy
       pdns:
         condition: service_started
+      ml-service:
+        condition: service_healthy
     volumes:
       - /var/deployments:/var/deployments
       - /var/run/docker.sock:/var/run/docker.sock
@@ -104,8 +107,25 @@ services:
       - ./pdns.conf:/etc/powerdns/pdns.conf:ro
     restart: unless-stopped
 
+  ml-service:
+    build:
+      context: ./ml-service
+      dockerfile: Dockerfile
+    ports:
+      - "8001:8001"
+    volumes:
+      - ml_models:/app/models
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8001/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 40s
+    restart: unless-stopped
+
 volumes:
   postgres_data:
   deployments_data:
   redis_data:
   pdns_data:
+  ml_models:

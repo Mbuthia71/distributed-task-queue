@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef, FormEvent } from 'react'
+import { useNavigate } from 'react-router-dom'
 import {
   GitBranch, Plus, ExternalLink, RefreshCw, Trash2, X, Rocket,
   AlertCircle, Loader2, CheckCircle2, XCircle, Clock, Terminal, KeyRound, Globe, Check, History, RotateCcw,
@@ -66,10 +67,10 @@ function fmtDate(iso: string) {
 
 export default function Deployments() {
   const { toast } = useToast()
+  const navigate = useNavigate()
   const [deployments, setDeployments] = useState<Deployment[]>([])
   const [loading, setLoading] = useState(true)
   const [showModal, setShowModal] = useState(false)
-  const [selected, setSelected] = useState<Deployment | null>(null)
   const pollRef = useRef<ReturnType<typeof setInterval> | null>(null)
 
   async function load() {
@@ -97,14 +98,13 @@ export default function Deployments() {
 
   function handleUpdate(fresh: Deployment) {
     setDeployments(p => p.map(d => d.id === fresh.id ? fresh : d))
-    setSelected(prev => prev?.id === fresh.id ? fresh : prev)
   }
 
   async function handleDelete(id: string) {
+    if (!confirm('Are you sure you want to delete this deployment?')) return
     try {
       await api.deleteDeployment(id)
       setDeployments(p => p.filter(d => d.id !== id))
-      if (selected?.id === id) setSelected(null)
       toast('Deployment deleted', 'success')
     } catch {
       toast('Failed to delete deployment', 'error')
@@ -115,11 +115,14 @@ export default function Deployments() {
     try {
       const nd = await api.createDeployment({ repo: d.repo, branch: d.branch, slug: d.slug, name: d.name })
       setDeployments(p => [nd, ...p])
-      setSelected(nd)
       toast('Redeploy queued', 'success')
     } catch (e) {
       toast((e as Error).message, 'error')
     }
+  }
+
+  function handleViewDeployment(d: Deployment) {
+    navigate(`/deployments/${d.id}`)
   }
 
   return (
@@ -148,7 +151,7 @@ export default function Deployments() {
             {deployments.map(d => {
               const isActive = d.status === 'building' || d.status === 'queued'
               return (
-                <div key={d.id} onClick={() => setSelected(d)}
+                <div key={d.id} onClick={() => handleViewDeployment(d)}
                   className={`flex items-center gap-3 px-4 py-4 cursor-pointer hover:bg-canvas/50 transition-colors ${isActive ? 'bg-amber-500/5' : ''}`}>
                   <div className={`w-9 h-9 rounded-lg flex items-center justify-center flex-shrink-0 ${
                     isActive ? 'bg-amber-500/20' : d.status === 'live' ? 'bg-accent/20' : d.status === 'failed' ? 'bg-danger/20' : 'bg-ink'
@@ -187,7 +190,7 @@ export default function Deployments() {
                 return (
                   <tr
                     key={d.id}
-                    onClick={() => setSelected(d)}
+                    onClick={() => handleViewDeployment(d)}
                     className={`hover:bg-canvas/50 transition-colors cursor-pointer ${isActive ? 'bg-amber-500/5' : ''}`}
                   >
                     <td className="px-5 py-4">
@@ -235,7 +238,7 @@ export default function Deployments() {
                       <DropdownMenu
                         trigger={<button className="text-ink-tertiary hover:text-ink p-1.5 rounded-lg hover:bg-canvas transition-colors">•••</button>}
                         items={[
-                          { label: 'View build', icon: <GitBranch className="w-4 h-4" />, onClick: () => setSelected(d) },
+                          { label: 'View details', icon: <GitBranch className="w-4 h-4" />, onClick: () => handleViewDeployment(d) },
                           { label: 'Redeploy', icon: <RefreshCw className="w-4 h-4" />, onClick: () => handleRedeploy(d) },
                           { label: '', separator: true },
                           { label: 'Delete', icon: <Trash2 className="w-4 h-4" />, onClick: () => handleDelete(d.id), variant: 'danger' },
@@ -253,450 +256,8 @@ export default function Deployments() {
       {showModal && (
         <NewDeployModal
           onClose={() => setShowModal(false)}
-          onCreate={d => { setDeployments(p => [d, ...p]); setSelected(d); setShowModal(false) }}
+          onCreate={d => { setDeployments(p => [d, ...p]); setShowModal(false) }}
         />
-      )}
-      {selected && (
-        <DeploymentDetailPanel
-          deployment={selected}
-          onClose={() => setSelected(null)}
-          onUpdate={handleUpdate}
-          onRedeploy={handleRedeploy}
-          onDelete={handleDelete}
-        />
-      )}
-    </div>
-  )
-}
-
-function DeploymentDetailPanel({
-  deployment: initial, onClose, onUpdate, onRedeploy, onDelete,
-}: {
-  deployment: Deployment
-  onClose: () => void
-  onUpdate: (d: Deployment) => void
-  onRedeploy: (d: Deployment) => void
-  onDelete: (id: string) => void
-}) {
-  const { toast } = useToast()
-  const [dep, setDep] = useState(initial)
-  const [tab, setTab] = useState<'build' | 'env' | 'domain' | 'history'>('build')
-  const [history, setHistory] = useState<Deployment[]>([])
-  const [historyLoading, setHistoryLoading] = useState(false)
-  const pollRef = useRef<ReturnType<typeof setInterval> | null>(null)
-
-  useEffect(() => { setDep(initial) }, [initial.id])
-
-  const isActive = dep.status === 'building' || dep.status === 'queued'
-
-  useEffect(() => {
-    if (!isActive) { if (pollRef.current) clearInterval(pollRef.current); return }
-    pollRef.current = setInterval(async () => {
-      try {
-        const fresh = await api.getDeployment(dep.id)
-        setDep(fresh)
-        onUpdate(fresh)
-      } catch {}
-    }, 2000)
-    return () => { if (pollRef.current) clearInterval(pollRef.current) }
-  }, [dep.id, isActive])
-
-  const steps = parseSteps(dep.build_logs || '', dep.status)
-  const errMsg = dep.status === 'failed' ? errorSummary(dep.build_logs || '') : null
-
-  return (
-    <div className="fixed inset-0 bg-ink/40 backdrop-blur-sm flex items-center justify-center z-50 p-4">
-      <div className="bg-surface rounded-card shadow-dropdown border border-border w-full max-w-3xl flex flex-col max-h-[88vh]">
-
-        {/* Header */}
-        <div className="flex items-center justify-between px-6 py-4 border-b border-border flex-shrink-0">
-          <div className="flex items-center gap-3 min-w-0">
-            <div className={`w-8 h-8 rounded-lg flex items-center justify-center flex-shrink-0 ${
-              isActive ? 'bg-amber-500/20' : dep.status === 'live' ? 'bg-accent/20' : dep.status === 'failed' ? 'bg-danger/20' : 'bg-ink'
-            }`}>
-              {isActive
-                ? <Loader2 className="w-4 h-4 text-amber-500 animate-spin" />
-                : dep.status === 'live'
-                  ? <CheckCircle2 className="w-4 h-4 text-accent" />
-                  : dep.status === 'failed'
-                    ? <XCircle className="w-4 h-4 text-danger" />
-                    : <GitBranch className="w-4 h-4 text-white" />}
-            </div>
-            <div className="min-w-0">
-              <div className="flex items-center gap-2 flex-wrap">
-                <p className="text-ink font-bold text-base truncate">{dep.name || dep.repo}</p>
-                <Badge variant={statusVariant(dep.status)}>{dep.status}</Badge>
-              </div>
-              <p className="text-ink-tertiary text-xs">{dep.repo} · {dep.branch}</p>
-            </div>
-          </div>
-          <div className="flex items-center gap-2 flex-shrink-0 ml-4">
-            <button onClick={() => { onRedeploy(dep); onClose() }} className="text-ink-tertiary hover:text-ink p-1.5 rounded-lg hover:bg-canvas transition-colors" title="Redeploy">
-              <RefreshCw className="w-4 h-4" />
-            </button>
-            <button onClick={() => { onDelete(dep.id); onClose() }} className="text-ink-tertiary hover:text-danger p-1.5 rounded-lg hover:bg-danger/10 transition-colors" title="Delete deployment">
-              <Trash2 className="w-4 h-4" />
-            </button>
-            <button onClick={onClose} className="text-ink-tertiary hover:text-ink p-1.5 rounded-lg hover:bg-canvas transition-colors">
-              <X className="w-4 h-4" />
-            </button>
-          </div>
-        </div>
-
-        {/* Tabs */}
-        <div className="flex gap-0 px-6 border-b border-border flex-shrink-0">
-          {([['build', <Terminal className="w-3.5 h-3.5" />, 'Build logs'] as const,
-            ['env',   <KeyRound className="w-3.5 h-3.5" />, 'Env vars']  as const,
-            ['domain', <Globe className="w-3.5 h-3.5" />, 'Custom domain'] as const,
-            ['history', <History className="w-3.5 h-3.5" />, 'History'] as const,
-          ]).map(([key, icon, label]) => (
-            <button
-              key={key}
-              onClick={() => setTab(key)}
-              className={`flex items-center gap-1.5 px-4 py-2.5 text-xs font-semibold border-b-2 transition-colors -mb-px ${
-                tab === key ? 'border-ink text-ink' : 'border-transparent text-ink-tertiary hover:text-ink'
-              }`}
-            >
-              {icon}{label}
-            </button>
-          ))}
-        </div>
-
-        {/* Success banner */}
-        {dep.status === 'live' && dep.url && tab === 'build' && (
-          <div className="px-6 py-3 bg-accent/8 border-b border-accent/20 flex items-center justify-between flex-shrink-0">
-            <div className="flex items-center gap-2 text-accent text-sm font-semibold">
-              <CheckCircle2 className="w-4 h-4" />Deployment successful
-            </div>
-            <a href={dep.url} target="_blank" rel="noreferrer" className="flex items-center gap-1.5 text-accent text-sm font-mono font-semibold hover:underline">
-              {dep.url.replace('https://', '')}<ExternalLink className="w-3.5 h-3.5" />
-            </a>
-          </div>
-        )}
-
-        {/* Error banner */}
-        {dep.status === 'failed' && tab === 'build' && (
-          <div className="px-6 py-3 bg-danger/8 border-b border-danger/20 flex-shrink-0">
-            <div className="flex items-start gap-2.5 text-danger">
-              <XCircle className="w-4 h-4 flex-shrink-0 mt-0.5" />
-              <div><p className="text-sm font-semibold">Build failed</p><p className="text-xs opacity-75 mt-0.5">{errMsg}</p></div>
-            </div>
-          </div>
-        )}
-
-        {tab === 'build' ? (
-          <>
-            {/* Steps */}
-            <div className="px-6 py-4 border-b border-border overflow-x-auto flex-shrink-0">
-              <div className="flex items-center min-w-max gap-0">
-                {steps.map((step, i) => (
-                  <div key={step.key} className="flex items-center">
-                    <div className="flex items-center gap-1.5">
-                      <div className={`w-5 h-5 rounded-full flex items-center justify-center flex-shrink-0 ${
-                        step.status === 'done'   ? 'bg-accent'
-                        : step.status === 'active'  ? 'bg-amber-500/20 ring-1 ring-amber-500'
-                        : step.status === 'failed'  ? 'bg-danger/20 ring-1 ring-danger'
-                        : 'bg-canvas ring-1 ring-border'
-                      }`}>
-                        {step.status === 'done'   && <CheckCircle2 className="w-3 h-3 text-white" />}
-                        {step.status === 'active' && <Loader2 className="w-3 h-3 text-amber-500 animate-spin" />}
-                        {step.status === 'failed' && <XCircle className="w-3 h-3 text-danger" />}
-                        {step.status === 'pending' && <Clock className="w-2.5 h-2.5 text-ink-disabled" />}
-                      </div>
-                      <span className={`text-xs font-medium whitespace-nowrap ${
-                        step.status === 'done'   ? 'text-accent'
-                        : step.status === 'active'  ? 'text-amber-500'
-                        : step.status === 'failed'  ? 'text-danger'
-                        : 'text-ink-tertiary'
-                      }`}>{step.label}</span>
-                    </div>
-                    {i < steps.length - 1 && (
-                      <div className={`mx-3 h-px w-6 flex-shrink-0 ${steps[i + 1].status !== 'pending' ? 'bg-accent/60' : 'bg-border'}`} />
-                    )}
-                  </div>
-                ))}
-              </div>
-            </div>
-            <DeploymentLogs
-              deploymentId={dep.id}
-              isActive={isActive}
-              staticLogs={dep.build_logs}
-            />
-          </>
-        ) : tab === 'env' ? (
-          <EnvVarsPanel deploymentId={dep.id} toast={toast} />
-        ) : tab === 'domain' ? (
-          <CustomDomainPanel deployment={dep} toast={toast} onUpdate={onUpdate} />
-        ) : (
-          <HistoryPanel deploymentId={dep.id} toast={toast} history={history} loading={historyLoading}
-            onLoad={async () => {
-              setHistoryLoading(true)
-              try { setHistory(await api.getDeploymentHistory(dep.id)) } catch {}
-              finally { setHistoryLoading(false) }
-            }}
-          />
-        )}
-      </div>
-    </div>
-  )
-}
-
-function EnvVarsPanel({ deploymentId, toast }: { deploymentId: string; toast: (msg: string, type?: 'success' | 'error') => void }) {
-  const [vars, setVars] = useState<Record<string, string>>({})
-  const [loading, setLoading] = useState(true)
-  const [saving, setSaving] = useState(false)
-  const [newKey, setNewKey] = useState('')
-  const [newVal, setNewVal] = useState('')
-
-  useEffect(() => {
-    api.getDeploymentEnvVars(deploymentId)
-      .then(setVars)
-      .catch(() => toast('Failed to load env vars', 'error'))
-      .finally(() => setLoading(false))
-  }, [deploymentId])
-
-  async function save(updated: Record<string, string>) {
-    setSaving(true)
-    try {
-      await api.setDeploymentEnvVars(deploymentId, updated)
-      setVars(updated)
-      toast('Environment variables saved', 'success')
-    } catch {
-      toast('Failed to save env vars', 'error')
-    } finally {
-      setSaving(false)
-    }
-  }
-
-  function addVar() {
-    const key = newKey.trim()
-    if (!key) return
-    const updated = { ...vars, [key]: newVal }
-    setNewKey(''); setNewVal('')
-    save(updated)
-  }
-
-  function deleteVar(key: string) {
-    const updated = { ...vars }
-    delete updated[key]
-    save(updated)
-  }
-
-  const entries = Object.entries(vars)
-
-  return (
-    <div className="flex-1 overflow-y-auto p-6 min-h-0">
-      <p className="text-ink-tertiary text-xs mb-5">
-        Variables are injected as environment variables during the next build. Existing deployments need a redeploy to pick up changes.
-      </p>
-
-      {loading ? (
-        <div className="flex items-center gap-2 text-ink-tertiary text-sm"><Loader2 className="w-4 h-4 animate-spin" /> Loading…</div>
-      ) : (
-        <>
-          {entries.length > 0 && (
-            <div className="border border-border rounded-card overflow-hidden mb-4">
-              <table className="w-full text-sm">
-                <thead>
-                  <tr className="border-b border-border bg-canvas">
-                    <th className="text-left px-4 py-2.5 text-ink-tertiary font-semibold text-xs uppercase tracking-wide w-2/5">Key</th>
-                    <th className="text-left px-4 py-2.5 text-ink-tertiary font-semibold text-xs uppercase tracking-wide">Value</th>
-                    <th className="w-10" />
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-border">
-                  {entries.map(([k, v]) => (
-                    <tr key={k} className="group">
-                      <td className="px-4 py-2.5 font-mono text-xs text-ink font-semibold">{k}</td>
-                      <td className="px-4 py-2.5 font-mono text-xs text-ink-secondary truncate max-w-0">
-                        <span className="block truncate">{v}</span>
-                      </td>
-                      <td className="px-2 py-2.5 text-right">
-                        <button
-                          onClick={() => deleteVar(k)}
-                          disabled={saving}
-                          className="opacity-0 group-hover:opacity-100 text-ink-tertiary hover:text-danger p-1 rounded transition-all"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
-
-          {/* Add new var */}
-          <div className="flex gap-2 items-end">
-            <div className="flex-1">
-              <label className="text-ink-tertiary text-xs font-semibold mb-1 block">Key</label>
-              <input
-                value={newKey}
-                onChange={e => setNewKey(e.target.value)}
-                onKeyDown={e => e.key === 'Enter' && addVar()}
-                placeholder="VITE_SUPABASE_URL"
-                className="w-full bg-canvas border border-border rounded-lg px-3 py-2 text-xs font-mono text-ink placeholder:text-ink-disabled focus:outline-none focus:ring-1 focus:ring-ink"
-              />
-            </div>
-            <div className="flex-1">
-              <label className="text-ink-tertiary text-xs font-semibold mb-1 block">Value</label>
-              <input
-                value={newVal}
-                onChange={e => setNewVal(e.target.value)}
-                onKeyDown={e => e.key === 'Enter' && addVar()}
-                placeholder="https://..."
-                className="w-full bg-canvas border border-border rounded-lg px-3 py-2 text-xs font-mono text-ink placeholder:text-ink-disabled focus:outline-none focus:ring-1 focus:ring-ink"
-              />
-            </div>
-            <Button onClick={addVar} loading={saving} icon={<Plus className="w-3.5 h-3.5" />} size="sm">
-              Add
-            </Button>
-          </div>
-
-          {entries.length === 0 && !newKey && (
-            <p className="text-ink-disabled text-xs mt-4 text-center">No environment variables yet. Add your first one above.</p>
-          )}
-        </>
-      )}
-    </div>
-  )
-}
-
-function CustomDomainPanel({
-  deployment, toast, onUpdate,
-}: {
-  deployment: Deployment
-  toast: (msg: string, type?: 'success' | 'error') => void
-  onUpdate: (d: Deployment) => void
-}) {
-  const [domain, setDomain] = useState(deployment.custom_domain || '')
-  const [loading, setLoading] = useState(false)
-  const [verifying, setVerifying] = useState(false)
-
-  async function handleSetDomain() {
-    if (!domain.trim()) return
-    setLoading(true)
-    try {
-      await api.setDeploymentDomain(deployment.id, domain.trim())
-      const fresh = await api.getDeployment(deployment.id)
-      onUpdate(fresh)
-      toast('Custom domain set — verify DNS records', 'success')
-    } catch (e) {
-      toast((e as Error).message, 'error')
-    } finally {
-      setLoading(false)
-    }
-  }
-
-  async function handleVerify() {
-    setVerifying(true)
-    try {
-      await api.verifyDeploymentDomain(deployment.id)
-      const fresh = await api.getDeployment(deployment.id)
-      onUpdate(fresh)
-      toast('Domain verified successfully', 'success')
-    } catch (e) {
-      toast((e as Error).message, 'error')
-    } finally {
-      setVerifying(false)
-    }
-  }
-
-  async function handleRemove() {
-    if (!confirm('Remove custom domain?')) return
-    setLoading(true)
-    try {
-      await api.deleteDeploymentDomain(deployment.id)
-      const fresh = await api.getDeployment(deployment.id)
-      onUpdate(fresh)
-      setDomain('')
-      toast('Custom domain removed', 'success')
-    } catch (e) {
-      toast((e as Error).message, 'error')
-    } finally {
-      setLoading(false)
-    }
-  }
-
-  const hasDomain = !!deployment.custom_domain
-  const isVerified = deployment.custom_domain_verified
-
-  return (
-    <div className="flex-1 overflow-y-auto p-6 min-h-0">
-      <p className="text-ink-tertiary text-xs mb-5">
-        Connect your own domain to this deployment. Add DNS records at your registrar to verify ownership.
-      </p>
-
-      {!hasDomain ? (
-        <div className="space-y-4">
-          <Input
-            label="Custom domain"
-            placeholder="myapp.com"
-            value={domain}
-            onChange={e => setDomain(e.target.value)}
-            icon={<Globe className="w-4 h-4" />}
-          />
-          <Button onClick={handleSetDomain} loading={loading} className="w-full">
-            Add domain
-          </Button>
-        </div>
-      ) : (
-        <div className="space-y-4">
-          <div className="bg-canvas border border-border rounded-card p-4">
-            <div className="flex items-center justify-between mb-3">
-              <div className="flex items-center gap-2">
-                <Globe className="w-4 h-4 text-ink-tertiary" />
-                <span className="text-ink font-semibold text-sm">{deployment.custom_domain}</span>
-                {isVerified ? (
-                  <Badge variant="active"><Check className="w-3 h-3 mr-1" />Verified</Badge>
-                ) : (
-                  <Badge variant="pending">Pending verification</Badge>
-                )}
-              </div>
-              <Button variant="secondary" size="sm" onClick={handleRemove} icon={<Trash2 className="w-3.5 h-3.5" />}>
-                Remove
-              </Button>
-            </div>
-
-            {!isVerified && (
-              <div className="space-y-3">
-                <p className="text-ink-tertiary text-xs">Add these DNS records to verify ownership:</p>
-                <div className="bg-surface border border-border rounded p-3 space-y-2">
-                  <div className="flex items-center gap-2 text-xs">
-                    <span className="font-mono text-ink-tertiary w-12">Type:</span>
-                    <span className="font-mono text-ink font-semibold">A</span>
-                  </div>
-                  <div className="flex items-center gap-2 text-xs">
-                    <span className="font-mono text-ink-tertiary w-12">Name:</span>
-                    <span className="font-mono text-ink font-semibold">@</span>
-                  </div>
-                  <div className="flex items-center gap-2 text-xs">
-                    <span className="font-mono text-ink-tertiary w-12">Value:</span>
-                    <span className="font-mono text-ink font-semibold">178.105.152.34</span>
-                  </div>
-                </div>
-                <Button onClick={handleVerify} loading={verifying} size="sm" className="w-full">
-                  Verify DNS
-                </Button>
-              </div>
-            )}
-
-            {isVerified && !deployment.custom_domain_ssl && (
-              <div className="mt-3 p-3 bg-amber-500/8 border border-amber-500/20 rounded">
-                <p className="text-amber-500 text-xs font-semibold">SSL certificate provisioning pending</p>
-              </div>
-            )}
-
-            {isVerified && deployment.custom_domain_ssl && (
-              <div className="mt-3 p-3 bg-accent/8 border border-accent/20 rounded">
-                <div className="flex items-center gap-2 text-accent text-xs font-semibold">
-                  <CheckCircle2 className="w-3.5 h-3.5" />SSL active
-                </div>
-              </div>
-            )}
-          </div>
-        </div>
       )}
     </div>
   )
