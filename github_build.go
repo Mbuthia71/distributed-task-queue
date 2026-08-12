@@ -265,6 +265,12 @@ func (b *GitHubActionsBuilder) dispatchWorkflow() error {
 			"root_dir":      rootDir,
 		}
 
+		// For SSR frameworks (TanStack Start, Nuxt), force builder to "dockerfile"
+		// so the workflow uses the framework-specific Dockerfile instead of nixpacks
+		if b.framework == FrameworkTanStackStart || b.framework == FrameworkNuxt {
+			inputs["builder"] = "dockerfile"
+		}
+
 		if buildMode == "static" {
 			// Use custom build command if provided, otherwise use framework default
 			if b.customBuildCmd != "" {
@@ -313,10 +319,11 @@ func (b *GitHubActionsBuilder) hasDockerfile() bool {
 		if strings.Contains(err.Error(), "404") {
 			// No Dockerfile found - check if this is a backend framework that typically uses Docker
 			// Backend frameworks (Django, FastAPI, Laravel, NestJS, SpringBoot) usually need Docker
+			// SSR frameworks (TanStack Start, Nuxt, Next.js SSR) also need Docker since they're not static
 			// Also default to Docker mode for unknown frameworks (safety)
 			switch b.framework {
-			case FrameworkDjango, FrameworkFastAPI, FrameworkLaravel, FrameworkNestJS, FrameworkSpringBoot, FrameworkGo, FrameworkRust, FrameworkUnknown, FrameworkType("auto"), FrameworkType(""):
-				return true // Backend frameworks / unresolved "auto": default to docker mode
+			case FrameworkDjango, FrameworkFastAPI, FrameworkLaravel, FrameworkNestJS, FrameworkSpringBoot, FrameworkGo, FrameworkRust, FrameworkTanStackStart, FrameworkNuxt, FrameworkNextSSR, FrameworkUnknown, FrameworkType("auto"), FrameworkType(""):
+				return true // Backend frameworks / SSR frameworks / unresolved "auto": default to docker mode
 			default:
 				return false // Frontend frameworks: use static mode
 			}

@@ -377,6 +377,8 @@ func dockerfileForFramework(fw FrameworkType) (string, error) {
 	switch fw {
 	case FrameworkNuxt:
 		return nuxtDockerfile, nil
+	case FrameworkTanStackStart:
+		return tanStackStartDockerfile, nil
 	case FrameworkSvelteKit:
 		return svelteKitDockerfile, nil
 	case FrameworkRemix:
@@ -526,17 +528,18 @@ func NewViteDeployHandler(pg *PostgresStore, hub ...*DeploymentLogHub) HandlerFu
 		buildMode := os.Getenv("BUILD_MODE")
 		useGitHub := token != "" && buildMode != "local"
 
-		// Python and Go use container-based deployment. When GitHub Actions is
-		// available, route through the standard Docker pipeline below so these
-		// deployments get PostgreSQL auto-provisioning + nginx reverse proxy
-		// parity with other backend frameworks. Only fall back to the local
-		// on-VPS docker build when GitHub Actions is disabled (BUILD_MODE=local).
-		if (fw == FrameworkPython || fw == FrameworkGo) && !useGitHub {
+		// Python, Go, and SSR frameworks (TanStack Start, Nuxt, Next.js SSR) use
+		// container-based deployment. When GitHub Actions is available, route
+		// through the standard Docker pipeline so these deployments get PostgreSQL
+		// auto-provisioning + nginx reverse proxy parity with other backend frameworks.
+		// Only fall back to the local on-VPS docker build when GitHub Actions is
+		// disabled (BUILD_MODE=local).
+		if (fw == FrameworkPython || fw == FrameworkGo || fw == FrameworkTanStackStart || fw == FrameworkNuxt || fw == FrameworkNextSSR) && !useGitHub {
 			return deployContainer(dp, dir, fw, pg, logf, fail)
 		}
 
-		// Next.js SSR also needs a container — not yet supported as static
-		if fw == FrameworkNextSSR {
+		// Next.js SSR needs a container — handled above when BUILD_MODE=local
+		if fw == FrameworkNextSSR && useGitHub {
 			logf("ERROR: Next.js SSR (server mode) requires container deployment.")
 			logf("Add `output: 'export'` to your next.config.js to deploy as a static site.")
 			return fail(fmt.Errorf("next.js SSR not yet supported — use output:'export' for static sites"))
@@ -864,7 +867,7 @@ func injectSavannahBadge(indexPath string) {
 	_ = os.WriteFile(indexPath, modified, 0o644)
 }
 
-// deployContainer handles Python and Go services by building a Docker image,
+// deployContainer handles Python, Go, and SSR framework services by building a Docker image,
 // finding a free port, and running the container with a stable name so it can
 // be restarted on redeploy without manual cleanup.
 func deployContainer(
@@ -875,12 +878,25 @@ func deployContainer(
 	logf func(string),
 	fail func(error) error,
 ) error {
-	pt := ProjectGo
-	if fw == FrameworkPython {
-		pt = ProjectPython
-	}
-	if err := ensureDockerfile(dir, pt); err != nil {
-		return fail(fmt.Errorf("dockerfile: %w", err))
+	// For SSR frameworks (TanStack Start, Nuxt), use framework-specific Dockerfile
+	if fw == FrameworkTanStackStart || fw == FrameworkNuxt {
+		dockerfileContent, err := dockerfileForFramework(fw)
+		if err != nil {
+			return fail(fmt.Errorf("dockerfile for framework: %w", err))
+		}
+		dst := filepath.Join(dir, "Dockerfile")
+		if err := os.WriteFile(dst, []byte(dockerfileContent), 0o644); err != nil {
+			return fail(fmt.Errorf("write dockerfile: %w", err))
+		}
+	} else {
+		// For Go/Python, use generic project type Dockerfile
+		pt := ProjectGo
+		if fw == FrameworkPython {
+			pt = ProjectPython
+		}
+		if err := ensureDockerfile(dir, pt); err != nil {
+			return fail(fmt.Errorf("dockerfile: %w", err))
+		}
 	}
 
 	slug := dp.Slug
@@ -955,6 +971,24 @@ func runCaptureEnv(dir string, env []string, name string, args ...string) (strin
 // --- New Framework Dockerfiles (10 additional frameworks) ---
 
 const nuxtDockerfile = `FROM node:18-alpine AS builder
+WORKDIR /app
+COPY package*.json ./
+RUN npm ci
+COPY . .
+RUN npm run build
+
+FROM node:18-alpine AS runner
+WORKDIR /app
+ENV NODE_ENV=production
+COPY --from=builder /app/.output ./.output
+COPY --from=builder /app/package*.json ./
+RUN npm ci --omit=dev
+EXPOSE 8080
+ENV PORT=8080
+CMD ["node", ".output/server/index.mjs"]
+`
+
+const tanStackStartDockerfile = `FROM node:18-alpine AS builder
 WORKDIR /app
 COPY package*.json ./
 RUN npm ci

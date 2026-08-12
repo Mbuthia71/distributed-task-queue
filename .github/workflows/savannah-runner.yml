@@ -30,6 +30,10 @@ on:
         description: "specific build target (for NX/Turborepo monorepos)"
         required: false
         default: ""
+      builder:
+        description: "build tool: nixpacks or dockerfile"
+        required: false
+        default: "nixpacks"
 
 jobs:
   build:
@@ -47,21 +51,28 @@ jobs:
         id: savannah_config
         working-directory: repo/${{ inputs.root_dir }}
         run: |
-          if [ -f savannah.yaml ]; then
+          # Use builder from inputs if provided, otherwise check savannah.yaml, else default to nixpacks
+          if [ -n "${{ inputs.builder }}" ]; then
+            echo "Using builder from inputs: ${{ inputs.builder }}"
+            BUILDER="${{ inputs.builder }}"
+          elif [ -f savannah.yaml ]; then
             echo "Found savannah.yaml"
-            # Parse YAML and set outputs
             BUILDER=$(yq -r '.build.builder // "nixpacks"' savannah.yaml)
+          else
+            echo "No savannah.yaml found, using default"
+            BUILDER="nixpacks"
+          fi
+
+          ROOT_DIR="${{ inputs.root_dir }}"
+          BUILD_COMMAND=""
+          if [ -f savannah.yaml ]; then
             ROOT_DIR=$(yq -r '.build.rootDir // "."' savannah.yaml)
             BUILD_COMMAND=$(yq -r '.build.buildCommand // ""' savannah.yaml)
-            echo "builder=$BUILDER" >> $GITHUB_OUTPUT
-            echo "root_dir=$ROOT_DIR" >> $GITHUB_OUTPUT
-            echo "build_command=$BUILD_COMMAND" >> $GITHUB_OUTPUT
-          else
-            echo "No savannah.yaml found, using defaults"
-            echo "builder=nixpacks" >> $GITHUB_OUTPUT
-            echo "root_dir=." >> $GITHUB_OUTPUT
-            echo "build_command=" >> $GITHUB_OUTPUT
           fi
+
+          echo "builder=$BUILDER" >> $GITHUB_OUTPUT
+          echo "root_dir=$ROOT_DIR" >> $GITHUB_OUTPUT
+          echo "build_command=$BUILD_COMMAND" >> $GITHUB_OUTPUT
 
       - name: Build static site (Node.js)
         if: inputs.build_mode == 'static'
@@ -199,6 +210,36 @@ jobs:
             echo "nx_build_cmd=" >> "$GITHUB_OUTPUT"
           fi
 
+      - name: Generate Dockerfile for SSR frameworks
+        if: inputs.build_mode == 'docker' && steps.savannah_config.outputs.builder == 'dockerfile'
+        working-directory: repo/${{ inputs.root_dir }}
+        run: |
+          # Generate framework-specific Dockerfile if not present
+          if [ ! -f Dockerfile ]; then
+            echo "No Dockerfile found, generating SSR Dockerfile..."
+            cat > Dockerfile << 'EOF'
+FROM node:18-alpine AS builder
+WORKDIR /app
+COPY package*.json ./
+RUN npm ci
+COPY . .
+RUN npm run build
+
+FROM node:18-alpine AS runner
+WORKDIR /app
+ENV NODE_ENV=production
+COPY --from=builder /app/.output ./.output
+COPY --from=builder /app/package*.json ./
+RUN npm ci --omit=dev
+EXPOSE 8080
+ENV PORT=8080
+CMD ["node", ".output/server/index.mjs"]
+EOF
+            echo "Generated Dockerfile for SSR framework"
+          else
+            echo "Using existing Dockerfile"
+          fi
+
       - name: Build with Nixpacks
         if: inputs.build_mode == 'docker' && steps.savannah_config.outputs.builder == 'nixpacks'
         working-directory: repo/${{ inputs.root_dir }}
@@ -216,8 +257,8 @@ jobs:
           fi
           docker save riftcloud-build:latest -o /tmp/image.tar
 
-      - name: Build Docker image (fallback)
-        if: inputs.build_mode == 'docker' && steps.savannah_config.outputs.builder != 'nixpacks'
+      - name: Build Docker image (dockerfile mode)
+        if: inputs.build_mode == 'docker' && steps.savannah_config.outputs.builder == 'dockerfile'
         uses: docker/build-push-action@v5
         with:
           context: repo/${{ inputs.root_dir }}
