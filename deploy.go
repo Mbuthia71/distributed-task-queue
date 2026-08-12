@@ -1017,14 +1017,13 @@ WORKDIR /app
 COPY package*.json ./
 RUN npm install --legacy-peer-deps
 COPY . .
+ENV NITRO_PRESET=node-server
 RUN npm run build
 
 FROM node:20-alpine AS runner
 WORKDIR /app
 ENV NODE_ENV=production
 COPY --from=builder /app/.output ./.output
-COPY --from=builder /app/package*.json ./
-RUN npm install --legacy-peer-deps --omit=dev
 EXPOSE 8080
 ENV PORT=8080
 CMD ["node", ".output/server/index.mjs"]
