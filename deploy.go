@@ -9,10 +9,12 @@ import (
 	"fmt"
 	"log/slog"
 	"net"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"time"
 )
 
 //go:embed dashboard/public/sav.png
@@ -420,7 +422,7 @@ func findFreePort(low, high int) (int, error) {
 const nodeDockerfile = `FROM node:20-alpine
 WORKDIR /app
 COPY . .
-RUN npm ci --production
+RUN npm install --legacy-peer-deps --production
 EXPOSE 8080
 CMD ["npm", "start"]
 `
@@ -696,8 +698,30 @@ func NewViteDeployHandler(pg *PostgresStore, hub ...*DeploymentLogHub) HandlerFu
 				}
 				logf(runOut)
 
-				// Skip health check for Docker deployments (container may take time to start)
-				logf("Skipping health check for Docker deployment")
+				// Wait for container to start and health check
+				logf("Waiting for container to start...")
+				time.Sleep(5 * time.Second)
+				
+				// Health check - verify container is responding
+				healthURL := fmt.Sprintf("http://localhost:%d", allocatedPort)
+				maxRetries := 10
+				for i := 0; i < maxRetries; i++ {
+					resp, err := http.Get(healthURL)
+					if err == nil && resp.StatusCode < 500 {
+						resp.Body.Close()
+						logf(fmt.Sprintf("Container health check passed (status: %d)", resp.StatusCode))
+						break
+					}
+					if resp != nil {
+						resp.Body.Close()
+					}
+					if i < maxRetries-1 {
+						logf(fmt.Sprintf("Health check attempt %d/%d failed, retrying...", i+1, maxRetries))
+						time.Sleep(3 * time.Second)
+					} else {
+						logf("WARNING: Container health check failed, but continuing with deployment")
+					}
+				}
 
 				// Configure nginx reverse proxy
 				if err := configureNginxReverseProxy(destHost, allocatedPort); err != nil {
@@ -970,50 +994,50 @@ func runCaptureEnv(dir string, env []string, name string, args ...string) (strin
 
 // --- New Framework Dockerfiles (10 additional frameworks) ---
 
-const nuxtDockerfile = `FROM node:18-alpine AS builder
+const nuxtDockerfile = `FROM node:20-alpine AS builder
 WORKDIR /app
 COPY package*.json ./
-RUN npm ci
+RUN npm install --legacy-peer-deps
 COPY . .
 RUN npm run build
 
-FROM node:18-alpine AS runner
+FROM node:20-alpine AS runner
 WORKDIR /app
 ENV NODE_ENV=production
 COPY --from=builder /app/.output ./.output
 COPY --from=builder /app/package*.json ./
-RUN npm ci --omit=dev
+RUN npm install --legacy-peer-deps --omit=dev
 EXPOSE 8080
 ENV PORT=8080
 CMD ["node", ".output/server/index.mjs"]
 `
 
-const tanStackStartDockerfile = `FROM node:18-alpine AS builder
+const tanStackStartDockerfile = `FROM node:20-alpine AS builder
 WORKDIR /app
 COPY package*.json ./
-RUN npm ci
+RUN npm install --legacy-peer-deps
 COPY . .
 RUN npm run build
 
-FROM node:18-alpine AS runner
+FROM node:20-alpine AS runner
 WORKDIR /app
 ENV NODE_ENV=production
 COPY --from=builder /app/.output ./.output
 COPY --from=builder /app/package*.json ./
-RUN npm ci --omit=dev
+RUN npm install --legacy-peer-deps --omit=dev
 EXPOSE 8080
 ENV PORT=8080
 CMD ["node", ".output/server/index.mjs"]
 `
 
-const svelteKitDockerfile = `FROM node:18-alpine AS builder
+const svelteKitDockerfile = `FROM node:20-alpine AS builder
 WORKDIR /app
 COPY package*.json ./
-RUN npm ci
+RUN npm install --legacy-peer-deps
 COPY . .
 RUN npm run build
 
-FROM node:18-alpine AS runner
+FROM node:20-alpine AS runner
 WORKDIR /app
 ENV NODE_ENV=production
 COPY --from=builder /app/build ./build
@@ -1024,29 +1048,29 @@ ENV PORT=8080
 CMD ["node", "build/index.js"]
 `
 
-const remixDockerfile = `FROM node:18-alpine AS builder
+const remixDockerfile = `FROM node:20-alpine AS builder
 WORKDIR /app
 COPY package*.json ./
-RUN npm ci
+RUN npm install --legacy-peer-deps
 COPY . .
 RUN npm run build
 
-FROM node:18-alpine AS runner
+FROM node:20-alpine AS runner
 WORKDIR /app
 ENV NODE_ENV=production
 COPY --from=builder /app/build ./build
 COPY --from=builder /app/public ./public
 COPY --from=builder /app/package*.json ./
-RUN npm ci --omit=dev
+RUN npm install --legacy-peer-deps --omit=dev
 EXPOSE 8080
 ENV PORT=8080
 CMD ["npm", "run", "start"]
 `
 
-const astroDockerfile = `FROM node:18-alpine AS builder
+const astroDockerfile = `FROM node:20-alpine AS builder
 WORKDIR /app
 COPY package*.json ./
-RUN npm ci
+RUN npm install --legacy-peer-deps
 COPY . .
 RUN npm run build
 
@@ -1106,14 +1130,14 @@ ENV JAVA_OPTS="-Xmx512m"
 CMD ["java", "-jar", "app.jar", "--server.port=8080"]
 `
 
-const nestJSDockerfile = `FROM node:18-alpine AS builder
+const nestJSDockerfile = `FROM node:20-alpine AS builder
 WORKDIR /app
 COPY package*.json ./
-RUN npm ci
+RUN npm install --legacy-peer-deps
 COPY . .
 RUN npm run build
 
-FROM node:18-alpine AS runner
+FROM node:20-alpine AS runner
 WORKDIR /app
 COPY --from=builder /app/package*.json ./
 COPY --from=builder /app/node_modules ./node_modules
@@ -1175,31 +1199,30 @@ func configureNginxReverseProxy(destHost string, allocatedPort int) error {
 		proxy_set_header X-Forwarded-Proto $scheme;
 		proxy_read_timeout 86400;
 	}
-}
-`, destHost, allocatedPort)
+}`, destHost, allocatedPort)
 
 	// Write config file
 	if err := os.WriteFile(configPath, []byte(configContent), 0644); err != nil {
-		return fmt.Errorf("write nginx config: %w", err)
+		return fmt.Errorf("write nginx config to %s: %w", configPath, err)
 	}
 
 	// Enable site by creating symlink
 	enabledPath := "/etc/nginx/sites-enabled/" + destHost
 	_ = os.Remove(enabledPath)
 	if err := os.Symlink(configPath, enabledPath); err != nil {
-		return fmt.Errorf("symlink nginx config: %w", err)
+		return fmt.Errorf("symlink nginx config from %s to %s: %w", configPath, enabledPath, err)
 	}
 
 	// Test nginx config
 	testOut, err := runCapture("", "nginx", "-t")
 	if err != nil {
-		return fmt.Errorf("nginx config test failed: %s", testOut)
+		return fmt.Errorf("nginx config test failed: %w\noutput: %s", err, testOut)
 	}
 
 	// Reload nginx
 	reloadOut, err := runCapture("", "nginx", "-s", "reload")
 	if err != nil {
-		return fmt.Errorf("nginx reload failed: %s", reloadOut)
+		return fmt.Errorf("nginx reload failed: %w\noutput: %s", err, reloadOut)
 	}
 
 	return nil

@@ -265,10 +265,18 @@ func (b *GitHubActionsBuilder) dispatchWorkflow() error {
 			"root_dir":      rootDir,
 		}
 
-		// For SSR frameworks (TanStack Start, Nuxt), force builder to "dockerfile"
-		// so the workflow uses the framework-specific Dockerfile instead of nixpacks
-		if b.framework == FrameworkTanStackStart || b.framework == FrameworkNuxt {
+		// For SSR frameworks (TanStack Start, Nuxt) and Python frameworks (Django, FastAPI),
+		// force builder to "dockerfile" so the workflow uses framework-specific Dockerfiles
+		// instead of nixpacks, which often fails to detect start commands
+		if b.framework == FrameworkTanStackStart || b.framework == FrameworkNuxt ||
+			b.framework == FrameworkDjango || b.framework == FrameworkFastAPI || b.framework == FrameworkPython {
 			inputs["builder"] = "dockerfile"
+		}
+
+		// Check for tutorial/example repos that aren't suitable for deployment
+		// These repos often lack proper entry points or are meant for learning
+		if b.isTutorialRepo() {
+			b.logf("WARNING: This appears to be a tutorial/example repository which may not be suitable for production deployment")
 		}
 
 		if buildMode == "static" {
@@ -332,6 +340,24 @@ func (b *GitHubActionsBuilder) hasDockerfile() bool {
 	}
 	// File exists: use docker mode
 	return true
+}
+
+// isTutorialRepo checks if the repository appears to be a tutorial or example project
+// that may not be suitable for production deployment.
+func (b *GitHubActionsBuilder) isTutorialRepo() bool {
+	// Check repo name for common tutorial patterns
+	tutorialKeywords := []string{
+		"tutorial", "example", "demo", "sample", "starter", "template",
+		"learn", "guide", "intro", "beginner", "getting-started",
+		"spring-guides", "complete", "initial",
+	}
+	repoName := strings.ToLower(b.repo)
+	for _, keyword := range tutorialKeywords {
+		if strings.Contains(repoName, keyword) {
+			return true
+		}
+	}
+	return false
 }
 
 // dispatchMatrixWorkflow triggers a matrix workflow for monorepo builds.
