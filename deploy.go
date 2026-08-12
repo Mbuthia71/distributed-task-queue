@@ -143,8 +143,16 @@ func detectFramework(dir string) FrameworkType {
 		// Check for Create React App
 		case strings.Contains(s, `"react-scripts"`):
 			return FrameworkCRA
-		// Check for TanStack Start (vinxi)
-		case strings.Contains(s, `"vinxi"`) || strings.Contains(s, `"@tanstack/start"`):
+		// Check for TanStack Start (vinxi). Package names have changed across
+		// versions: legacy "@tanstack/start", and current "@tanstack/react-start",
+		// "@tanstack/solid-start", "@tanstack/vue-start". Also catch via "vinxi"
+		// since Start is built on top of it.
+		case strings.Contains(s, `"vinxi"`) ||
+			strings.Contains(s, `"@tanstack/start"`) ||
+			strings.Contains(s, `"@tanstack/react-start"`) ||
+			strings.Contains(s, `"@tanstack/solid-start"`) ||
+			strings.Contains(s, `"@tanstack/vue-start"`) ||
+			strings.Contains(s, `"@tanstack/start-`):
 			return FrameworkTanStackStart
 		// Default to Vite for any other Node.js project
 		case strings.Contains(s, `"vite"`):
