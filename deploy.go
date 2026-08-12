@@ -1181,6 +1181,7 @@ func allocatePortFallback(slug string) (int, error) {
 
 // configureNginxReverseProxy creates an nginx config for a docker container.
 // It writes a server block that reverse-proxies destHost to localhost:allocatedPort.
+// Uses docker exec to write config to host filesystem since /etc/nginx is not mounted in app container.
 func configureNginxReverseProxy(destHost string, allocatedPort int) error {
 	configPath := "/etc/nginx/sites-available/" + destHost
 	configContent := fmt.Sprintf(`server {
@@ -1200,26 +1201,30 @@ func configureNginxReverseProxy(destHost string, allocatedPort int) error {
 	}
 }`, destHost, allocatedPort)
 
-	// Write config file
-	if err := os.WriteFile(configPath, []byte(configContent), 0644); err != nil {
+	// Write config file to host via docker exec (running a temporary container with host nginx mount)
+	// Since app container doesn't have /etc/nginx mounted, we use a privileged alpine container
+	writeCmd := fmt.Sprintf("echo '%s' > %s", strings.ReplaceAll(configContent, "'", "'\\''"), configPath)
+	_, err := runCapture("", "docker", "run", "--rm", "--network=host", "-v", "/etc/nginx:/etc/nginx", "alpine", "sh", "-c", writeCmd)
+	if err != nil {
 		return fmt.Errorf("write nginx config to %s: %w", configPath, err)
 	}
 
 	// Enable site by creating symlink
 	enabledPath := "/etc/nginx/sites-enabled/" + destHost
-	_ = os.Remove(enabledPath)
-	if err := os.Symlink(configPath, enabledPath); err != nil {
+	_, err = runCapture("", "docker", "run", "--rm", "--network=host", "-v", "/etc/nginx:/etc/nginx", "alpine", "sh", "-c",
+		fmt.Sprintf("rm -f %s && ln -s %s %s", enabledPath, configPath, enabledPath))
+	if err != nil {
 		return fmt.Errorf("symlink nginx config from %s to %s: %w", configPath, enabledPath, err)
 	}
 
 	// Test nginx config
-	testOut, err := runCapture("", "nginx", "-t")
+	testOut, err := runCapture("", "docker", "run", "--rm", "--network=host", "-v", "/etc/nginx:/etc/nginx", "alpine", "sh", "-c", "nginx -t")
 	if err != nil {
 		return fmt.Errorf("nginx config test failed: %w\noutput: %s", err, testOut)
 	}
 
 	// Reload nginx
-	reloadOut, err := runCapture("", "nginx", "-s", "reload")
+	reloadOut, err := runCapture("", "docker", "run", "--rm", "--network=host", "-v", "/etc/nginx:/etc/nginx", "alpine", "sh", "-c", "nginx -s reload")
 	if err != nil {
 		return fmt.Errorf("nginx reload failed: %w\noutput: %s", err, reloadOut)
 	}
