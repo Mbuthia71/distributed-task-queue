@@ -142,8 +142,8 @@ func calculateCost(resourceType string, quantity float64, unit string) int {
 	return 0
 }
 
-// GetUsageStats retrieves usage statistics for an organization in a period
-func (pg *PostgresStore) GetUsageStats(ctx context.Context, orgID string, periodStart, periodEnd time.Time) (map[string]float64, error) {
+// GetUsageStatsByPeriod retrieves usage statistics for an organization in a period
+func (pg *PostgresStore) GetUsageStatsByPeriod(ctx context.Context, orgID string, periodStart, periodEnd time.Time) (map[string]float64, error) {
 	query := `
 		SELECT resource_type, SUM(quantity) as total_quantity, SUM(cost_in_cents) as total_cost
 		FROM usage_records

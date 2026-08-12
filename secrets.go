@@ -113,9 +113,9 @@ func IsSecret(key string) bool {
 	return false
 }
 
-// DecryptMap decrypts all values in a map[string]string that are encrypted
+// DecryptSecretsMap decrypts all values in a map[string]string that are encrypted
 // Returns a new map with decrypted values, leaving non-encrypted values as-is
-func DecryptMap(input map[string]string) (map[string]string, error) {
+func DecryptSecretsMap(input map[string]string) (map[string]string, error) {
 	sm, err := NewSecretsManagerFromEnv()
 	if err != nil {
 		// If secrets key is not set, return the map as-is (backward compatibility)
@@ -136,9 +136,9 @@ func DecryptMap(input map[string]string) (map[string]string, error) {
 	return result, nil
 }
 
-// EncryptMap encrypts all values in a map[string]string that match secret patterns
+// EncryptSecretsMap encrypts all values in a map[string]string that match secret patterns
 // Returns a new map with encrypted values for secrets, plain values for non-secrets
-func EncryptMap(input map[string]string) (map[string]string, error) {
+func EncryptSecretsMap(input map[string]string) (map[string]string, error) {
 	sm, err := NewSecretsManagerFromEnv()
 	if err != nil {
 		// If secrets key is not set, return the map as-is
