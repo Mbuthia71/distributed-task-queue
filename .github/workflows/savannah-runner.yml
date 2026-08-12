@@ -221,7 +221,7 @@ jobs:
               'FROM node:18-alpine AS builder' \
               'WORKDIR /app' \
               'COPY package*.json ./' \
-              'RUN npm ci' \
+              'RUN npm install --legacy-peer-deps' \
               'COPY . .' \
               'RUN npm run build' \
               '' \
@@ -230,7 +230,7 @@ jobs:
               'ENV NODE_ENV=production' \
               'COPY --from=builder /app/.output ./.output' \
               'COPY --from=builder /app/package*.json ./' \
-              'RUN npm ci --omit=dev' \
+              'RUN npm install --legacy-peer-deps --omit=dev' \
               'EXPOSE 8080' \
               'ENV PORT=8080' \
               'CMD ["node", ".output/server/index.mjs"]' \
