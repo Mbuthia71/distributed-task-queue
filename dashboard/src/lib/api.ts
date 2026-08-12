@@ -55,7 +55,8 @@ export const api = {
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${clerkToken}` },
       credentials: 'include',
     })
-    const data = await res.json().catch(() => null)
+    const text = await res.text()
+    const data = text ? JSON.parse(text) : null
     if (!res.ok) throw new Error(data?.error || `HTTP ${res.status}`)
     return data as AuthResponse
   },
