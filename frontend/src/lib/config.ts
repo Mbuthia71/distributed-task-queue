@@ -26,10 +26,17 @@ export async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> 
       ...(init?.headers ?? {}),
     },
   });
+  const text = await res.text();
   if (!res.ok) {
-    const message = await res.text().catch(() => res.statusText);
+    let message = text;
+    try {
+      const parsed = text ? JSON.parse(text) : null;
+      message = parsed?.error || message;
+    } catch {
+      // response body wasn't JSON; fall back to raw text
+    }
     throw new Error(message || `Request failed with ${res.status}`);
   }
-  if (res.status === 204) return undefined as T;
-  return (await res.json()) as T;
+  if (!text) return undefined as T;
+  return JSON.parse(text) as T;
 }
