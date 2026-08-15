@@ -38,7 +38,7 @@ func DefaultWAFConfig() *WAFConfig {
 		AllowedIPs:             make(map[string]bool),
 		BlockedCountries:       make(map[string]bool),
 		AllowedCountries:       make(map[string]bool),
-		RateLimitPerIP:         100,
+		RateLimitPerIP:         1000, // Increased from 100
 		RateLimitPerIPWindow:   time.Minute,
 	}
 }

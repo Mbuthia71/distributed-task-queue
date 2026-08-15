@@ -61,10 +61,29 @@ func NewServer(queue Queue, store JobStore, tenants TenantStore, sessions *Sessi
 func (s *Server) DeploymentLogHub() *DeploymentLogHub { return s.deploymentLogHub }
 
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	slog.Info("request received", "method", r.Method, "path", r.URL.Path, "remote", r.RemoteAddr)
-	// Temporarily bypass all middleware for debugging
-	slog.Info("bypassing all middleware for debugging", "path", r.URL.Path)
-	s.mux.ServeHTTP(w, r)
+	// Apply security middleware chain
+	// 1. Security headers (always applied first)
+	s.securityHeaders.Middleware(func(w http.ResponseWriter, r *http.Request) {
+		// 2. WAF protection
+		s.waf.Middleware(func(w http.ResponseWriter, r *http.Request) {
+			// 3. Bot detection
+			s.botDetection.Middleware(func(w http.ResponseWriter, r *http.Request) {
+				// 4. Anomaly detection
+				s.anomalyDetection.Middleware(func(w http.ResponseWriter, r *http.Request) {
+					// 5. Geographic blocking
+					s.geoBlocking.Middleware(func(w http.ResponseWriter, r *http.Request) {
+						// 6. ML threat detection
+						s.mlThreatDetection.Middleware(func(w http.ResponseWriter, r *http.Request) {
+							// 7. CORS handling
+							s.handleCORS(w, r, func(w http.ResponseWriter, r *http.Request) {
+								s.mux.ServeHTTP(w, r)
+							})
+						})
+					})
+				})
+			})
+		})
+	})(w, r)
 }
 
 func (s *Server) handleCORS(w http.ResponseWriter, r *http.Request, next http.HandlerFunc) {
@@ -369,33 +388,25 @@ func (s *Server) handleRegister(w http.ResponseWriter, r *http.Request) {
 // POST /auth/login
 // Body: { "email":"...", "password":"..." }
 func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
-	slog.Info("handleLogin called", "method", r.Method, "path", r.URL.Path)
-	bodyBytes, _ := io.ReadAll(r.Body)
-	slog.Info("raw body bytes", "hex", fmt.Sprintf("%x", bodyBytes), "len", len(bodyBytes))
 	var body struct {
 		Email    string `json:"email"`
 		Password string `json:"password"`
 	}
-	if err := json.Unmarshal(bodyBytes, &body); err != nil {
-		slog.Error("failed to decode login body", "error", err)
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 		writeErr(w, http.StatusBadRequest, "invalid JSON")
 		return
 	}
-	slog.Info("login attempt", "email", body.Email)
 	user, err := s.tenants.GetUserByEmail(body.Email)
 	if err != nil {
-		slog.Error("user not found", "email", body.Email, "error", err)
 		writeErr(w, http.StatusUnauthorized, "invalid credentials")
 		return
 	}
 	if err := CheckPassword(user.PasswordHash, body.Password); err != nil {
-		slog.Error("password check failed", "email", body.Email, "error", err)
 		writeErr(w, http.StatusUnauthorized, "invalid credentials")
 		return
 	}
 	token, err := IssueToken(user)
 	if err != nil {
-		slog.Error("failed to issue token", "error", err)
 		writeErr(w, http.StatusInternalServerError, "token error")
 		return
 	}
@@ -403,7 +414,6 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		s.sessions.SetCookie(w, sid)
 	}
 	org, _ := s.tenants.GetOrgByID(user.OrgID)
-	slog.Info("login successful", "email", body.Email, "token_issued", token != "")
 	writeJSON(w, http.StatusOK, map[string]any{"token": token, "user": user, "org": org})
 }
 
