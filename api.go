@@ -64,10 +64,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	slog.Info("request received", "method", r.Method, "path", r.URL.Path, "remote", r.RemoteAddr)
 	// Temporarily bypass all middleware for debugging
 	slog.Info("bypassing all middleware for debugging", "path", r.URL.Path)
-	s.handleCORS(w, r, func(w http.ResponseWriter, r *http.Request) {
-		slog.Info("routing to mux", "path", r.URL.Path)
-		s.mux.ServeHTTP(w, r)
-	})
+	s.mux.ServeHTTP(w, r)
 }
 
 func (s *Server) handleCORS(w http.ResponseWriter, r *http.Request, next http.HandlerFunc) {
