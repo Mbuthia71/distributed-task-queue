@@ -97,7 +97,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
     // Rehydrate from backend if we have a token but no session in storage
     apiFetch<{ user: { email: string; role: string }; org: { name: string } }>("/auth/me")
-      .then(({ user, org }) => {
+      .then((res) => {
+        if (!res?.user || !res?.org) throw new Error("Invalid session data");
+        const { user, org } = res;
         const { name, initials } = deriveNameAndInitials(user.email);
         const session: SessionUser = {
           name,
@@ -127,7 +129,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         method: "POST",
         body: JSON.stringify({ email, password }),
       });
-      if (!res?.token) throw new Error("Authentication failed");
+      if (!res?.token || !res?.user || !res?.org) throw new Error("Authentication failed");
       persistToken(res.token, remember);
       const { name, initials } = deriveNameAndInitials(res.user.email);
       const session: SessionUser = {
@@ -161,7 +163,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         method: "POST",
         body: JSON.stringify({ org_name: orgName, email, password }),
       });
-      if (!res?.token) throw new Error("Registration failed");
+      if (!res?.token || !res?.user || !res?.org) throw new Error("Registration failed");
       persistToken(res.token, remember);
       const { name, initials } = deriveNameAndInitials(res.user.email);
       const session: SessionUser = {
@@ -194,7 +196,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       "/auth/clerk-exchange",
       { method: "POST", headers: { Authorization: `Bearer ${clerkToken}` } },
     );
-    if (!res?.token) throw new Error("Token exchange failed");
+    if (!res?.token || !res?.user || !res?.org) throw new Error("Token exchange failed");
     persistToken(res.token, remember);
     const { name, initials } = deriveNameAndInitials(res.user.email);
     const session: SessionUser = {

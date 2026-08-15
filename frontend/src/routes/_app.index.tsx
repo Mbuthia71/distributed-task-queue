@@ -94,7 +94,9 @@ function StatCard({
 function Dashboard() {
   const { user } = useAuth();
   const { data: dashboard } = useApiData(getDashboard, mockDashboard, []);
-  const buildPct = dashboard?.buildMinutesIncluded
+  const { data: deploymentApprovals } = useApiData(listApprovals, mockApprovals, []);
+  const approvals = deploymentApprovals ?? [];
+  const buildPct = dashboard?.buildMinutesIncluded && dashboard?.buildMinutesUsed
     ? (dashboard.buildMinutesUsed / dashboard.buildMinutesIncluded) * 100
     : 0;
 
@@ -266,7 +268,7 @@ function Dashboard() {
           <div>
             <SectionLabel>Pending deployment approvals</SectionLabel>
             <div className="text-base font-semibold">
-              {deploymentApprovals.length} deployments awaiting your sign-off
+              {approvals.length} deployments awaiting your sign-off
             </div>
           </div>
         </div>
@@ -282,7 +284,7 @@ function Dashboard() {
               </tr>
             </thead>
             <tbody>
-              {deploymentApprovals.map((a) => (
+              {approvals.map((a) => (
                 <tr key={a.id} className="border-b border-border last:border-0">
                   <td className="px-6 py-4 text-foreground">{a.initiator}</td>
                   <td className="px-6 py-4">
