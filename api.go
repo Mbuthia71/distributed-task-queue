@@ -9,6 +9,7 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"strconv"
 	"strings"
 	"time"
 
@@ -1464,12 +1465,16 @@ func (s *Server) handleMapboxProxy(w http.ResponseWriter, r *http.Request) {
 
 func writeJSON(w http.ResponseWriter, code int, v any) {
 	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(code)
-	if err := json.NewEncoder(w).Encode(v); err != nil {
-		slog.Error("failed to write JSON response", "error", err)
+	data, err := json.Marshal(v)
+	if err != nil {
+		slog.Error("failed to marshal JSON response", "error", err)
+		w.WriteHeader(http.StatusInternalServerError)
+		return
 	}
-	if f, ok := w.(http.Flusher); ok {
-		f.Flush()
+	w.Header().Set("Content-Length", strconv.Itoa(len(data)))
+	w.WriteHeader(code)
+	if _, err := w.Write(data); err != nil {
+		slog.Error("failed to write JSON response body", "error", err)
 	}
 }
 
