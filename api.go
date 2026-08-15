@@ -370,11 +370,13 @@ func (s *Server) handleRegister(w http.ResponseWriter, r *http.Request) {
 // Body: { "email":"...", "password":"..." }
 func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	slog.Info("handleLogin called", "method", r.Method, "path", r.URL.Path)
+	bodyBytes, _ := io.ReadAll(r.Body)
+	slog.Info("raw body bytes", "hex", fmt.Sprintf("%x", bodyBytes), "len", len(bodyBytes))
 	var body struct {
 		Email    string `json:"email"`
 		Password string `json:"password"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+	if err := json.Unmarshal(bodyBytes, &body); err != nil {
 		slog.Error("failed to decode login body", "error", err)
 		writeErr(w, http.StatusBadRequest, "invalid JSON")
 		return
