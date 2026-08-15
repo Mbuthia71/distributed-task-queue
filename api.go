@@ -65,16 +65,22 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// Apply security middleware chain
 	// 1. Security headers (always applied first)
 	s.securityHeaders.Middleware(func(w http.ResponseWriter, r *http.Request) {
+		slog.Info("passed security headers", "path", r.URL.Path)
 		// 2. WAF protection
 		s.waf.Middleware(func(w http.ResponseWriter, r *http.Request) {
+			slog.Info("passed WAF", "path", r.URL.Path)
 			// 3. Bot detection
 			s.botDetection.Middleware(func(w http.ResponseWriter, r *http.Request) {
+				slog.Info("passed bot detection", "path", r.URL.Path)
 				// 4. Anomaly detection
 				s.anomalyDetection.Middleware(func(w http.ResponseWriter, r *http.Request) {
+					slog.Info("passed anomaly detection", "path", r.URL.Path)
 					// 5. Geographic blocking
 					s.geoBlocking.Middleware(func(w http.ResponseWriter, r *http.Request) {
+						slog.Info("passed geo blocking", "path", r.URL.Path)
 						// 6. ML threat detection
 						s.mlThreatDetection.Middleware(func(w http.ResponseWriter, r *http.Request) {
+							slog.Info("passed ML threat detection", "path", r.URL.Path)
 							// 7. CORS handling
 							s.handleCORS(w, r, func(w http.ResponseWriter, r *http.Request) {
 								slog.Info("routing to mux", "path", r.URL.Path)
