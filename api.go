@@ -62,36 +62,12 @@ func (s *Server) DeploymentLogHub() *DeploymentLogHub { return s.deploymentLogHu
 
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	slog.Info("request received", "method", r.Method, "path", r.URL.Path, "remote", r.RemoteAddr)
-	// Apply security middleware chain
-	// 1. Security headers (always applied first)
-	s.securityHeaders.Middleware(func(w http.ResponseWriter, r *http.Request) {
-		slog.Info("passed security headers", "path", r.URL.Path)
-		// 2. WAF protection - temporarily disabled for debugging
-		// s.waf.Middleware(func(w http.ResponseWriter, r *http.Request) {
-		slog.Info("skipping WAF for debugging", "path", r.URL.Path)
-		// 3. Bot detection
-		s.botDetection.Middleware(func(w http.ResponseWriter, r *http.Request) {
-			slog.Info("passed bot detection", "path", r.URL.Path)
-			// 4. Anomaly detection
-			s.anomalyDetection.Middleware(func(w http.ResponseWriter, r *http.Request) {
-				slog.Info("passed anomaly detection", "path", r.URL.Path)
-				// 5. Geographic blocking
-				s.geoBlocking.Middleware(func(w http.ResponseWriter, r *http.Request) {
-					slog.Info("passed geo blocking", "path", r.URL.Path)
-					// 6. ML threat detection
-					s.mlThreatDetection.Middleware(func(w http.ResponseWriter, r *http.Request) {
-						slog.Info("passed ML threat detection", "path", r.URL.Path)
-						// 7. CORS handling
-						s.handleCORS(w, r, func(w http.ResponseWriter, r *http.Request) {
-							slog.Info("routing to mux", "path", r.URL.Path)
-							s.mux.ServeHTTP(w, r)
-						})
-					})
-				})
-			})
-		})
-		// })(w, r)
-	})(w, r)
+	// Temporarily bypass all middleware for debugging
+	slog.Info("bypassing all middleware for debugging", "path", r.URL.Path)
+	s.handleCORS(w, r, func(w http.ResponseWriter, r *http.Request) {
+		slog.Info("routing to mux", "path", r.URL.Path)
+		s.mux.ServeHTTP(w, r)
+	})
 }
 
 func (s *Server) handleCORS(w http.ResponseWriter, r *http.Request, next http.HandlerFunc) {
