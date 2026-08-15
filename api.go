@@ -388,25 +388,31 @@ func (s *Server) handleRegister(w http.ResponseWriter, r *http.Request) {
 // POST /auth/login
 // Body: { "email":"...", "password":"..." }
 func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
+	slog.Info("handleLogin called", "method", r.Method, "path", r.URL.Path)
 	var body struct {
 		Email    string `json:"email"`
 		Password string `json:"password"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		slog.Error("failed to decode login body", "error", err)
 		writeErr(w, http.StatusBadRequest, "invalid JSON")
 		return
 	}
+	slog.Info("login attempt", "email", body.Email)
 	user, err := s.tenants.GetUserByEmail(body.Email)
 	if err != nil {
+		slog.Error("user not found", "email", body.Email, "error", err)
 		writeErr(w, http.StatusUnauthorized, "invalid credentials")
 		return
 	}
 	if err := CheckPassword(user.PasswordHash, body.Password); err != nil {
+		slog.Error("password check failed", "email", body.Email, "error", err)
 		writeErr(w, http.StatusUnauthorized, "invalid credentials")
 		return
 	}
 	token, err := IssueToken(user)
 	if err != nil {
+		slog.Error("failed to issue token", "error", err)
 		writeErr(w, http.StatusInternalServerError, "token error")
 		return
 	}
@@ -414,6 +420,7 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		s.sessions.SetCookie(w, sid)
 	}
 	org, _ := s.tenants.GetOrgByID(user.OrgID)
+	slog.Info("login successful", "email", body.Email, "token_issued", token != "")
 	writeJSON(w, http.StatusOK, map[string]any{"token": token, "user": user, "org": org})
 }
 
