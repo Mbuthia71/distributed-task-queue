@@ -61,6 +61,7 @@ func NewServer(queue Queue, store JobStore, tenants TenantStore, sessions *Sessi
 func (s *Server) DeploymentLogHub() *DeploymentLogHub { return s.deploymentLogHub }
 
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	slog.Info("request received", "method", r.Method, "path", r.URL.Path, "remote", r.RemoteAddr)
 	// Apply security middleware chain
 	// 1. Security headers (always applied first)
 	s.securityHeaders.Middleware(func(w http.ResponseWriter, r *http.Request) {
@@ -76,6 +77,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 						s.mlThreatDetection.Middleware(func(w http.ResponseWriter, r *http.Request) {
 							// 7. CORS handling
 							s.handleCORS(w, r, func(w http.ResponseWriter, r *http.Request) {
+								slog.Info("routing to mux", "path", r.URL.Path)
 								s.mux.ServeHTTP(w, r)
 							})
 						})
