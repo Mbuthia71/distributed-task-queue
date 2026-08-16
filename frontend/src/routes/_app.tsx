@@ -21,15 +21,12 @@ import {
   Terminal,
   Menu,
 } from "lucide-react";
-import logoUrl from "@/assets/savannah-cloud-logo.png";
 import {
   Sidebar,
   SidebarContent,
-  SidebarFooter,
   SidebarGroup,
   SidebarGroupContent,
   SidebarGroupLabel,
-  SidebarHeader,
   SidebarInset,
   SidebarMenu,
   SidebarMenuButton,
@@ -174,13 +171,6 @@ function AppLayout() {
 
         {/* Sidebar */}
         <Sidebar collapsible="icon" className="border-r border-border/50 bg-background/95 backdrop-blur-xl">
-          <SidebarHeader className="neu-raised border-b border-border/50 p-4">
-            <Link to="/" className="flex items-center gap-3">
-              <img src={logoUrl} alt="Savannah Cloud" className="h-9 w-auto" />
-              <span className="text-lg font-bold text-foreground">Savannah Cloud</span>
-            </Link>
-          </SidebarHeader>
-
           <SidebarContent className="p-3">
             <SidebarGroup>
               <SidebarGroupLabel className="px-3 py-2 text-xs font-bold uppercase tracking-wider text-muted-foreground">
@@ -208,18 +198,6 @@ function AppLayout() {
               </SidebarGroupContent>
             </SidebarGroup>
           </SidebarContent>
-
-          <SidebarFooter className="neu-raised border-t border-border/50 p-4">
-            <div className="space-y-2">
-              <div className="flex items-center gap-2">
-                <span className="size-2 rounded-full bg-success" />
-                <span className="text-sm font-semibold text-foreground">Edge Network</span>
-              </div>
-              <div className="text-xs text-muted-foreground">
-                99.98% uptime · 12 regions
-              </div>
-            </div>
-          </SidebarFooter>
         </Sidebar>
 
         {/* Main */}
