@@ -228,6 +228,73 @@ export const setDeploymentDomain = (id: string, domain: string): Promise<void> =
 export const deleteDeploymentDomain = (id: string): Promise<void> =>
   apiFetch<void>(`/deployments/${id}/domain`, { method: "DELETE" });
 
+export const verifyDeploymentDomain = (id: string): Promise<{ status: string }> =>
+  apiFetch<{ status: string }>(`/deployments/${id}/domain/verify`, { method: "POST" });
+
+// Raw deployment shape as returned directly by the Go API (snake_case, lowercase
+// status), distinct from the mock `Deployment` type used by the list view.
+export interface RawDeployment {
+  id: string;
+  org_id: string;
+  name: string;
+  repo: string;
+  branch: string;
+  slug: string;
+  framework?: string;
+  status: "queued" | "building" | "live" | "failed";
+  url: string;
+  build_logs?: string;
+  commit_sha: string;
+  job_id: string;
+  env_vars?: Record<string, string>;
+  custom_domain?: string;
+  custom_domain_verified: boolean;
+  custom_domain_ssl: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export const getDeployment = (id: string): Promise<RawDeployment> =>
+  apiFetch<RawDeployment>(`/deployments/${id}`);
+
+export const updateDeployment = (
+  id: string,
+  updates: { name?: string; framework?: string }
+): Promise<RawDeployment> =>
+  apiFetch<RawDeployment>(`/deployments/${id}`, {
+    method: "PUT",
+    body: JSON.stringify(updates),
+  });
+
+export const getDeploymentHistory = async (id: string): Promise<RawDeployment[]> => {
+  const result = await apiFetch<RawDeployment[]>(`/deployments/${id}/history`);
+  return result || [];
+};
+
+export const rollbackDeployment = (id: string, targetCommitSHA: string): Promise<{ status: string; job_id: string }> =>
+  apiFetch<{ status: string; job_id: string }>(`/deployments/${id}/rollback`, {
+    method: "POST",
+    body: JSON.stringify({ target_commit_sha: targetCommitSHA }),
+  });
+
+export interface DeploymentMetricsPoint {
+  id: string;
+  deployment_id: string;
+  org_id: string;
+  cpu_percent: number;
+  memory_mb: number;
+  memory_percent: number;
+  disk_mb: number;
+  network_in_mb: number;
+  network_out_mb: number;
+  timestamp: string;
+}
+
+export const getDeploymentMetrics = async (id: string): Promise<DeploymentMetricsPoint[]> => {
+  const result = await apiFetch<DeploymentMetricsPoint[]>(`/deployments/${id}/metrics`);
+  return result || [];
+};
+
 // ---- Stacks (multi-service deployments sharing a Docker network) ----
 export interface StackServiceInput {
   name: string;
