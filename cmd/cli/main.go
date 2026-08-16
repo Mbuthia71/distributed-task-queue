@@ -110,8 +110,6 @@ Use 'savannah [command] -h' for more information about a command.
 }
 
 func handleSMS(args []string) {
-	fs := flag.NewFlagSet("sms", flag.ExitOnError)
-	
 	if len(args) == 0 {
 		fmt.Println("sms: send SMS messages")
 		fmt.Println("\nUsage: savannah sms [subcommand] [options]")
@@ -172,8 +170,6 @@ func sendSMS(args []string) {
 }
 
 func handleEmail(args []string) {
-	fs := flag.NewFlagSet("email", flag.ExitOnError)
-	
 	if len(args) == 0 {
 		fmt.Println("email: send emails")
 		fmt.Println("\nUsage: savannah email [subcommand] [options]")
@@ -477,9 +473,10 @@ func createKey(args []string) {
 	}
 
 	fmt.Printf("✓ API key created\n")
-	fmt.Printf("  Name: %s\n", newKey.Name)
-	fmt.Printf("  Prefix: %s\n", newKey.Prefix)
-	fmt.Printf("  Scopes: %v\n", newKey.Scopes)
+	fmt.Printf("  Name: %s\n", newKey.Key.Name)
+	fmt.Printf("  Prefix: %s\n", newKey.Key.Prefix)
+	fmt.Printf("  Scopes: %v\n", newKey.Key.Scopes)
+	fmt.Printf("  Key: %s\n", newKey.RawKey)
 	fmt.Printf("\n⚠️  Save this key somewhere safe - it will only be shown once!\n")
 }
 

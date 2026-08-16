@@ -61,22 +61,31 @@ func NewServer(queue Queue, store JobStore, tenants TenantStore, sessions *Sessi
 func (s *Server) DeploymentLogHub() *DeploymentLogHub { return s.deploymentLogHub }
 
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	slog.Info("DEBUG entry", "path", r.URL.Path)
 	// Apply security middleware chain
 	// 1. Security headers (always applied first)
 	s.securityHeaders.Middleware(func(w http.ResponseWriter, r *http.Request) {
+		slog.Info("DEBUG after securityHeaders", "path", r.URL.Path)
 		// 2. WAF protection
 		s.waf.Middleware(func(w http.ResponseWriter, r *http.Request) {
+			slog.Info("DEBUG after waf", "path", r.URL.Path)
 			// 3. Bot detection
 			s.botDetection.Middleware(func(w http.ResponseWriter, r *http.Request) {
+				slog.Info("DEBUG after botDetection", "path", r.URL.Path)
 				// 4. Anomaly detection
 				s.anomalyDetection.Middleware(func(w http.ResponseWriter, r *http.Request) {
+					slog.Info("DEBUG after anomalyDetection", "path", r.URL.Path)
 					// 5. Geographic blocking
 					s.geoBlocking.Middleware(func(w http.ResponseWriter, r *http.Request) {
+						slog.Info("DEBUG after geoBlocking", "path", r.URL.Path)
 						// 6. ML threat detection
 						s.mlThreatDetection.Middleware(func(w http.ResponseWriter, r *http.Request) {
+							slog.Info("DEBUG after mlThreatDetection", "path", r.URL.Path)
 							// 7. CORS handling
 							s.handleCORS(w, r, func(w http.ResponseWriter, r *http.Request) {
+								slog.Info("DEBUG after CORS, calling mux", "path", r.URL.Path)
 								s.mux.ServeHTTP(w, r)
+								slog.Info("DEBUG mux returned", "path", r.URL.Path)
 							})
 						})
 					})
@@ -1471,9 +1480,12 @@ func writeJSON(w http.ResponseWriter, code int, v any) {
 		w.WriteHeader(http.StatusInternalServerError)
 		return
 	}
+	slog.Info("DEBUG writeJSON writing", "len", len(data), "code", code)
 	w.Header().Set("Content-Length", strconv.Itoa(len(data)))
 	w.WriteHeader(code)
-	if _, err := w.Write(data); err != nil {
+	n, err := w.Write(data)
+	slog.Info("DEBUG writeJSON wrote", "n", n, "err", err)
+	if err != nil {
 		slog.Error("failed to write JSON response body", "error", err)
 	}
 }
