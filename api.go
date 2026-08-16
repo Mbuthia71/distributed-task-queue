@@ -9,6 +9,7 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"runtime/debug"
 	"strconv"
 	"strings"
 	"time"
@@ -61,6 +62,12 @@ func NewServer(queue Queue, store JobStore, tenants TenantStore, sessions *Sessi
 func (s *Server) DeploymentLogHub() *DeploymentLogHub { return s.deploymentLogHub }
 
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	defer func() {
+		if rec := recover(); rec != nil {
+			slog.Error("DEBUG PANIC RECOVERED", "recover", fmt.Sprintf("%v", rec), "stack", string(debug.Stack()))
+			writeErr(w, http.StatusInternalServerError, fmt.Sprintf("panic: %v", rec))
+		}
+	}()
 	slog.Info("DEBUG entry", "path", r.URL.Path)
 	// Apply security middleware chain
 	// 1. Security headers (always applied first)
