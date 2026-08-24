@@ -434,8 +434,7 @@ GET  /mcp/sse  # SSE stream
 │   ├── server/main.go       # API server entry point — wires all services
 │   ├── cli/                 # CLI tool for deployments and job management
 │   └── console/             # Console/admin UI entry point
-├── dashboard/src/           # React 18 + TypeScript + Tailwind frontend
-├── frontend/                # Alternative frontend implementation
+├── frontend/                # React + TypeScript + TanStack Start console frontend
 ├── api.go                   # HTTP router + all endpoint handlers
 ├── console_api.go           # Console API adapter (camelCase responses)
 ├── deploy.go                # Framework detection + full build/deploy pipeline

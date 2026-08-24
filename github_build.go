@@ -3,6 +3,7 @@ package taskqueue
 import (
 	"archive/zip"
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -12,6 +13,9 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"github.com/aws/aws-sdk-go-v2/aws"
+	"github.com/aws/aws-sdk-go-v2/service/s3"
 )
 
 // GitHubBuildResult holds the build output.
@@ -117,9 +121,11 @@ func (b *GitHubActionsBuilder) Build() (*GitHubBuildResult, error) {
 	}
 	b.logf("GitHub Actions build complete ✓")
 
-	// 7. Download artifact
-	b.logf("Downloading build artifact…")
-	artifactData, _, err := b.downloadArtifact(runID)
+	// 7. Download artifact from R2 (build output is uploaded there by the runner
+	// workflow instead of GitHub Actions artifact storage, to avoid filling up
+	// GitHub's storage quota).
+	b.logf("Downloading build artifact from R2…")
+	artifactData, err := b.downloadArtifactFromR2(runID)
 	if err != nil {
 		return nil, fmt.Errorf("download artifact: %w", err)
 	}
@@ -127,7 +133,7 @@ func (b *GitHubActionsBuilder) Build() (*GitHubBuildResult, error) {
 	result := &GitHubBuildResult{BuildMode: b.buildMode}
 
 	if b.buildMode == "docker" {
-		// GitHub Actions artifacts are always zip files - extract to get the docker image tar
+		// The runner uploads the raw docker image tar directly (no zip wrapper).
 		tempDir, err := os.MkdirTemp("", "sc-docker-artifact-*")
 		if err != nil {
 			return nil, fmt.Errorf("mktemp: %w", err)
@@ -135,48 +141,16 @@ func (b *GitHubActionsBuilder) Build() (*GitHubBuildResult, error) {
 		// Note: Do NOT defer cleanup here - the deployer needs to use the tar file
 		// Cleanup will happen in deploy.go after docker load
 		result.TempDir = tempDir
-		if err := extractZip(artifactData, tempDir); err != nil {
-			return nil, fmt.Errorf("extract docker artifact: %w", err)
+		tarPath := filepath.Join(tempDir, "image.tar")
+		if err := os.WriteFile(tarPath, artifactData, 0o644); err != nil {
+			return nil, fmt.Errorf("write docker tar: %w", err)
 		}
-		// List what we extracted for debugging
-		b.logf(fmt.Sprintf("Extracted docker artifact to %s", tempDir))
-		filepath.Walk(tempDir, func(path string, info os.FileInfo, err error) error {
-			if err != nil {
-				return err
-			}
-			if !info.IsDir() {
-				b.logf(fmt.Sprintf("  Found file: %s (size: %d)", path, info.Size()))
-			}
-			return nil
-		})
-		// Find the tar file in the extracted directory
-		var tarPath string
-		err = filepath.Walk(tempDir, func(path string, info os.FileInfo, err error) error {
-			if err != nil {
-				return err
-			}
-			if !info.IsDir() && strings.HasSuffix(path, ".tar") {
-				tarPath = path
-				return filepath.SkipAll
-			}
-			return nil
-		})
-		if err != nil {
-			return nil, fmt.Errorf("find docker tar: %w", err)
-		}
-		if tarPath == "" {
-			return nil, fmt.Errorf("no .tar file found in docker artifact")
-		}
-		// Verify the tar file exists and has content
-		stat, err := os.Stat(tarPath)
-		if err != nil {
-			return nil, fmt.Errorf("stat tar file: %w", err)
-		}
-		if stat.Size() == 0 {
+		if len(artifactData) == 0 {
 			return nil, fmt.Errorf("tar file is empty: %s", tarPath)
 		}
 		result.ImageTarPath = tarPath
-		b.logf(fmt.Sprintf("Docker image tar found at %s (size: %d)", result.ImageTarPath, stat.Size()))
+		b.logf(fmt.Sprintf("Docker image tar downloaded to %s (size: %d)", result.ImageTarPath, len(artifactData)))
+		b.deleteR2Artifact(runID)
 	} else {
 		// Extract static site zip to temp dir
 		destDir, err := os.MkdirTemp("", "sc-gha-dist-*")
@@ -189,6 +163,7 @@ func (b *GitHubActionsBuilder) Build() (*GitHubBuildResult, error) {
 		}
 		result.DistDir = destDir
 		b.logf("Artifact extracted ✓")
+		b.deleteR2Artifact(runID)
 	}
 
 	return result, nil
@@ -487,49 +462,68 @@ func (b *GitHubActionsBuilder) waitForCompletion(runID int64, timeout time.Durat
 	return fmt.Errorf("timed out waiting for GitHub Actions build after %s", timeout)
 }
 
-func (b *GitHubActionsBuilder) downloadArtifact(runID int64) ([]byte, string, error) {
-	url := fmt.Sprintf("https://api.github.com/repos/%s/%s/actions/runs/%d/artifacts",
-		b.runnerOwner(), b.runnerRepo(), runID)
-	var resp struct {
-		Artifacts []struct {
-			ID   int64  `json:"id"`
-			Name string `json:"name"`
-		} `json:"artifacts"`
+// r2ArtifactKey returns the R2 object key the runner workflow uploads the build
+// output to for a given run. Static builds upload a zipped dist/ dir; docker
+// builds upload the raw `docker save` tar.
+func (b *GitHubActionsBuilder) r2ArtifactKey(runID int64) string {
+	if b.buildMode == "docker" {
+		return fmt.Sprintf("builds/%d/image.tar", runID)
 	}
-	if err := b.ghGet(url, &resp); err != nil {
-		return nil, "", err
-	}
-	var artifactID int64
-	var artifactName string
-	for _, a := range resp.Artifacts {
-		// Support both 'dist' (static) and 'docker-image' (docker) artifacts
-		if a.Name == "dist" || a.Name == "docker-image" {
-			artifactID = a.ID
-			artifactName = a.Name
-			break
-		}
-	}
-	if artifactID == 0 {
-		return nil, "", fmt.Errorf("no 'dist' or 'docker-image' artifact found in run %d", runID)
-	}
+	return fmt.Sprintf("builds/%d/dist.zip", runID)
+}
 
-	// Download redirect
-	dlURL := fmt.Sprintf("https://api.github.com/repos/%s/%s/actions/artifacts/%d/zip",
-		b.runnerOwner(), b.runnerRepo(), artifactID)
-	req, _ := http.NewRequest("GET", dlURL, nil)
-	req.Header.Set("Authorization", "token "+b.token)
-	req.Header.Set("Accept", "application/vnd.github+json")
-	req.Header.Set("Accept-Encoding", "identity")
-	req.Header.Set("User-Agent", "Savannah-Cloud/1.0")
-	req.Header.Set("X-GitHub-Api-Version", "2022-11-28")
-	client := &http.Client{Timeout: 5 * time.Minute}
-	res, err := client.Do(req)
-	if err != nil {
-		return nil, "", err
+// downloadArtifactFromR2 fetches the build output uploaded by the runner
+// workflow directly from Cloudflare R2, bypassing GitHub Actions artifact
+// storage entirely (which has limited quota and was filling up).
+func (b *GitHubActionsBuilder) downloadArtifactFromR2(runID int64) ([]byte, error) {
+	client := NewR2Client()
+	if client == nil {
+		return nil, fmt.Errorf("R2 client not configured (missing R2_ENDPOINT/R2_ACCESS_KEY_ID/R2_SECRET_ACCESS_KEY)")
 	}
-	defer res.Body.Close()
-	data, err := io.ReadAll(res.Body)
-	return data, artifactName, err
+	key := b.r2ArtifactKey(runID)
+	bucket := R2Bucket()
+
+	var data []byte
+	err := retryWithBackoff(6, 2*time.Second, 15*time.Second, func() error {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+		defer cancel()
+		out, err := client.GetObject(ctx, &s3.GetObjectInput{
+			Bucket: aws.String(bucket),
+			Key:    aws.String(key),
+		})
+		if err != nil {
+			// The runner may still be uploading; retry until it lands.
+			return fmt.Errorf("get object s3://%s/%s: %w", bucket, key, err)
+		}
+		defer out.Body.Close()
+		data, err = io.ReadAll(out.Body)
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	if len(data) == 0 {
+		return nil, fmt.Errorf("empty artifact downloaded from s3://%s/%s", bucket, key)
+	}
+	return data, nil
+}
+
+// deleteR2Artifact best-effort removes the build artifact from R2 once it has
+// been successfully downloaded, so temporary build output doesn't accumulate.
+func (b *GitHubActionsBuilder) deleteR2Artifact(runID int64) {
+	client := NewR2Client()
+	if client == nil {
+		return
+	}
+	key := b.r2ArtifactKey(runID)
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	if _, err := client.DeleteObject(ctx, &s3.DeleteObjectInput{
+		Bucket: aws.String(R2Bucket()),
+		Key:    aws.String(key),
+	}); err != nil {
+		b.logf(fmt.Sprintf("warning: failed to clean up R2 artifact %s: %v", key, err))
+	}
 }
 
 

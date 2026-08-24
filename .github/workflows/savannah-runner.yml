@@ -105,14 +105,24 @@ jobs:
             echo "path=repo/$ROOT_DIR/${{ inputs.output_dir }}" >> "$GITHUB_OUTPUT"
           fi
 
-      - name: Upload static artifact
+      - name: Upload static artifact to R2
         if: inputs.build_mode == 'static'
-        uses: actions/upload-artifact@v4
-        with:
-          name: dist
-          path: ${{ steps.static_artifact_path.outputs.path }}
-          if-no-files-found: error
-          retention-days: 1
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          AWS_DEFAULT_REGION: auto
+          AWS_REQUEST_CHECKSUM_CALCULATION: when_required
+          AWS_RESPONSE_CHECKSUM_VALIDATION: when_required
+        run: |
+          ARTIFACT_PATH="${{ steps.static_artifact_path.outputs.path }}"
+          if [ ! -d "$ARTIFACT_PATH" ]; then
+            echo "Build output directory not found: $ARTIFACT_PATH"
+            exit 1
+          fi
+          cd "$ARTIFACT_PATH"
+          zip -r /tmp/dist.zip .
+          aws s3 cp /tmp/dist.zip "s3://${{ secrets.R2_BUCKET }}/builds/${{ github.run_id }}/dist.zip" \
+            --endpoint-url "${{ secrets.R2_ENDPOINT }}"
 
       - name: Set up Docker Buildx
         if: inputs.build_mode == 'docker'
@@ -268,10 +278,18 @@ jobs:
           build-args: |
             BUILD_TARGET=${{ inputs.build_target }}
 
-      - name: Upload Docker artifact
+      - name: Upload Docker artifact to R2
         if: inputs.build_mode == 'docker'
-        uses: actions/upload-artifact@v4
-        with:
-          name: docker-image
-          path: /tmp/image.tar
-          retention-days: 1
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          AWS_DEFAULT_REGION: auto
+          AWS_REQUEST_CHECKSUM_CALCULATION: when_required
+          AWS_RESPONSE_CHECKSUM_VALIDATION: when_required
+        run: |
+          if [ ! -f /tmp/image.tar ]; then
+            echo "Docker image tar not found at /tmp/image.tar"
+            exit 1
+          fi
+          aws s3 cp /tmp/image.tar "s3://${{ secrets.R2_BUCKET }}/builds/${{ github.run_id }}/image.tar" \
+            --endpoint-url "${{ secrets.R2_ENDPOINT }}"

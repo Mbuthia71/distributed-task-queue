@@ -17,10 +17,10 @@ import (
 	"time"
 )
 
-//go:embed dashboard/public/sav.png
+//go:embed assets/sav.png
 var savPNG []byte
 
-//go:embed dashboard/public/fav.png
+//go:embed assets/fav.png
 var favPNG []byte
 
 // ProjectType identifies the runtime detected in a cloned repository.
