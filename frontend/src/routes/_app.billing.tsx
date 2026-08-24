@@ -26,7 +26,6 @@ import {
 import { SectionLabel } from "@/components/Card";
 import { PageHeader } from "@/components/PageHeader";
 import { StatusPill } from "@/components/StatusPill";
-import { billing as mockBilling } from "@/lib/api";
 import { getBilling, initializePayment } from "@/lib/services";
 import { useApiData } from "@/hooks/useApiData";
 import { KES, Num, formatDate } from "@/lib/format";
@@ -56,6 +55,53 @@ const ranges = ["Day", "Week", "Month", "Year"] as const;
 
 const txIcons = [Briefcase, HardDrive, Wallet, Radio, Zap];
 
+interface BillingCard {
+  brand: string;
+  holder: string;
+  number: string;
+  expires: string;
+}
+
+interface BillingData {
+  plan: string;
+  planSeatPriceUsd: number;
+  seats: number;
+  renewalDate: string;
+  savedThisMonthUsd: number;
+  card: BillingCard | null;
+  upcoming: { id: string; label: string; detail: string; amount: number; dueAt: string }[];
+  spendSeries: { label: string; value: number }[];
+  planCompletionPct: number;
+  transactions: { id: string; label: string; at: string; amount: number }[];
+  usage: {
+    buildMinutes: { used: number; included: number };
+    bandwidthGb: { used: number; included: number };
+    edgeInvocationsMillions: { used: number; included: number };
+    serverlessSecondsThousands: { used: number; included: number };
+  };
+  invoices: { id: string; period: string; amount: number; status: string; issuedAt: string }[];
+}
+
+const emptyBilling: BillingData = {
+  plan: "Starter",
+  planSeatPriceUsd: 0,
+  seats: 1,
+  renewalDate: "",
+  savedThisMonthUsd: 0,
+  card: null,
+  upcoming: [],
+  spendSeries: [],
+  planCompletionPct: 0,
+  transactions: [],
+  usage: {
+    buildMinutes: { used: 0, included: 0 },
+    bandwidthGb: { used: 0, included: 0 },
+    edgeInvocationsMillions: { used: 0, included: 0 },
+    serverlessSecondsThousands: { used: 0, included: 0 },
+  },
+  invoices: [],
+};
+
 function UsageMeter({
   label,
   used,
@@ -67,7 +113,7 @@ function UsageMeter({
   included: number;
   unit: string;
 }) {
-  const pct = Math.min(100, (used / included) * 100);
+  const pct = included > 0 ? Math.min(100, (used / included) * 100) : 0;
   const tone = pct > 85 ? "bg-danger" : pct > 65 ? "bg-warning" : "bg-primary";
   return (
     <div>
@@ -86,17 +132,10 @@ function UsageMeter({
 
 function BillingPage() {
   const [range, setRange] = useState<(typeof ranges)[number]>("Month");
-  const { data: fetchedBilling } = useApiData(getBilling, mockBilling, []);
+  const { data: billing } = useApiData<BillingData>(getBilling, emptyBilling, []);
   const [showPaymentModal, setShowPaymentModal] = useState(false);
   const [addingPayment, setAddingPayment] = useState(false);
   const [email, setEmail] = useState("");
-  // The real endpoint may not have card/renewal data populated yet — fall back
-  // to mock display values for those specific fields rather than crashing.
-  const billing = {
-    ...fetchedBilling,
-    card: fetchedBilling.card ?? mockBilling.card,
-    renewalDate: fetchedBilling.renewalDate || mockBilling.renewalDate,
-  };
   const pct = billing.planCompletionPct;
   const dash = 2 * Math.PI * 34;
 
@@ -145,7 +184,7 @@ function BillingPage() {
               <div>
                 <div className="font-medium text-foreground">Paystack</div>
                 <div className="text-xs text-muted-foreground">
-                  Renews {formatDate(billing.renewalDate)}
+                  {billing.renewalDate ? `Renews ${formatDate(billing.renewalDate)}` : "No active subscription"}
                 </div>
               </div>
             </div>
@@ -160,24 +199,28 @@ function BillingPage() {
               </button>
             </div>
             <div className="space-y-1">
-              {billing.transactions.map((t, i) => {
-                const Icon = txIcons[i % txIcons.length];
-                return (
-                  <div
-                    key={t.id}
-                    className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-4 rounded-2xl px-2 py-3 transition-colors hover:bg-muted/60"
-                  >
-                    <div className="neu-soft grid size-10 shrink-0 place-items-center rounded-2xl text-foreground">
-                      <Icon className="size-4" />
+              {billing.transactions.length === 0 ? (
+                <p className="px-2 py-6 text-center text-sm text-muted-foreground">No charges yet.</p>
+              ) : (
+                billing.transactions.map((t, i) => {
+                  const Icon = txIcons[i % txIcons.length];
+                  return (
+                    <div
+                      key={t.id}
+                      className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-4 rounded-2xl px-2 py-3 transition-colors hover:bg-muted/60"
+                    >
+                      <div className="neu-soft grid size-10 shrink-0 place-items-center rounded-2xl text-foreground">
+                        <Icon className="size-4" />
+                      </div>
+                      <div className="min-w-0">
+                        <div className="truncate text-sm font-medium text-foreground">{t.label}</div>
+                        <div className="text-[11px] text-muted-foreground">{formatDate(t.at, true)}</div>
+                      </div>
+                      <div className="num text-sm font-semibold text-foreground">{KES(t.amount, { decimals: 0 })}</div>
                     </div>
-                    <div className="min-w-0">
-                      <div className="truncate text-sm font-medium text-foreground">{t.label}</div>
-                      <div className="text-[11px] text-muted-foreground">{formatDate(t.at, true)}</div>
-                    </div>
-                    <div className="num text-sm font-semibold text-foreground">{KES(t.amount, { decimals: 0 })}</div>
-                  </div>
-                );
-              })}
+                  );
+                })
+              )}
             </div>
           </div>
 
@@ -261,7 +304,9 @@ function BillingPage() {
           {/* Plan completion */}
           <div className="card-anchor flex items-center justify-between gap-4 p-6">
             <div>
-              <div className="text-xs text-anchor-foreground/60">Plan for {new Date(billing.renewalDate).getFullYear()}</div>
+              <div className="text-xs text-anchor-foreground/60">
+                Plan {billing.renewalDate ? `for ${new Date(billing.renewalDate).getFullYear()}` : ""}
+              </div>
               <div className="display text-2xl">Completed</div>
               <div className="num mt-2 text-xs text-anchor-foreground/60">
                 {billing.plan} · {billing.seats} seats · {KES(billing.planSeatPriceUsd, { decimals: 0 })}/seat
@@ -306,10 +351,18 @@ function BillingPage() {
                 <Gauge className="size-4 text-foreground" />
               </div>
               <div>
-                <div className="font-medium text-foreground">{billing.card.brand} ···· 7852</div>
-                <div className="text-xs text-muted-foreground">
-                  Renews {formatDate(billing.renewalDate)}
-                </div>
+                {billing.card ? (
+                  <>
+                    <div className="font-medium text-foreground">
+                      {billing.card.brand} ···· {billing.card.number.slice(-4)}
+                    </div>
+                    <div className="text-xs text-muted-foreground">
+                      Renews {billing.renewalDate ? formatDate(billing.renewalDate) : "—"}
+                    </div>
+                  </>
+                ) : (
+                  <div className="font-medium text-foreground">No payment method on file</div>
+                )}
               </div>
             </div>
           </div>
@@ -336,6 +389,13 @@ function BillingPage() {
               </tr>
             </thead>
             <tbody>
+              {billing.invoices.length === 0 && (
+                <tr>
+                  <td colSpan={5} className="px-6 py-8 text-center text-sm text-muted-foreground">
+                    No invoices yet.
+                  </td>
+                </tr>
+              )}
               {billing.invoices.map((inv) => (
                 <tr key={inv.id} className="border-b border-border/60 last:border-0">
                   <td className="px-6 py-4 font-medium text-foreground">{inv.period}</td>

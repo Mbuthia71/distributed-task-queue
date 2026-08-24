@@ -20,26 +20,30 @@ const paystackBase = "https://api.paystack.co"
 // ---------------------------------------------------------------------------
 
 type BillingPlan struct {
-	ID       string   `json:"id"`
-	Name     string   `json:"name"`
-	Amount   int      `json:"amount"`
-	Currency string   `json:"currency"`
-	Interval string   `json:"interval"`
-	Features []string `json:"features"`
+	ID          string   `json:"id"`
+	Name        string   `json:"name"`
+	Amount      int      `json:"amount"`
+	Currency    string   `json:"currency"`
+	Interval    string   `json:"interval"`
+	Features    []string `json:"features"`
+	BandwidthGB int      `json:"bandwidthGb"`
 }
 
 var billingPlans = []BillingPlan{
 	{
 		ID: "starter", Name: "Starter", Amount: 0, Currency: "KES", Interval: "monthly",
-		Features: []string{"5 deployments/mo", "1 GB bandwidth", "100 emails/mo", "1 team member", "Community support"},
+		Features:    []string{"5 deployments/mo", "1 GB bandwidth", "100 emails/mo", "1 team member", "Community support"},
+		BandwidthGB: 1,
 	},
 	{
 		ID: "pro", Name: "Pro", Amount: 3000, Currency: "KES", Interval: "monthly",
-		Features: []string{"Unlimited deployments", "50 GB bandwidth", "10,000 emails/mo", "10 team members", "Custom domains", "Email support"},
+		Features:    []string{"Unlimited deployments", "50 GB bandwidth", "10,000 emails/mo", "10 team members", "Custom domains", "Email support"},
+		BandwidthGB: 50,
 	},
 	{
 		ID: "business", Name: "Business", Amount: 9000, Currency: "KES", Interval: "monthly",
-		Features: []string{"Everything in Pro", "5 custom domains", "Priority support", "SLA guarantee", "Advanced analytics", "Audit logs"},
+		Features:    []string{"Everything in Pro", "5 custom domains", "Priority support", "SLA guarantee", "Advanced analytics", "Audit logs"},
+		BandwidthGB: 50,
 	},
 }
 

@@ -551,49 +551,137 @@ func (s *Server) handleConsoleMonitoring(w http.ResponseWriter, r *http.Request)
 }
 
 // GET /console/billing — console-shaped billing summary built from the real
-// subscription record; spend history and card details are not stored yet.
+// subscription, transaction, invoice and metered-usage records. Card details
+// aren't stored (Paystack is the card-of-record), so that field stays nil.
 func (s *Server) handleConsoleBilling(w http.ResponseWriter, r *http.Request) {
 	claims, _ := ClaimsFromCtx(r.Context())
 
+	planID := "starter"
 	planName := "Starter"
 	planAmount := 0
+	planBandwidthGB := 0
 	renewal := ""
+	periodStart := time.Date(time.Now().Year(), time.Now().Month(), 1, 0, 0, 0, 0, time.UTC)
+	periodEnd := periodStart.AddDate(0, 1, 0)
 
-	if pg, ok := s.tenants.(*PostgresStore); ok {
-		sub, err := pg.GetSubscription(claims.OrgID)
-		if err == nil && sub != nil {
-			for _, p := range billingPlans {
-				if p.ID == sub.PlanID {
-					planName = p.Name
-					planAmount = p.Amount
-					break
-				}
-			}
-			if !sub.CurrentPeriodEnd.IsZero() {
-				renewal = sub.CurrentPeriodEnd.Format("2006-01-02")
-			}
+	pg, ok := s.tenants.(*PostgresStore)
+	if !ok {
+		writeJSON(w, http.StatusOK, map[string]any{
+			"plan": planName, "planSeatPriceUsd": planAmount, "seats": 1,
+			"renewalDate": renewal, "savedThisMonthUsd": 0, "card": nil,
+			"upcoming": []any{}, "spendSeries": []any{}, "planCompletionPct": 0,
+			"transactions": []any{}, "invoices": []any{},
+			"usage": map[string]any{
+				"buildMinutes":               map[string]any{"used": 0, "included": 0},
+				"bandwidthGb":                map[string]any{"used": 0, "included": 0},
+				"edgeInvocationsMillions":    map[string]any{"used": 0, "included": 0},
+				"serverlessSecondsThousands": map[string]any{"used": 0, "included": 0},
+			},
+		})
+		return
+	}
+
+	if sub, err := pg.GetSubscription(claims.OrgID); err == nil && sub != nil {
+		planID = sub.PlanID
+		if !sub.CurrentPeriodEnd.IsZero() {
+			renewal = sub.CurrentPeriodEnd.Format("2006-01-02")
+			periodEnd = sub.CurrentPeriodEnd
+			periodStart = periodEnd.AddDate(0, -1, 0)
 		}
+	}
+	if p := getPlan(planID); p != nil {
+		planName = p.Name
+		planAmount = p.Amount
+		planBandwidthGB = p.BandwidthGB
 	}
 
 	members, _ := s.tenants.ListOrgMembers(claims.OrgID)
+
+	// Real Paystack transactions.
+	txns, _ := pg.ListTransactions(claims.OrgID)
+	transactions := make([]map[string]any, 0, len(txns))
+	monthStart := time.Date(time.Now().Year(), time.Now().Month(), 1, 0, 0, 0, 0, time.UTC)
+	savedThisMonth := 0
+	spendByDay := map[string]int{}
+	for _, t := range txns {
+		label := t.PlanID + " plan"
+		if p := getPlan(t.PlanID); p != nil {
+			label = p.Name + " plan"
+		}
+		transactions = append(transactions, map[string]any{
+			"id":     t.ID,
+			"label":  label,
+			"at":     t.CreatedAt.Format(time.RFC3339),
+			"amount": t.Amount,
+		})
+		if t.Status == "success" {
+			if !t.CreatedAt.Before(monthStart) {
+				savedThisMonth += t.Amount
+			}
+			spendByDay[t.CreatedAt.Format("Jan 2")] += t.Amount
+		}
+	}
+
+	// Real invoices.
+	invs, _ := pg.ListInvoices(r.Context(), claims.OrgID)
+	invoices := make([]map[string]any, 0, len(invs))
+	statusLabel := map[string]string{"paid": "Paid", "open": "Pending", "void": "Failed", "uncollectible": "Failed"}
+	for _, inv := range invs {
+		status := statusLabel[inv.Status]
+		if status == "" {
+			status = inv.Status
+		}
+		invoices = append(invoices, map[string]any{
+			"id":       inv.ID,
+			"period":   inv.PeriodStart.Format("2006-01"),
+			"amount":   float64(inv.TotalCents) / 100,
+			"status":   status,
+			"issuedAt": inv.CreatedAt.Format(time.RFC3339),
+		})
+	}
+
+	// Real metered usage for the last 30 days (deployment build minutes + bandwidth).
+	usageByType, _ := pg.GetUsageStatsByPeriod(r.Context(), claims.OrgID, time.Now().AddDate(0, 0, -30), time.Now())
+	buildMinutesUsed := usageByType["deployment"]
+	bandwidthGBUsed := usageByType["bandwidth"]
+
+	// Spend series for the trailing 30 days, built from real successful transactions.
+	now := time.Now()
+	spendSeries := make([]map[string]any, 0, 30)
+	for i := 29; i >= 0; i-- {
+		label := now.AddDate(0, 0, -i).Format("Jan 2")
+		spendSeries = append(spendSeries, map[string]any{"label": label, "value": spendByDay[label]})
+	}
+
+	planCompletionPct := 0
+	if total := periodEnd.Sub(periodStart); total > 0 {
+		elapsed := now.Sub(periodStart)
+		if elapsed < 0 {
+			elapsed = 0
+		}
+		planCompletionPct = int(elapsed * 100 / total)
+		if planCompletionPct > 100 {
+			planCompletionPct = 100
+		}
+	}
 
 	writeJSON(w, http.StatusOK, map[string]any{
 		"plan":              planName,
 		"planSeatPriceUsd":  planAmount,
 		"seats":             len(members),
 		"renewalDate":       renewal,
-		"savedThisMonthUsd": 0,
+		"savedThisMonthUsd": savedThisMonth,
 		"card":              nil,
 		"upcoming":          []any{},
-		"spendSeries":       []any{},
-		"planCompletionPct": 0,
-		"transactions":      []any{},
+		"spendSeries":       spendSeries,
+		"planCompletionPct": planCompletionPct,
+		"transactions":      transactions,
 		"usage": map[string]any{
-			"buildMinutes":                 map[string]any{"used": 0, "included": 0},
-			"bandwidthGb":                  map[string]any{"used": 0, "included": 0},
-			"edgeInvocationsMillions":      map[string]any{"used": 0, "included": 0},
-			"serverlessSecondsThousands":   map[string]any{"used": 0, "included": 0},
+			"buildMinutes":               map[string]any{"used": buildMinutesUsed, "included": 0},
+			"bandwidthGb":                map[string]any{"used": bandwidthGBUsed, "included": planBandwidthGB},
+			"edgeInvocationsMillions":    map[string]any{"used": 0, "included": 0},
+			"serverlessSecondsThousands": map[string]any{"used": 0, "included": 0},
 		},
-		"invoices": []any{},
+		"invoices": invoices,
 	})
 }
