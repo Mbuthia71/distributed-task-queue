@@ -11,7 +11,6 @@ import {
 import {
   Briefcase,
   CreditCard,
-  Download,
   Gauge,
   HardDrive,
   MoreVertical,
@@ -26,7 +25,7 @@ import {
 import { SectionLabel } from "@/components/Card";
 import { PageHeader } from "@/components/PageHeader";
 import { StatusPill } from "@/components/StatusPill";
-import { getBilling, initializePayment } from "@/lib/services";
+import { getBilling, initializePayment, chargeInvoice } from "@/lib/services";
 import { useApiData } from "@/hooks/useApiData";
 import { KES, Num, formatDate } from "@/lib/format";
 
@@ -136,19 +135,17 @@ function BillingPage() {
   const [showPaymentModal, setShowPaymentModal] = useState(false);
   const [addingPayment, setAddingPayment] = useState(false);
   const [email, setEmail] = useState("");
+  const [paying, setPaying] = useState<string | null>(null);
   const pct = billing.planCompletionPct;
   const dash = 2 * Math.PI * 34;
 
   async function handleAddPaymentMethod() {
-    if (!email.trim()) return;
     setAddingPayment(true);
     try {
-      // Initialize Paystack payment with default plan
-      const data = await initializePayment("starter");
+      const data = await initializePayment("card_setup", email);
       if (data.authorization_url) {
         window.location.href = data.authorization_url;
       } else if (data.status === "ok") {
-        // Free plan, no payment needed
         setShowPaymentModal(false);
         window.location.reload();
       }
@@ -156,6 +153,18 @@ function BillingPage() {
       alert(err instanceof Error ? err.message : "Failed to initialize payment");
     } finally {
       setAddingPayment(false);
+    }
+  }
+
+  async function handlePayInvoice(id: string) {
+    setPaying(id);
+    try {
+      await chargeInvoice(id);
+      window.location.reload();
+    } catch (err) {
+      alert(err instanceof Error ? err.message : "Payment failed");
+    } finally {
+      setPaying(null);
     }
   }
 
@@ -342,9 +351,6 @@ function BillingPage() {
           <div className="neu-raised p-6">
             <div className="flex items-center justify-between">
               <SectionLabel>Payment method</SectionLabel>
-              <button className="neu-soft neu-pressable inline-flex items-center gap-2 rounded-full px-3 py-1.5 text-xs font-medium text-foreground">
-                <CreditCard className="size-3.5" /> Manage
-              </button>
             </div>
             <div className="mt-4 flex items-center gap-3 text-sm">
               <div className="neu-soft grid size-10 place-items-center rounded-2xl">
@@ -408,9 +414,15 @@ function BillingPage() {
                     />
                   </td>
                   <td className="px-6 py-4 text-right">
-                    <button className="neu-soft neu-pressable inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-medium text-foreground">
-                      <Download className="size-3" /> PDF
-                    </button>
+                    {inv.status === "Pending" && (
+                      <button
+                        onClick={() => handlePayInvoice(inv.id)}
+                        disabled={paying === inv.id}
+                        className="neu-soft neu-pressable inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-medium text-foreground disabled:opacity-50"
+                      >
+                        {paying === inv.id ? <Loader2 className="size-3 animate-spin" /> : <CreditCard className="size-3" />} Pay
+                      </button>
+                    )}
                   </td>
                 </tr>
               ))}

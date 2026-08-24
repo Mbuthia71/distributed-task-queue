@@ -243,6 +243,7 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("GET /billing/settings", sm(s.handleGetBillingSettings))
 	s.mux.HandleFunc("PUT /billing/settings", sm(s.handleUpdateBillingSettings))
 	s.mux.HandleFunc("POST /billing/invoices/generate", sm(s.handleGenerateInvoice))
+	s.mux.HandleFunc("POST /billing/charge", sm(s.handleChargeInvoice))
 
 
 	// Console adapter (see console_api.go) — camelCase, display-ready payloads

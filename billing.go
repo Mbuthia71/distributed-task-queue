@@ -126,18 +126,39 @@ func (c *PaystackClient) InitializeTransaction(email string, amountKES int, refe
 	return &r, json.Unmarshal(b, &r)
 }
 
+type psCustomer struct {
+	Email        string `json:"email"`
+	CustomerCode string `json:"customer_code"`
+}
+
+type psAuthorization struct {
+	AuthorizationCode string `json:"authorization_code"`
+	CardType          string `json:"card_type"`
+	Last4             string `json:"last4"`
+	ExpMonth          string `json:"exp_month"`
+	ExpYear           string `json:"exp_year"`
+}
+
 type psVerifyResponse struct {
 	Status bool `json:"status"`
 	Data   struct {
+		Status        string            `json:"status"`
+		Reference     string            `json:"reference"`
+		Amount        int               `json:"amount"`
+		Currency      string            `json:"currency"`
+		Customer      psCustomer        `json:"customer"`
+		Authorization psAuthorization   `json:"authorization"`
+		Metadata      map[string]string `json:"metadata"`
+	} `json:"data"`
+}
+
+type psChargeResponse struct {
+	Status  bool   `json:"status"`
+	Message string `json:"message"`
+	Data    struct {
 		Status    string `json:"status"`
 		Reference string `json:"reference"`
 		Amount    int    `json:"amount"`
-		Currency  string `json:"currency"`
-		Customer  struct {
-			Email        string `json:"email"`
-			CustomerCode string `json:"customer_code"`
-		} `json:"customer"`
-		Metadata map[string]string `json:"metadata"`
 	} `json:"data"`
 }
 
@@ -150,6 +171,24 @@ func (c *PaystackClient) VerifyTransaction(reference string) (*psVerifyResponse,
 		return nil, fmt.Errorf("paystack verify: status %d", status)
 	}
 	var r psVerifyResponse
+	return &r, json.Unmarshal(b, &r)
+}
+
+func (c *PaystackClient) ChargeAuthorization(email, authorizationCode string, amountKES int) (*psChargeResponse, error) {
+	payload := map[string]interface{}{
+		"email":              email,
+		"authorization_code": authorizationCode,
+		"amount":             amountKES * 100,
+		"currency":           "KES",
+	}
+	b, status, err := c.do("POST", "/transaction/charge_authorization", payload)
+	if err != nil {
+		return nil, err
+	}
+	if status >= 400 {
+		return nil, fmt.Errorf("paystack charge: status %d: %s", status, string(b))
+	}
+	var r psChargeResponse
 	return &r, json.Unmarshal(b, &r)
 }
 
@@ -247,6 +286,23 @@ func (s *Server) handleGetBilling(w http.ResponseWriter, r *http.Request) {
 		})
 	}
 	
+	// Real saved payment method, if any.
+	var card interface{}
+	if settings, err := pg.GetBillingSettings(r.Context(), claims.OrgID); err == nil && settings != nil {
+		var details map[string]string
+		if len(settings.PaymentDetails) > 0 {
+			_ = json.Unmarshal(settings.PaymentDetails, &details)
+		}
+		if details["authorization_code"] != "" {
+			card = map[string]interface{}{
+				"number":  "···· ···· ···· " + details["card_last4"],
+				"holder":  details["customer_email"],
+				"expires": details["card_expires"],
+				"brand":   details["card_brand"],
+			}
+		}
+	}
+
 	writeJSON(w, http.StatusOK, map[string]interface{}{
 		"plan": sub.PlanID,
 		"seats": 1,
@@ -255,12 +311,7 @@ func (s *Server) handleGetBilling(w http.ResponseWriter, r *http.Request) {
 		"planCompletionPct": 100, // For now, assume completed
 		"savedThisMonthUsd": float64(usage.Done) * 0.5, // Rough estimate
 		"spendSeries": spendSeries,
-		"card": map[string]interface{}{
-			"number":  "···· ···· ···· 7852",
-			"holder":  "Allan Mbuthia",
-			"expires": "12/28",
-			"brand":   "Visa",
-		},
+		"card": card,
 		"upcoming": []map[string]interface{}{
 			{
 				"id":     "upcoming-1",
@@ -315,15 +366,23 @@ func (s *Server) handleInitializeBilling(w http.ResponseWriter, r *http.Request)
 	}
 	var body struct {
 		PlanID string `json:"plan_id"`
+		Email  string `json:"email"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil || body.PlanID == "" {
 		writeErr(w, http.StatusBadRequest, "plan_id required")
 		return
 	}
-	plan := getPlan(body.PlanID)
-	if plan == nil {
-		writeErr(w, http.StatusBadRequest, "unknown plan")
-		return
+
+	var plan *BillingPlan
+	isCardSetup := body.PlanID == "card_setup"
+	if isCardSetup {
+		plan = &BillingPlan{ID: "card_setup", Name: "Card Setup", Amount: 100, Currency: "KES", Interval: "monthly"}
+	} else {
+		plan = getPlan(body.PlanID)
+		if plan == nil {
+			writeErr(w, http.StatusBadRequest, "unknown plan")
+			return
+		}
 	}
 	if plan.Amount == 0 {
 		pg, _ := s.tenants.(*PostgresStore)
@@ -344,6 +403,9 @@ func (s *Server) handleInitializeBilling(w http.ResponseWriter, r *http.Request)
 	user, err := pg.GetUserByID(claims.UserID)
 	if err == nil {
 		email = user.Email
+	}
+	if body.Email != "" {
+		email = body.Email
 	}
 
 	reference := "sc_" + GenerateID()
@@ -380,14 +442,39 @@ func (s *Server) handleBillingCallback(w http.ResponseWriter, r *http.Request) {
 	}
 	pg, _ := s.tenants.(*PostgresStore)
 	tx, _ := pg.GetTransactionByReference(reference)
-	if tx != nil {
-		_ = pg.UpdateTransactionStatus(reference, "success")
-		_ = pg.UpsertSubscription(Subscription{
-			ID: GenerateID(), OrgID: tx.OrgID, PlanID: tx.PlanID, Status: "active",
-			CurrentPeriodEnd: time.Now().AddDate(0, 1, 0),
-			CreatedAt: time.Now(), UpdatedAt: time.Now(),
-		})
+	if tx == nil {
+		http.Redirect(w, r, "https://console.savannahcloud.com/billing?status=failed", http.StatusFound)
+		return
 	}
+
+	_ = pg.UpdateTransactionStatus(reference, "success")
+
+	// Card setup / save payment method: store authorization and refund as account credit.
+	if tx.PlanID == "card_setup" {
+		settings, _ := pg.GetBillingSettings(r.Context(), tx.OrgID)
+		if settings == nil {
+			settings = &BillingSettings{ID: GenerateID(), OrgID: tx.OrgID, BillingModel: "pay_as_you_go", PaymentMethod: "paystack"}
+		}
+		details := map[string]string{
+			"authorization_code": res.Data.Authorization.AuthorizationCode,
+			"card_brand":         res.Data.Authorization.CardType,
+			"card_last4":         res.Data.Authorization.Last4,
+			"card_expires":       res.Data.Authorization.ExpMonth + "/" + res.Data.Authorization.ExpYear,
+			"customer_code":      res.Data.Customer.CustomerCode,
+			"customer_email":     res.Data.Customer.Email,
+		}
+		b, _ := json.Marshal(details)
+		settings.PaymentDetails = b
+		settings.CreditBalanceCents += tx.Amount * 100
+		_ = pg.UpdateBillingSettings(r.Context(), *settings)
+	}
+
+	_ = pg.UpsertSubscription(Subscription{
+		ID: GenerateID(), OrgID: tx.OrgID, PlanID: tx.PlanID, Status: "active",
+		PSCustomerCode:   res.Data.Customer.CustomerCode,
+		CurrentPeriodEnd: time.Now().AddDate(0, 1, 0),
+		CreatedAt:        time.Now(), UpdatedAt: time.Now(),
+	})
 	http.Redirect(w, r, "https://console.savannahcloud.com/billing?status=success", http.StatusFound)
 }
 
@@ -621,6 +708,80 @@ func (s *Server) handleGenerateInvoice(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	
+
 	writeJSON(w, http.StatusOK, invoice)
+}
+
+// POST /billing/charge  — charge a saved payment method for an invoice
+// Body: { "invoice_id": "..." }
+func (s *Server) handleChargeInvoice(w http.ResponseWriter, r *http.Request) {
+	claims, _ := ClaimsFromCtx(r.Context())
+	pg, ok := s.tenants.(*PostgresStore)
+	if !ok {
+		writeErr(w, http.StatusNotImplemented, "not supported")
+		return
+	}
+
+	var body struct {
+		InvoiceID string `json:"invoice_id"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil || body.InvoiceID == "" {
+		writeErr(w, http.StatusBadRequest, "invoice_id required")
+		return
+	}
+
+	settings, err := pg.GetBillingSettings(r.Context(), claims.OrgID)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+
+	var details map[string]string
+	_ = json.Unmarshal(settings.PaymentDetails, &details)
+	authCode := details["authorization_code"]
+	email := details["customer_email"]
+	if authCode == "" || email == "" {
+		writeErr(w, http.StatusBadRequest, "no saved payment method")
+		return
+	}
+
+	invoice, err := pg.GetInvoiceByID(r.Context(), body.InvoiceID)
+	if err != nil {
+		writeErr(w, http.StatusNotFound, "invoice not found")
+		return
+	}
+	if invoice.OrgID != claims.OrgID {
+		writeErr(w, http.StatusForbidden, "access denied")
+		return
+	}
+	if invoice.Status == "paid" {
+		writeJSON(w, http.StatusOK, map[string]string{"status": "already_paid"})
+		return
+	}
+	if !s.paystack.available() {
+		writeErr(w, http.StatusServiceUnavailable, "billing not configured")
+		return
+	}
+
+	amountKES := invoice.TotalCents / 100
+	res, err := s.paystack.ChargeAuthorization(email, authCode, amountKES)
+	if err != nil {
+		writeErr(w, http.StatusBadGateway, "payment failed: "+err.Error())
+		return
+	}
+	if res.Data.Status != "success" {
+		writeErr(w, http.StatusBadGateway, "payment not successful: "+res.Message)
+		return
+	}
+
+	if err := pg.UpdateInvoiceStatus(r.Context(), invoice.ID, "paid"); err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	_ = pg.CreateTransaction(BillingTransaction{
+		ID: GenerateID(), OrgID: claims.OrgID, PlanID: "card_charge",
+		Amount: amountKES, Currency: "KES", Status: "success",
+		PSReference: res.Data.Reference, CreatedAt: time.Now(),
+	})
+	writeJSON(w, http.StatusOK, map[string]string{"status": "paid", "reference": res.Data.Reference})
 }

@@ -959,11 +959,11 @@ func (s *PostgresStore) GetSubscription(orgID string) (*Subscription, error) {
 
 func (s *PostgresStore) UpsertSubscription(sub Subscription) error {
 	_, err := s.db.Exec(`
-		INSERT INTO billing_subscriptions (id, org_id, plan_id, status, current_period_end, created_at, updated_at)
-		VALUES ($1,$2,$3,$4,$5,$6,$7)
+		INSERT INTO billing_subscriptions (id, org_id, plan_id, status, ps_customer_code, ps_subscription_code, current_period_end, created_at, updated_at)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)
 		ON CONFLICT (org_id) DO UPDATE
-		  SET plan_id=$3, status=$4, current_period_end=$5, updated_at=$7`,
-		sub.ID, sub.OrgID, sub.PlanID, sub.Status, sub.CurrentPeriodEnd, sub.CreatedAt, sub.UpdatedAt)
+		  SET plan_id=$3, status=$4, ps_customer_code=$5, ps_subscription_code=$6, current_period_end=$7, updated_at=$9`,
+		sub.ID, sub.OrgID, sub.PlanID, sub.Status, sub.PSCustomerCode, sub.PSSubscriptionCode, sub.CurrentPeriodEnd, sub.CreatedAt, sub.UpdatedAt)
 	return err
 }
 

@@ -653,6 +653,23 @@ func (s *Server) handleConsoleBilling(w http.ResponseWriter, r *http.Request) {
 		spendSeries = append(spendSeries, map[string]any{"label": label, "value": spendByDay[label]})
 	}
 
+	// Real saved payment method, if any.
+	var card interface{}
+	if settings, err := pg.GetBillingSettings(r.Context(), claims.OrgID); err == nil && settings != nil {
+		var details map[string]string
+		if len(settings.PaymentDetails) > 0 {
+			_ = json.Unmarshal(settings.PaymentDetails, &details)
+		}
+		if details["authorization_code"] != "" {
+			card = map[string]interface{}{
+				"number":  "···· ···· ···· " + details["card_last4"],
+				"holder":  details["customer_email"],
+				"expires": details["card_expires"],
+				"brand":   details["card_brand"],
+			}
+		}
+	}
+
 	planCompletionPct := 0
 	if total := periodEnd.Sub(periodStart); total > 0 {
 		elapsed := now.Sub(periodStart)
@@ -671,7 +688,7 @@ func (s *Server) handleConsoleBilling(w http.ResponseWriter, r *http.Request) {
 		"seats":             len(members),
 		"renewalDate":       renewal,
 		"savedThisMonthUsd": savedThisMonth,
-		"card":              nil,
+		"card":              card,
 		"upcoming":          []any{},
 		"spendSeries":       spendSeries,
 		"planCompletionPct": planCompletionPct,

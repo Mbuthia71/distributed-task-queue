@@ -773,7 +773,29 @@ func RunMonthlyBilling(pg *PostgresStore) error {
 		if err := pg.UpdateInvoiceStatus(ctx, invoice.ID, "sent"); err != nil {
 			slog.Error("update_invoice_status", "invoice_id", invoice.ID, "error", err)
 		}
-		
+
+		// Attempt to charge the saved payment method.
+		paystack := NewPaystackClient()
+		var details map[string]string
+		_ = json.Unmarshal(settings.PaymentDetails, &details)
+		authCode := details["authorization_code"]
+		email := details["customer_email"]
+		if paystack.available() && authCode != "" && email != "" && invoice.TotalCents > 0 {
+			amountKES := invoice.TotalCents / 100
+			res, err := paystack.ChargeAuthorization(email, authCode, amountKES)
+			if err == nil && res.Data.Status == "success" {
+				_ = pg.UpdateInvoiceStatus(ctx, invoice.ID, "paid")
+				_ = pg.CreateTransaction(BillingTransaction{
+					ID: GenerateID(), OrgID: org.ID, PlanID: "card_charge",
+					Amount: amountKES, Currency: "KES", Status: "success",
+					PSReference: res.Data.Reference, CreatedAt: time.Now(),
+				})
+				slog.Info("invoice_paid", "invoice_id", invoice.ID, "reference", res.Data.Reference)
+			} else {
+				slog.Error("invoice_charge_failed", "invoice_id", invoice.ID, "error", err)
+			}
+		}
+
 		slog.Info("monthly_billing_complete", "org_id", org.ID, "invoice_id", invoice.ID)
 	}
 	

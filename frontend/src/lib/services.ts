@@ -147,10 +147,16 @@ export const getMonitoring = (): Promise<typeof monitoring> =>
 export const getBilling = (): Promise<typeof billing> =>
   USE_REAL_API ? apiFetch<typeof billing>("/console/billing") : mock(billing);
 
-export const initializePayment = (planId: string): Promise<{ status: string; plan?: string; authorization_url?: string; reference?: string }> =>
+export const initializePayment = (planId: string, email?: string): Promise<{ status: string; plan?: string; authorization_url?: string; reference?: string }> =>
   apiFetch<{ status: string; plan?: string; authorization_url?: string; reference?: string }>("/billing/initialize", {
     method: "POST",
-    body: JSON.stringify({ plan_id: planId }),
+    body: JSON.stringify({ plan_id: planId, email }),
+  });
+
+export const chargeInvoice = (invoiceId: string): Promise<{ status: string; reference?: string }> =>
+  apiFetch<{ status: string; reference?: string }>("/billing/charge", {
+    method: "POST",
+    body: JSON.stringify({ invoice_id: invoiceId }),
   });
 
 // ---- Console/terminal-only helpers (hit the raw core API directly) ----
@@ -187,6 +193,15 @@ export const listMembers = async (): Promise<OrgMember[]> => {
   const result = await apiFetch<OrgMember[]>("/org/members");
   return result || [];
 };
+
+export const inviteMember = (email: string, role = "member"): Promise<{ invite_url: string }> =>
+  apiFetch<{ invite_url: string }>("/org/invite", {
+    method: "POST",
+    body: JSON.stringify({ email, role }),
+  });
+
+export const removeMember = (id: string): Promise<void> =>
+  apiFetch<void>(`/org/members/${id}`, { method: "DELETE" });
 
 export interface RawApiKey {
   id: string;
