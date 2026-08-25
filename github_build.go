@@ -240,6 +240,16 @@ func (b *GitHubActionsBuilder) dispatchWorkflow() error {
 			"root_dir":      rootDir,
 		}
 
+		// Pass stack environment variables as JSON so the runner can inject them
+		// into the build (e.g. Next.js t3-env validation at build time).
+		if len(b.envVars) > 0 {
+			envJSON, err := json.Marshal(b.envVars)
+			if err != nil {
+				return fmt.Errorf("marshal env vars: %w", err)
+			}
+			inputs["env_vars"] = string(envJSON)
+		}
+
 		// For SSR frameworks (TanStack Start, Nuxt) and Python frameworks (Django, FastAPI),
 		// force builder to "dockerfile" so the workflow uses framework-specific Dockerfiles
 		// instead of nixpacks, which often fails to detect start commands
