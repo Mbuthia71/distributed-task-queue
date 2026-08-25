@@ -336,6 +336,11 @@ jobs:
           FRAMEWORK="${{ steps.detect.outputs.framework }}"
           NODE_VERSION="${{ inputs.node_version }}"
 
+          python3 "${{ github.workspace }}/runner/scripts/build_info.py" . > /tmp/build_info
+          set -a
+          . /tmp/build_info
+          set +a
+
           generate_next_ssr() {
             cat > Dockerfile << EOF
 FROM node:${NODE_VERSION}-alpine AS builder
@@ -493,11 +498,11 @@ FROM python:3.12-slim AS runner
 WORKDIR /app
 ENV PYTHONDONTWRITEBYTECODE=1
 ENV PYTHONUNBUFFERED=1
-ENV DJANGO_WSGI="app.wsgi:application"
+ENV DJANGO_WSGI=$DJANGO_WSGI
 COPY --from=builder /app /app
 RUN pip install --no-cache-dir -r requirements.txt
 EXPOSE 8000
-CMD ["sh", "-c", "exec gunicorn --bind 0.0.0.0:8000 --workers 2 \"\${DJANGO_WSGI}\""]
+CMD ["gunicorn", "--bind", "0.0.0.0:8000", "--workers", "2", "$DJANGO_WSGI"]
 EOF
           }
 
@@ -508,9 +513,9 @@ WORKDIR /app
 COPY requirements.txt ./
 RUN pip install --no-cache-dir -r requirements.txt
 COPY . .
-ENV APP_MODULE="main:app"
+ENV APP_MODULE=$APP_MODULE
 EXPOSE 8000
-CMD ["sh", "-c", "exec uvicorn \"\${APP_MODULE}\" --host 0.0.0.0 --port 8000"]
+CMD ["uvicorn", "$APP_MODULE", "--host", "0.0.0.0", "--port", "8000"]
 EOF
           }
 
@@ -521,9 +526,9 @@ WORKDIR /app
 COPY requirements.txt ./
 RUN pip install --no-cache-dir -r requirements.txt
 COPY . .
-ENV PYTHON_ENTRYPOINT="main.py"
+ENV PYTHON_ENTRYPOINT=$PYTHON_ENTRYPOINT
 EXPOSE 8000
-CMD ["sh", "-c", "exec python \"\${PYTHON_ENTRYPOINT}\""]
+CMD ["python", "$PYTHON_ENTRYPOINT"]
 EOF
           }
 
@@ -624,7 +629,6 @@ EOF
           outputs: type=docker,dest=/tmp/image.tar
           push: false
           build-args: |
-            BUILD_TARGET=${{ inputs.build_target }}
             NODE_VERSION=${{ inputs.node_version }}
 
       - name: Upload Docker artifact to R2
