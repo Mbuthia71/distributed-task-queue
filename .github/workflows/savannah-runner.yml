@@ -34,6 +34,10 @@ on:
         description: "build tool: nixpacks or dockerfile"
         required: false
         default: "nixpacks"
+      env_vars:
+        description: "JSON-encoded environment variables for the build"
+        required: false
+        default: "{}"
 
 jobs:
   build:
@@ -46,6 +50,41 @@ jobs:
           ref: ${{ inputs.target_branch }}
           token: ${{ secrets.BUILD_PAT }}
           path: repo
+
+      - name: Prepare environment variables
+        working-directory: repo/${{ inputs.root_dir }}
+        run: |
+          echo '${{ inputs.env_vars }}' | python3 -c '
+import json, sys, secrets
+raw = sys.stdin.read().strip()
+env = json.loads(raw) if raw else {}
+# Auto-issue placeholders for common build-time required variables so builds do not crash
+# Third-party credentials (GitHub, Postmark, Stripe) must still be provided by the user for real app behavior
+defaults = {
+  "NEXTAUTH_SECRET": secrets.token_urlsafe(32),
+  "NEXTAUTH_URL": "http://localhost:3000",
+  "NEXT_PUBLIC_APP_URL": "http://localhost:3000",
+  "GITHUB_CLIENT_ID": "placeholder-client-id",
+  "GITHUB_CLIENT_SECRET": "placeholder-client-secret",
+  "GITHUB_ACCESS_TOKEN": "placeholder-access-token",
+  "SMTP_FROM": "hello@example.com",
+  "POSTMARK_API_TOKEN": "placeholder-api-token",
+  "POSTMARK_SIGN_IN_TEMPLATE": "placeholder-sign-in",
+  "POSTMARK_ACTIVATION_TEMPLATE": "placeholder-activation",
+  "STRIPE_API_KEY": "placeholder-stripe-key",
+  "STRIPE_WEBHOOK_SECRET": "placeholder-webhook-secret",
+  "STRIPE_PRO_MONTHLY_PLAN_ID": "placeholder-plan-id",
+}
+for k, v in defaults.items():
+  if not env.get(k):
+    env[k] = v
+with open(".env", "w") as f:
+  for k, v in env.items():
+    f.write(f"{k}={v}\n")
+print("Wrote .env with", len(env), "variables")
+'
+          # Expose env vars to all subsequent steps
+          cat .env >> $GITHUB_ENV
 
       - name: Parse savannah.yaml
         id: savannah_config
@@ -258,11 +297,23 @@ jobs:
           if [ -z "$BUILD_CMD" ]; then
             BUILD_CMD="${{ steps.nx_detect.outputs.nx_build_cmd }}"
           fi
+
+          # Pass environment variables to the Nixpacks build container
+          ENV_FLAGS=""
+          if [ -f .env ]; then
+            while IFS='=' read -r key value; do
+              [ -z "$key" ] && continue
+              # Skip comments and empty values
+              case "$key" in \#* | '') continue ;; esac
+              ENV_FLAGS="$ENV_FLAGS --env $key=$value"
+            done < .env
+          fi
+
           if [ -n "$BUILD_CMD" ]; then
             echo "Using build command: $BUILD_CMD"
-            nixpacks build . --name riftcloud-build:latest --build-cmd "$BUILD_CMD"
+            nixpacks build . --name riftcloud-build:latest --build-cmd "$BUILD_CMD" $ENV_FLAGS
           else
-            nixpacks build . --name riftcloud-build:latest
+            nixpacks build . --name riftcloud-build:latest $ENV_FLAGS
           fi
           docker save riftcloud-build:latest -o /tmp/image.tar
 
