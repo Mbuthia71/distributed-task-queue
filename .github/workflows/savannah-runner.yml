@@ -34,6 +34,14 @@ on:
         description: "build tool: nixpacks or dockerfile"
         required: false
         default: "nixpacks"
+      framework:
+        description: "detected framework (optional, will be auto-detected if empty)"
+        required: false
+        default: ""
+      node_version:
+        description: "Node.js major version to use for Node builds"
+        required: false
+        default: "20"
       env_vars:
         description: "JSON-encoded environment variables for the build"
         required: false
@@ -51,15 +59,115 @@ jobs:
           token: ${{ secrets.BUILD_PAT }}
           path: repo
 
+      - name: Checkout runner templates
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ github.repository }}
+          ref: ${{ github.ref }}
+          token: ${{ secrets.GITHUB_TOKEN }}
+          path: runner
+          sparse-checkout: runner/templates
+
+      - name: Detect framework and build path
+        id: detect
+        working-directory: repo
+        run: |
+          ROOT_DIR="${{ inputs.root_dir }}"
+          if [ ! -d "$ROOT_DIR" ]; then
+            echo "ERROR: root_dir '$ROOT_DIR' does not exist" >&2
+            exit 1
+          fi
+
+          # Determine framework
+          FRAMEWORK="${{ inputs.framework }}"
+          if [ -z "$FRAMEWORK" ]; then
+            cd "$ROOT_DIR"
+            if [ -f package.json ]; then
+              if grep -q '"next"' package.json; then
+                if grep -qE '"start".*"next start"|output:.*standalone' package.json *.js *.mjs *.ts 2>/dev/null; then
+                  FRAMEWORK="next-ssr"
+                else
+                  FRAMEWORK="next"
+                fi
+              elif [ -f svelte.config.js ] || [ -f svelte.config.mjs ] || [ -f svelte.config.ts ]; then
+                FRAMEWORK="sveltekit"
+              elif [ -f nuxt.config.ts ] || [ -f nuxt.config.mjs ] || [ -f nuxt.config.js ]; then
+                FRAMEWORK="nuxt"
+              elif [ -f astro.config.mjs ] || [ -f astro.config.ts ] || [ -f astro.config.js ]; then
+                FRAMEWORK="astro"
+              elif grep -qE '"remix"|"@remix-run/dev"' package.json; then
+                FRAMEWORK="remix"
+              elif grep -qE '"@tanstack/start"|"@tanstack/react-start"' package.json; then
+                FRAMEWORK="tanstack-start"
+              elif [ -f turbo.json ]; then
+                FRAMEWORK="turborepo"
+              elif [ -f nx.json ]; then
+                FRAMEWORK="nx"
+              elif grep -qE '"vite"|"react-scripts"' package.json; then
+                FRAMEWORK="vite"
+              elif grep -qE '"@nestjs/core"' package.json; then
+                FRAMEWORK="nestjs"
+              elif [ -f go.mod ] || [ -f main.go ]; then
+                FRAMEWORK="go"
+              elif [ -f Cargo.toml ]; then
+                FRAMEWORK="rust"
+              elif [ -f composer.json ] || [ -f artisan ]; then
+                FRAMEWORK="laravel"
+              elif [ -f requirements.txt ] || [ -f manage.py ] || [ -f app.py ]; then
+                if [ -f manage.py ]; then
+                  FRAMEWORK="django"
+                elif grep -qE '"fastapi"' requirements.txt 2>/dev/null || [ -f main.py ] && grep -q 'FastAPI' ./**/*.py 2>/dev/null; then
+                  FRAMEWORK="fastapi"
+                else
+                  FRAMEWORK="python"
+                fi
+              elif [ -f pom.xml ] || [ -f build.gradle ]; then
+                FRAMEWORK="springboot"
+              else
+                FRAMEWORK="unknown"
+              fi
+            else
+              FRAMEWORK="unknown"
+            fi
+          fi
+          # Map framework to build path based on requested build_mode
+          BUILD_MODE="${{ inputs.build_mode }}"
+          if [ -z "$BUILD_MODE" ]; then
+            BUILD_MODE="static"
+          fi
+          if [ "$BUILD_MODE" = "static" ]; then
+            BUILD_PATH="static/npm"
+          else
+            BUILD_PATH="docker"
+          fi
+
+          # Decide whether to use a generated Dockerfile or Nixpacks for docker builds
+          BUILDER="${{ inputs.builder }}"
+          if [ "$BUILD_PATH" = "docker" ] && [ -z "$BUILDER" ] && [ ! -f "Dockerfile" ]; then
+            case "$FRAMEWORK" in
+              next-ssr|nuxt|sveltekit|remix|astro|tanstack-start|nestjs|django|fastapi|python|go|rust|springboot|laravel)
+                BUILDER="dockerfile"
+                ;;
+            esac
+          fi
+          if [ -z "$BUILDER" ]; then
+            BUILDER="nixpacks"
+          fi
+
+          echo "framework=$FRAMEWORK" >> $GITHUB_OUTPUT
+          echo "build_path=$BUILD_PATH" >> $GITHUB_OUTPUT
+          echo "builder=$BUILDER" >> $GITHUB_OUTPUT
+          echo "Detected framework: $FRAMEWORK -> build_path=$BUILD_PATH, builder=$BUILDER"
+
       - name: Prepare environment variables
+        id: env
         working-directory: repo/${{ inputs.root_dir }}
         run: |
-          echo '${{ inputs.env_vars }}' | python3 -c '
-import json, sys, secrets
+          echo '${{ inputs.env_vars }}' | python3 - << 'PY'
+import json, sys, secrets, os, shlex
 raw = sys.stdin.read().strip()
 env = json.loads(raw) if raw else {}
-# Auto-issue placeholders for common build-time required variables so builds do not crash
-# Third-party credentials (GitHub, Postmark, Stripe) must still be provided by the user for real app behavior
+
 defaults = {
   "NEXTAUTH_SECRET": secrets.token_urlsafe(32),
   "NEXTAUTH_URL": "http://localhost:3000",
@@ -78,64 +186,129 @@ defaults = {
 for k, v in defaults.items():
   if not env.get(k):
     env[k] = v
+
+# Write .env for dotenv/Next.js
 with open(".env", "w") as f:
   for k, v in env.items():
     f.write(f"{k}={v}\n")
-print("Wrote .env with", len(env), "variables")
-'
-          # Expose env vars to all subsequent steps
-          cat .env >> $GITHUB_ENV
 
-      - name: Parse savannah.yaml
-        id: savannah_config
-        working-directory: repo/${{ inputs.root_dir }}
+# Write nixpacks.toml [variables] for safe, quoted build-time env
+with open("nixpacks.toml", "w") as f:
+  f.write("[variables]\n")
+  for k, v in env.items():
+    f.write(f'{k} = {shlex.quote(v)}\n')
+
+print(f"Wrote .env and nixpacks.toml with {len(env)} variables")
+PY
+
+      - name: Resolve monorepo build target
+        id: monorepo
+        if: steps.detect.outputs.framework == 'nx' || steps.detect.outputs.framework == 'turborepo' || steps.detect.outputs.framework == 'lerna'
+        working-directory: repo
         run: |
-          # Use builder from inputs if provided, otherwise check savannah.yaml, else default to nixpacks
-          if [ -n "${{ inputs.builder }}" ]; then
-            echo "Using builder from inputs: ${{ inputs.builder }}"
-            BUILDER="${{ inputs.builder }}"
-          elif [ -f savannah.yaml ]; then
-            echo "Found savannah.yaml"
-            BUILDER=$(yq -r '.build.builder // "nixpacks"' savannah.yaml)
-          else
-            echo "No savannah.yaml found, using default"
-            BUILDER="nixpacks"
-          fi
-
           ROOT_DIR="${{ inputs.root_dir }}"
-          BUILD_COMMAND=""
-          if [ -f savannah.yaml ]; then
-            ROOT_DIR=$(yq -r '.build.rootDir // "."' savannah.yaml)
-            BUILD_COMMAND=$(yq -r '.build.buildCommand // ""' savannah.yaml)
+          cd "$ROOT_DIR" || cd .
+
+          BUILD_CMD_WRITTEN=false
+
+          # NX
+          if [ -f "nx.json" ] || [ -f "../nx.json" ]; then
+            npm install -g corepack@0.24.1 && corepack enable || true
+            PKG_RUNNER="npx"
+            if [ -f pnpm-lock.yaml ]; then
+              PKG_RUNNER="pnpx"
+              pnpm install --frozen-lockfile || pnpm install
+            elif [ -f yarn.lock ]; then
+              corepack enable
+              yarn install --frozen-lockfile || yarn install
+            else
+              npm ci --legacy-peer-deps || npm install --legacy-peer-deps
+            fi
+
+            NX_NAME=""
+            if $PKG_RUNNER nx graph --file=/tmp/nxgraph.json >/tmp/nxgraph.log 2>&1; then
+              NX_NAME=$(jq -r --arg root "$ROOT_DIR" '.graph.nodes | to_entries[] | select(.value.data.root == $root) | .key' /tmp/nxgraph.json | head -n1)
+            fi
+            if [ -z "$NX_NAME" ] && [ -f "project.json" ]; then
+              NX_NAME=$(jq -r '.name // empty' "project.json")
+            fi
+            if [ -z "$NX_NAME" ] && [ -f "package.json" ]; then
+              NX_NAME=$(jq -r '.name // empty' "package.json" | sed 's#^@[^/]*/##')
+            fi
+            if [ -n "$NX_NAME" ]; then
+              TARGET="build"
+              HAS_PROD=$($PKG_RUNNER nx show project "$NX_NAME" --json 2>/dev/null | jq -r '.targets.build.configurations.production // empty' 2>/dev/null || true)
+              if [ -n "$HAS_PROD" ]; then
+                TARGET="build:production"
+              fi
+              echo "build_cmd=$PKG_RUNNER nx run $NX_NAME:$TARGET" >> $GITHUB_OUTPUT
+              BUILD_CMD_WRITTEN=true
+            fi
           fi
 
-          echo "builder=$BUILDER" >> $GITHUB_OUTPUT
-          echo "root_dir=$ROOT_DIR" >> $GITHUB_OUTPUT
-          echo "build_command=$BUILD_COMMAND" >> $GITHUB_OUTPUT
+          # Turborepo
+          if [ -f "turbo.json" ] || [ -f "../turbo.json" ]; then
+            PKG_NAME=""
+            if [ -f "package.json" ]; then
+              PKG_NAME=$(jq -r '.name // empty' "package.json")
+            fi
+            if [ -n "$PKG_NAME" ]; then
+              echo "build_cmd=npx turbo run build --filter=$PKG_NAME" >> $GITHUB_OUTPUT
+              BUILD_CMD_WRITTEN=true
+            else
+              # Fallback to directory name
+              PKG_NAME=$(basename "$ROOT_DIR")
+              echo "build_cmd=npx turbo run build --filter=./$PKG_NAME" >> $GITHUB_OUTPUT
+              BUILD_CMD_WRITTEN=true
+            fi
+          fi
 
-      - name: Build static site (Node.js)
-        if: inputs.build_mode == 'static'
+          # Lerna
+          if [ -f "lerna.json" ] || [ -f "../lerna.json" ]; then
+            PKG_NAME=""
+            if [ -f "package.json" ]; then
+              PKG_NAME=$(jq -r '.name // empty' "package.json")
+            fi
+            if [ -n "$PKG_NAME" ]; then
+              echo "build_cmd=npx lerna run build --scope=$PKG_NAME" >> $GITHUB_OUTPUT
+              BUILD_CMD_WRITTEN=true
+            fi
+          fi
+
+          if [ "$BUILD_CMD_WRITTEN" != "true" ]; then
+            echo "build_cmd=" >> $GITHUB_OUTPUT
+          fi
+
+      - name: Set up Node
+        if: steps.detect.outputs.build_path == 'static/npm'
         uses: actions/setup-node@v4
         with:
-          node-version: '22'
+          node-version: '${{ inputs.node_version }}'
 
-      - name: Install dependencies
-        if: inputs.build_mode == 'static'
+      - name: Install dependencies (static)
+        if: steps.detect.outputs.build_path == 'static/npm'
         working-directory: repo/${{ inputs.root_dir }}
         run: npm install --legacy-peer-deps
         env:
           NODE_OPTIONS: "--max-old-space-size=6144"
 
       - name: Build static site
-        if: inputs.build_mode == 'static'
+        if: steps.detect.outputs.build_path == 'static/npm'
         working-directory: repo/${{ inputs.root_dir }}
-        run: ${{ inputs.build_command }}
+        run: |
+          if [ -n "${{ inputs.build_command }}" ]; then
+            ${{ inputs.build_command }}
+          elif [ -n "${{ steps.monorepo.outputs.build_cmd }}" ]; then
+            ${{ steps.monorepo.outputs.build_cmd }}
+          else
+            npm run build
+          fi
         env:
           NODE_OPTIONS: "--max-old-space-size=6144"
 
       - name: Resolve static artifact path
         id: static_artifact_path
-        if: inputs.build_mode == 'static'
+        if: steps.detect.outputs.build_path == 'static/npm'
         run: |
           ROOT_DIR="${{ inputs.root_dir }}"
           if [ "$ROOT_DIR" = "." ] || [ -z "$ROOT_DIR" ]; then
@@ -145,7 +318,7 @@ print("Wrote .env with", len(env), "variables")
           fi
 
       - name: Upload static artifact to R2
-        if: inputs.build_mode == 'static'
+        if: steps.detect.outputs.build_path == 'static/npm'
         env:
           AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
           AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
@@ -164,161 +337,318 @@ print("Wrote .env with", len(env), "variables")
             --endpoint-url "${{ secrets.R2_ENDPOINT }}"
 
       - name: Set up Docker Buildx
-        if: inputs.build_mode == 'docker'
+        if: steps.detect.outputs.build_path == 'docker'
         uses: docker/setup-buildx-action@v3
 
-      - name: Set up Go
-        if: inputs.build_mode == 'docker' && steps.savannah_config.outputs.builder == 'nixpacks'
-        uses: actions/setup-go@v5
-        with:
-          go-version: 'stable'
-
-      - name: Install Nixpacks
-        if: inputs.build_mode == 'docker' && steps.savannah_config.outputs.builder == 'nixpacks'
-        run: |
-          curl -fsSL https://nixpacks.com/install.sh | bash -s -- -y
-
-      - name: Setup Node for Nx detection
-        id: nx_setup
-        if: inputs.build_mode == 'docker' && steps.savannah_config.outputs.builder == 'nixpacks'
-        working-directory: repo
-        run: echo "is_nx=$([ -f nx.json ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
-
-      - uses: actions/setup-node@v4
-        if: steps.nx_setup.outputs.is_nx == 'true'
-        with:
-          node-version: '22'
-
-      - name: Install dependencies (for Nx project graph detection)
-        if: steps.nx_setup.outputs.is_nx == 'true'
-        working-directory: repo
-        run: |
-          if [ -f pnpm-lock.yaml ]; then
-            npm install -g corepack@0.24.1 && corepack enable
-            pnpm install --frozen-lockfile
-          elif [ -f yarn.lock ]; then
-            corepack enable
-            yarn install --frozen-lockfile
-          else
-            npm ci --legacy-peer-deps || npm install --legacy-peer-deps
-          fi
-        continue-on-error: true
-
-      - name: Auto-detect Nx project build target via project graph
-        id: nx_detect
-        if: inputs.build_mode == 'docker' && steps.savannah_config.outputs.builder == 'nixpacks'
-        working-directory: repo
-        run: |
-          ROOT_DIR="${{ inputs.root_dir }}"
-
-          if [ "${{ steps.nx_setup.outputs.is_nx }}" != "true" ]; then
-            echo "Not an Nx workspace (no nx.json at repo root), skipping auto-detection"
-            echo "nx_build_cmd=" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-
-          PKG_RUNNER="npx"
-          if [ -f pnpm-lock.yaml ]; then
-            PKG_RUNNER="pnpx"
-          elif [ -f yarn.lock ]; then
-            PKG_RUNNER="yarn"
-          fi
-
-          NX_NAME=""
-          # Ask Nx's own project graph which project owns ROOT_DIR - this is the
-          # authoritative source of truth, correct even for inferred/plugin-based
-          # (Nx "crystal") projects where the name doesn't match the folder or
-          # package.json name.
-          if $PKG_RUNNER nx graph --file=/tmp/nxgraph.json >/tmp/nxgraph.log 2>&1; then
-            NX_NAME=$(jq -r --arg root "$ROOT_DIR" \
-              '.graph.nodes | to_entries[] | select(.value.data.root == $root) | .key' \
-              /tmp/nxgraph.json | head -n1)
-          else
-            echo "nx graph failed, see log:"
-            cat /tmp/nxgraph.log || true
-          fi
-
-          # Fallback heuristic if the graph lookup didn't resolve (e.g. install failed)
-          if [ -z "$NX_NAME" ] && [ -f "$ROOT_DIR/project.json" ]; then
-            NX_NAME=$(jq -r '.name // empty' "$ROOT_DIR/project.json")
-          fi
-          if [ -z "$NX_NAME" ] && [ -f "$ROOT_DIR/package.json" ]; then
-            NX_NAME=$(jq -r '.name // empty' "$ROOT_DIR/package.json" | sed 's#^@[^/]*/##')
-          fi
-
-          if [ -n "$NX_NAME" ]; then
-            TARGET="build"
-            HAS_PROD=$($PKG_RUNNER nx show project "$NX_NAME" --json 2>/dev/null | jq -r '.targets.build.configurations.production // empty' 2>/dev/null || true)
-            if [ -n "$HAS_PROD" ]; then
-              TARGET="build:production"
-            fi
-            echo "Detected Nx project '$NX_NAME', target '$TARGET'"
-            echo "nx_build_cmd=$PKG_RUNNER nx run $NX_NAME:$TARGET" >> "$GITHUB_OUTPUT"
-          else
-            echo "Could not determine Nx project name for $ROOT_DIR, leaving build command to nixpacks auto-detection"
-            echo "nx_build_cmd=" >> "$GITHUB_OUTPUT"
-          fi
-
-      - name: Generate Dockerfile for SSR frameworks
-        if: inputs.build_mode == 'docker' && steps.savannah_config.outputs.builder == 'dockerfile'
-        working-directory: repo/${{ inputs.root_dir }}
-        run: |
-          # Generate framework-specific Dockerfile if not present
-          if [ ! -f Dockerfile ]; then
-            echo "No Dockerfile found, generating SSR Dockerfile..."
-            printf '%s\n' \
-              'FROM node:20-alpine AS builder' \
-              'WORKDIR /app' \
-              'COPY package*.json ./' \
-              'RUN npm install --legacy-peer-deps' \
-              'COPY . .' \
-              'ENV NITRO_PRESET=node-server' \
-              'RUN npm run build' \
-              '' \
-              'FROM node:20-alpine AS runner' \
-              'WORKDIR /app' \
-              'ENV NODE_ENV=production' \
-              'COPY --from=builder /app/.output ./.output' \
-              'EXPOSE 8080' \
-              'ENV PORT=8080' \
-              'CMD ["node", ".output/server/index.mjs"]' \
-              > Dockerfile
-            echo "Generated Dockerfile for SSR framework"
-          else
-            echo "Using existing Dockerfile"
-          fi
-
       - name: Build with Nixpacks
-        if: inputs.build_mode == 'docker' && steps.savannah_config.outputs.builder == 'nixpacks'
+        if: steps.detect.outputs.build_path == 'docker' && steps.detect.outputs.builder == 'nixpacks'
         working-directory: repo/${{ inputs.root_dir }}
         run: |
-          # Precedence: explicit savannah.yaml override > auto-detected Nx project > nixpacks default detection
-          BUILD_CMD="${{ steps.savannah_config.outputs.build_command }}"
+          BUILD_CMD="${{ inputs.build_command }}"
           if [ -z "$BUILD_CMD" ]; then
-            BUILD_CMD="${{ steps.nx_detect.outputs.nx_build_cmd }}"
+            BUILD_CMD="${{ steps.monorepo.outputs.build_cmd }}"
           fi
 
-          # Pass environment variables to the Nixpacks build container
-          ENV_FLAGS=""
-          if [ -f .env ]; then
-            while IFS='=' read -r key value; do
-              [ -z "$key" ] && continue
-              # Skip comments and empty values
-              case "$key" in \#* | '') continue ;; esac
-              ENV_FLAGS="$ENV_FLAGS --env $key=$value"
-            done < .env
-          fi
+          curl -fsSL https://nixpacks.com/install.sh | bash -s -- -y
 
           if [ -n "$BUILD_CMD" ]; then
             echo "Using build command: $BUILD_CMD"
-            nixpacks build . --name riftcloud-build:latest --build-cmd "$BUILD_CMD" $ENV_FLAGS
+            nixpacks build . --name riftcloud-build:latest --build-cmd "$BUILD_CMD"
           else
-            nixpacks build . --name riftcloud-build:latest $ENV_FLAGS
+            nixpacks build . --name riftcloud-build:latest
           fi
           docker save riftcloud-build:latest -o /tmp/image.tar
 
+      - name: Generate framework Dockerfile
+        id: dockerfile
+        if: steps.detect.outputs.build_path == 'docker' && steps.detect.outputs.builder == 'dockerfile' && !cancelled()
+        working-directory: repo/${{ inputs.root_dir }}
+        run: |
+          if [ -f "Dockerfile" ]; then
+            echo "Using existing Dockerfile"
+            exit 0
+          fi
+
+          FRAMEWORK="${{ steps.detect.outputs.framework }}"
+          NODE_VERSION="${{ inputs.node_version }}"
+
+          generate_next_ssr() {
+            cat > Dockerfile << EOF
+FROM node:${NODE_VERSION}-alpine AS builder
+WORKDIR /app
+COPY package*.json ./
+RUN npm install --legacy-peer-deps
+COPY . .
+ENV NEXT_TELEMETRY_DISABLED=1
+RUN npm run build
+
+FROM node:${NODE_VERSION}-alpine AS runner
+WORKDIR /app
+ENV NODE_ENV=production
+COPY --from=builder /app/public ./public
+COPY --from=builder /app/.next/standalone ./
+COPY --from=builder /app/.next/static ./.next/static
+EXPOSE 3000
+ENV PORT=3000
+CMD ["node", "server.js"]
+EOF
+          }
+
+          generate_nuxt() {
+            cat > Dockerfile << EOF
+FROM node:${NODE_VERSION}-alpine AS builder
+WORKDIR /app
+COPY package*.json ./
+RUN npm install --legacy-peer-deps
+COPY . .
+RUN npm run build
+
+FROM node:${NODE_VERSION}-alpine AS runner
+WORKDIR /app
+ENV NODE_ENV=production
+COPY --from=builder /app/.output ./.output
+EXPOSE 3000
+ENV NITRO_PORT=3000
+CMD ["node", ".output/server/index.mjs"]
+EOF
+          }
+
+          generate_sveltekit() {
+            cat > Dockerfile << EOF
+FROM node:${NODE_VERSION}-alpine AS builder
+WORKDIR /app
+COPY package*.json ./
+RUN npm install --legacy-peer-deps
+COPY . .
+RUN npm run build
+
+FROM node:${NODE_VERSION}-alpine AS runner
+WORKDIR /app
+ENV NODE_ENV=production
+COPY --from=builder /app/build ./build
+COPY --from=builder /app/package*.json ./
+COPY --from=builder /app/node_modules ./node_modules
+EXPOSE 3000
+ENV PORT=3000
+CMD ["node", "build/index.js"]
+EOF
+          }
+
+          generate_astro() {
+            cat > Dockerfile << EOF
+FROM node:${NODE_VERSION}-alpine AS builder
+WORKDIR /app
+COPY package*.json ./
+RUN npm install --legacy-peer-deps
+COPY . .
+RUN npm run build
+
+FROM node:${NODE_VERSION}-alpine AS runner
+WORKDIR /app
+ENV NODE_ENV=production
+COPY --from=builder /app/dist ./dist
+EXPOSE 3000
+ENV PORT=3000
+CMD ["node", "./dist/server/entry.mjs"]
+EOF
+          }
+
+          generate_remix() {
+            cat > Dockerfile << EOF
+FROM node:${NODE_VERSION}-alpine AS builder
+WORKDIR /app
+COPY package*.json ./
+RUN npm install --legacy-peer-deps
+COPY . .
+RUN npm run build
+
+FROM node:${NODE_VERSION}-alpine AS runner
+WORKDIR /app
+ENV NODE_ENV=production
+COPY --from=builder /app/build ./build
+COPY --from=builder /app/public ./public
+COPY --from=builder /app/package*.json ./
+COPY --from=builder /app/node_modules ./node_modules
+EXPOSE 3000
+ENV PORT=3000
+CMD ["remix-serve", "build/index.js"]
+EOF
+          }
+
+          generate_tanstack_start() {
+            cat > Dockerfile << EOF
+FROM node:${NODE_VERSION}-alpine AS builder
+WORKDIR /app
+COPY package*.json ./
+RUN npm install --legacy-peer-deps
+COPY . .
+ENV NITRO_PRESET=node-server
+RUN npm run build
+
+FROM node:${NODE_VERSION}-alpine AS runner
+WORKDIR /app
+ENV NODE_ENV=production
+COPY --from=builder /app/.output ./.output
+EXPOSE 8080
+ENV PORT=8080
+CMD ["node", ".output/server/index.mjs"]
+EOF
+          }
+
+          generate_nestjs() {
+            cat > Dockerfile << EOF
+FROM node:${NODE_VERSION}-alpine AS builder
+WORKDIR /app
+COPY package*.json ./
+RUN npm install --legacy-peer-deps
+COPY . .
+RUN npm run build
+
+FROM node:${NODE_VERSION}-alpine AS runner
+WORKDIR /app
+ENV NODE_ENV=production
+COPY --from=builder /app/dist ./dist
+COPY --from=builder /app/package*.json ./
+COPY --from=builder /app/node_modules ./node_modules
+EXPOSE 3000
+ENV PORT=3000
+CMD ["node", "dist/main.js"]
+EOF
+          }
+
+          generate_django() {
+            cat > Dockerfile << EOF
+FROM python:3.12-slim AS builder
+WORKDIR /app
+COPY requirements.txt ./
+RUN pip install --no-cache-dir -r requirements.txt
+COPY . .
+RUN python manage.py collectstatic --noinput || true
+
+FROM python:3.12-slim AS runner
+WORKDIR /app
+ENV PYTHONDONTWRITEBYTECODE=1
+ENV PYTHONUNBUFFERED=1
+COPY --from=builder /app /app
+RUN pip install --no-cache-dir -r requirements.txt
+EXPOSE 8000
+CMD ["gunicorn", "--bind", "0.0.0.0:8000", "--workers", "2", "$(grep -oP '^\w+' *wsgi.py 2>/dev/null || echo 'app.wsgi')"]
+EOF
+          }
+
+          generate_fastapi() {
+            cat > Dockerfile << EOF
+FROM python:3.12-slim
+WORKDIR /app
+COPY requirements.txt ./
+RUN pip install --no-cache-dir -r requirements.txt
+COPY . .
+EXPOSE 8000
+CMD ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8000"]
+EOF
+          }
+
+          generate_python() {
+            cat > Dockerfile << EOF
+FROM python:3.12-slim
+WORKDIR /app
+COPY requirements.txt ./
+RUN pip install --no-cache-dir -r requirements.txt
+COPY . .
+EXPOSE 8000
+CMD ["python", "main.py"]
+EOF
+          }
+
+          generate_go() {
+            cat > Dockerfile << EOF
+FROM golang:1.22-alpine AS builder
+WORKDIR /app
+COPY go.mod go.sum ./
+RUN go mod download
+COPY . .
+RUN CGO_ENABLED=0 go build -o server .
+
+FROM alpine:3.20
+WORKDIR /app
+COPY --from=builder /app/server .
+EXPOSE 8080
+ENV PORT=8080
+CMD ["./server"]
+EOF
+          }
+
+          generate_rust() {
+            cat > Dockerfile << EOF
+FROM rust:1.80-alpine AS builder
+WORKDIR /app
+COPY Cargo.* ./
+RUN cargo fetch
+COPY . .
+RUN cargo build --release
+
+FROM alpine:3.20
+WORKDIR /app
+COPY --from=builder /app/target/release/* ./
+EXPOSE 8080
+ENV PORT=8080
+CMD ["./app"]
+EOF
+          }
+
+          generate_springboot() {
+            cat > Dockerfile << EOF
+FROM eclipse-temurin:21-jdk-alpine AS builder
+WORKDIR /app
+COPY . .
+RUN ./mvnw package -DskipTests || ./gradlew bootJar -x test
+
+FROM eclipse-temurin:21-jre-alpine
+WORKDIR /app
+COPY --from=builder /app/target/*.jar app.jar
+EXPOSE 8080
+ENV PORT=8080
+CMD ["java", "-jar", "app.jar"]
+EOF
+          }
+
+          generate_laravel() {
+            cat > Dockerfile << EOF
+FROM php:8.2-fpm-alpine
+WORKDIR /app
+COPY composer.* ./
+RUN docker-php-ext-install pdo pdo_mysql
+RUN composer install --no-dev --optimize-autoloader
+COPY . .
+EXPOSE 9000
+CMD ["php-fpm"]
+EOF
+          }
+
+          case "$FRAMEWORK" in
+            next-ssr)    generate_next_ssr ;;
+            nuxt)        generate_nuxt ;;
+            sveltekit)   generate_sveltekit ;;
+            astro)       generate_astro ;;
+            remix)       generate_remix ;;
+            tanstack-start) generate_tanstack_start ;;
+            nestjs)      generate_nestjs ;;
+            django)      generate_django ;;
+            fastapi)     generate_fastapi ;;
+            python)      generate_python ;;
+            go)          generate_go ;;
+            rust)        generate_rust ;;
+            springboot)  generate_springboot ;;
+            laravel)     generate_laravel ;;
+            *)
+              # Fallback to a generic Node SSR Dockerfile
+              generate_nestjs
+              ;;
+          esac
+          echo "Generated Dockerfile for framework: $FRAMEWORK"
+
       - name: Build Docker image (dockerfile mode)
-        if: inputs.build_mode == 'docker' && steps.savannah_config.outputs.builder == 'dockerfile'
+        if: steps.detect.outputs.build_path == 'docker' && steps.detect.outputs.builder == 'dockerfile'
         uses: docker/build-push-action@v5
         with:
           context: repo/${{ inputs.root_dir }}
@@ -328,9 +658,10 @@ print("Wrote .env with", len(env), "variables")
           push: false
           build-args: |
             BUILD_TARGET=${{ inputs.build_target }}
+            NODE_VERSION=${{ inputs.node_version }}
 
       - name: Upload Docker artifact to R2
-        if: inputs.build_mode == 'docker'
+        if: steps.detect.outputs.build_path == 'docker'
         env:
           AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
           AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
