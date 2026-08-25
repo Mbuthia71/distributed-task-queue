@@ -59,14 +59,14 @@ jobs:
           token: ${{ secrets.BUILD_PAT }}
           path: repo
 
-      - name: Checkout runner templates
+      - name: Checkout runner scripts
         uses: actions/checkout@v4
         with:
           repository: ${{ github.repository }}
           ref: ${{ github.ref }}
           token: ${{ secrets.GITHUB_TOKEN }}
           path: runner
-          sparse-checkout: runner/templates
+          sparse-checkout: scripts
 
       - name: Detect framework and build path
         id: detect
@@ -99,10 +99,6 @@ jobs:
                 FRAMEWORK="remix"
               elif grep -qE '"@tanstack/start"|"@tanstack/react-start"' package.json; then
                 FRAMEWORK="tanstack-start"
-              elif [ -f turbo.json ]; then
-                FRAMEWORK="turborepo"
-              elif [ -f nx.json ]; then
-                FRAMEWORK="nx"
               elif grep -qE '"vite"|"react-scripts"' package.json; then
                 FRAMEWORK="vite"
               elif grep -qE '"@nestjs/core"' package.json; then
@@ -116,7 +112,7 @@ jobs:
               elif [ -f requirements.txt ] || [ -f manage.py ] || [ -f app.py ]; then
                 if [ -f manage.py ]; then
                   FRAMEWORK="django"
-                elif grep -qE '"fastapi"' requirements.txt 2>/dev/null || [ -f main.py ] && grep -q 'FastAPI' ./**/*.py 2>/dev/null; then
+                elif grep -qiE '^fastapi' requirements.txt 2>/dev/null || [ -f main.py ] && grep -qi 'fastapi' ./**/*.py 2>/dev/null; then
                   FRAMEWORK="fastapi"
                 else
                   FRAMEWORK="python"
@@ -162,78 +158,70 @@ jobs:
       - name: Prepare environment variables
         id: env
         working-directory: repo/${{ inputs.root_dir }}
+        env:
+          ENV_VARS: ${{ inputs.env_vars }}
         run: |
-          echo '${{ inputs.env_vars }}' | python3 - << 'PY'
-import json, sys, secrets, os, shlex
-raw = sys.stdin.read().strip()
-env = json.loads(raw) if raw else {}
-
-defaults = {
-  "NEXTAUTH_SECRET": secrets.token_urlsafe(32),
-  "NEXTAUTH_URL": "http://localhost:3000",
-  "NEXT_PUBLIC_APP_URL": "http://localhost:3000",
-  "GITHUB_CLIENT_ID": "placeholder-client-id",
-  "GITHUB_CLIENT_SECRET": "placeholder-client-secret",
-  "GITHUB_ACCESS_TOKEN": "placeholder-access-token",
-  "SMTP_FROM": "hello@example.com",
-  "POSTMARK_API_TOKEN": "placeholder-api-token",
-  "POSTMARK_SIGN_IN_TEMPLATE": "placeholder-sign-in",
-  "POSTMARK_ACTIVATION_TEMPLATE": "placeholder-activation",
-  "STRIPE_API_KEY": "placeholder-stripe-key",
-  "STRIPE_WEBHOOK_SECRET": "placeholder-webhook-secret",
-  "STRIPE_PRO_MONTHLY_PLAN_ID": "placeholder-plan-id",
-}
-for k, v in defaults.items():
-  if not env.get(k):
-    env[k] = v
-
-# Write .env for dotenv/Next.js
-with open(".env", "w") as f:
-  for k, v in env.items():
-    f.write(f"{k}={v}\n")
-
-# Write nixpacks.toml [variables] for safe, quoted build-time env
-with open("nixpacks.toml", "w") as f:
-  f.write("[variables]\n")
-  for k, v in env.items():
-    f.write(f'{k} = {shlex.quote(v)}\n')
-
-print(f"Wrote .env and nixpacks.toml with {len(env)} variables")
-PY
+          python3 "${{ github.workspace }}/runner/scripts/prepare_env.py"
 
       - name: Resolve monorepo build target
         id: monorepo
-        if: steps.detect.outputs.framework == 'nx' || steps.detect.outputs.framework == 'turborepo' || steps.detect.outputs.framework == 'lerna'
         working-directory: repo
         run: |
           ROOT_DIR="${{ inputs.root_dir }}"
-          cd "$ROOT_DIR" || cd .
 
-          BUILD_CMD_WRITTEN=false
+          # Walk up from root_dir to the repo root looking for workspace config files
+          WORKSPACE_ROOT=""
+          CURRENT="$ROOT_DIR"
+          while [ -n "$CURRENT" ] && [ "$CURRENT" != "." ]; do
+            if [ -f "repo/$CURRENT/nx.json" ] || [ -f "repo/$CURRENT/turbo.json" ] || [ -f "repo/$CURRENT/lerna.json" ]; then
+              WORKSPACE_ROOT="$CURRENT"
+              break
+            fi
+            CURRENT=$(dirname "$CURRENT")
+          done
+          # Also check the repo root
+          if [ -z "$WORKSPACE_ROOT" ]; then
+            if [ -f "repo/nx.json" ] || [ -f "repo/turbo.json" ] || [ -f "repo/lerna.json" ]; then
+              WORKSPACE_ROOT="."
+            fi
+          fi
 
-          # NX
-          if [ -f "nx.json" ] || [ -f "../nx.json" ]; then
+          if [ -z "$WORKSPACE_ROOT" ]; then
+            echo "build_cmd=" >> $GITHUB_OUTPUT
+            exit 0
+          fi
+
+          # Prefer explicit build_target, then package.json name, then directory name
+          PKG_NAME="${{ inputs.build_target }}"
+          if [ -z "$PKG_NAME" ] && [ -f "repo/$ROOT_DIR/package.json" ]; then
+            PKG_NAME=$(jq -r '.name // empty' "repo/$ROOT_DIR/package.json" 2>/dev/null)
+          fi
+          if [ -z "$PKG_NAME" ]; then
+            PKG_NAME=$(basename "$ROOT_DIR")
+          fi
+
+          BUILD_CMD=""
+          if [ -f "repo/$WORKSPACE_ROOT/nx.json" ]; then
             npm install -g corepack@0.24.1 && corepack enable || true
             PKG_RUNNER="npx"
-            if [ -f pnpm-lock.yaml ]; then
+            if [ -f "repo/pnpm-lock.yaml" ]; then
               PKG_RUNNER="pnpx"
-              pnpm install --frozen-lockfile || pnpm install
-            elif [ -f yarn.lock ]; then
+              (cd repo && pnpm install --frozen-lockfile 2>/dev/null) || (cd repo && pnpm install)
+            elif [ -f "repo/yarn.lock" ]; then
               corepack enable
-              yarn install --frozen-lockfile || yarn install
+              (cd repo && yarn install --frozen-lockfile 2>/dev/null) || (cd repo && yarn install)
             else
-              npm ci --legacy-peer-deps || npm install --legacy-peer-deps
+              (cd repo && npm ci --legacy-peer-deps 2>/dev/null) || (cd repo && npm install --legacy-peer-deps)
             fi
 
-            NX_NAME=""
             if $PKG_RUNNER nx graph --file=/tmp/nxgraph.json >/tmp/nxgraph.log 2>&1; then
               NX_NAME=$(jq -r --arg root "$ROOT_DIR" '.graph.nodes | to_entries[] | select(.value.data.root == $root) | .key' /tmp/nxgraph.json | head -n1)
             fi
-            if [ -z "$NX_NAME" ] && [ -f "project.json" ]; then
-              NX_NAME=$(jq -r '.name // empty' "project.json")
+            if [ -z "$NX_NAME" ] && [ -f "repo/$ROOT_DIR/project.json" ]; then
+              NX_NAME=$(jq -r '.name // empty' "repo/$ROOT_DIR/project.json" 2>/dev/null)
             fi
-            if [ -z "$NX_NAME" ] && [ -f "package.json" ]; then
-              NX_NAME=$(jq -r '.name // empty' "package.json" | sed 's#^@[^/]*/##')
+            if [ -z "$NX_NAME" ]; then
+              NX_NAME="$PKG_NAME"
             fi
             if [ -n "$NX_NAME" ]; then
               TARGET="build"
@@ -241,41 +229,17 @@ PY
               if [ -n "$HAS_PROD" ]; then
                 TARGET="build:production"
               fi
-              echo "build_cmd=$PKG_RUNNER nx run $NX_NAME:$TARGET" >> $GITHUB_OUTPUT
-              BUILD_CMD_WRITTEN=true
+              BUILD_CMD="$PKG_RUNNER nx run $NX_NAME:$TARGET"
             fi
+          elif [ -f "repo/$WORKSPACE_ROOT/turbo.json" ]; then
+            BUILD_CMD="npx turbo run build --filter=$PKG_NAME"
+          elif [ -f "repo/$WORKSPACE_ROOT/lerna.json" ]; then
+            BUILD_CMD="npx lerna run build --scope=$PKG_NAME"
           fi
 
-          # Turborepo
-          if [ -f "turbo.json" ] || [ -f "../turbo.json" ]; then
-            PKG_NAME=""
-            if [ -f "package.json" ]; then
-              PKG_NAME=$(jq -r '.name // empty' "package.json")
-            fi
-            if [ -n "$PKG_NAME" ]; then
-              echo "build_cmd=npx turbo run build --filter=$PKG_NAME" >> $GITHUB_OUTPUT
-              BUILD_CMD_WRITTEN=true
-            else
-              # Fallback to directory name
-              PKG_NAME=$(basename "$ROOT_DIR")
-              echo "build_cmd=npx turbo run build --filter=./$PKG_NAME" >> $GITHUB_OUTPUT
-              BUILD_CMD_WRITTEN=true
-            fi
-          fi
-
-          # Lerna
-          if [ -f "lerna.json" ] || [ -f "../lerna.json" ]; then
-            PKG_NAME=""
-            if [ -f "package.json" ]; then
-              PKG_NAME=$(jq -r '.name // empty' "package.json")
-            fi
-            if [ -n "$PKG_NAME" ]; then
-              echo "build_cmd=npx lerna run build --scope=$PKG_NAME" >> $GITHUB_OUTPUT
-              BUILD_CMD_WRITTEN=true
-            fi
-          fi
-
-          if [ "$BUILD_CMD_WRITTEN" != "true" ]; then
+          if [ -n "$BUILD_CMD" ]; then
+            echo "build_cmd=$BUILD_CMD" >> $GITHUB_OUTPUT
+          else
             echo "build_cmd=" >> $GITHUB_OUTPUT
           fi
 
@@ -529,10 +493,11 @@ FROM python:3.12-slim AS runner
 WORKDIR /app
 ENV PYTHONDONTWRITEBYTECODE=1
 ENV PYTHONUNBUFFERED=1
+ENV DJANGO_WSGI="app.wsgi:application"
 COPY --from=builder /app /app
 RUN pip install --no-cache-dir -r requirements.txt
 EXPOSE 8000
-CMD ["gunicorn", "--bind", "0.0.0.0:8000", "--workers", "2", "$(grep -oP '^\w+' *wsgi.py 2>/dev/null || echo 'app.wsgi')"]
+CMD ["sh", "-c", "exec gunicorn --bind 0.0.0.0:8000 --workers 2 \"\${DJANGO_WSGI}\""]
 EOF
           }
 
@@ -543,8 +508,9 @@ WORKDIR /app
 COPY requirements.txt ./
 RUN pip install --no-cache-dir -r requirements.txt
 COPY . .
+ENV APP_MODULE="main:app"
 EXPOSE 8000
-CMD ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8000"]
+CMD ["sh", "-c", "exec uvicorn \"\${APP_MODULE}\" --host 0.0.0.0 --port 8000"]
 EOF
           }
 
@@ -555,8 +521,9 @@ WORKDIR /app
 COPY requirements.txt ./
 RUN pip install --no-cache-dir -r requirements.txt
 COPY . .
+ENV PYTHON_ENTRYPOINT="main.py"
 EXPOSE 8000
-CMD ["python", "main.py"]
+CMD ["sh", "-c", "exec python \"\${PYTHON_ENTRYPOINT}\""]
 EOF
           }
 
