@@ -1279,13 +1279,23 @@ func allocatePortFallback(slug string) (int, error) {
 }
 
 // configureNginxReverseProxy creates an nginx config for a docker container.
-// It writes a server block that reverse-proxies destHost to localhost:allocatedPort.
+// It writes server blocks that reverse-proxy destHost to localhost:allocatedPort with SSL.
 // Uses docker exec to write config to host filesystem since /etc/nginx is not mounted in app container.
 func configureNginxReverseProxy(destHost string, allocatedPort int) error {
 	configPath := "/etc/nginx/sites-available/" + destHost
 	configContent := fmt.Sprintf(`server {
 	listen 80;
 	server_name %s;
+	return 301 https://$host$request_uri;
+}
+
+server {
+	listen 443 ssl;
+	server_name %s;
+
+	ssl_certificate /etc/letsencrypt/live/savannahcloud.com/fullchain.pem;
+	ssl_certificate_key /etc/letsencrypt/live/savannahcloud.com/privkey.pem;
+	ssl_protocols TLSv1.2 TLSv1.3;
 
 	location / {
 		proxy_pass http://localhost:%d;
@@ -1298,7 +1308,7 @@ func configureNginxReverseProxy(destHost string, allocatedPort int) error {
 		proxy_set_header X-Forwarded-Proto $scheme;
 		proxy_read_timeout 86400;
 	}
-}`, destHost, allocatedPort)
+}`, destHost, destHost, allocatedPort)
 
 	// Write config file to host via docker exec (running a temporary container with host nginx mount)
 	// Since app container doesn't have /etc/nginx mounted, we use a privileged alpine container
