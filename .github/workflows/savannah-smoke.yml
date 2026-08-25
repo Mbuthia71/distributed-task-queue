@@ -1,0 +1,32 @@
+name: Savannah Cloud Fixture Smoke Test
+on:
+  workflow_dispatch:
+  push:
+    branches: [master]
+    paths:
+      - '.github/workflows/savannah-runner.yml'
+      - '.github/workflows/savannah-smoke.yml'
+      - 'tests/fixtures/**'
+
+jobs:
+  dispatch:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { fixture: 'smoke-vite', output_dir: 'dist' }
+          - { fixture: 'smoke-next', output_dir: 'out' }
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - name: Trigger runner for ${{ matrix.fixture }}
+        run: |
+          gh workflow run savannah-runner.yml \
+            --repo "${GITHUB_REPOSITORY}" \
+            -f target_repo="${GITHUB_REPOSITORY}" \
+            -f target_branch="${GITHUB_REF_NAME}" \
+            -f build_mode="static" \
+            -f root_dir="tests/fixtures/${{ matrix.fixture }}" \
+            -f output_dir="${{ matrix.output_dir }}" \
+            -f builder="nixpacks"
