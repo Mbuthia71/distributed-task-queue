@@ -260,12 +260,14 @@ jobs:
         if: steps.detect.outputs.build_path == 'static/npm'
         working-directory: repo/${{ inputs.root_dir }}
         run: |
-          if [ -n "${{ inputs.build_command }}" ]; then
-            ${{ inputs.build_command }}
-          elif [ -n "${{ steps.monorepo.outputs.build_cmd }}" ]; then
-            ${{ steps.monorepo.outputs.build_cmd }}
-          else
+          BUILD_CMD='${{ inputs.build_command }}'
+          if [ -z "$BUILD_CMD" ]; then
+            BUILD_CMD='${{ steps.monorepo.outputs.build_cmd }}'
+          fi
+          if [ -z "$BUILD_CMD" ]; then
             npm run build
+          else
+            eval "$BUILD_CMD"
           fi
         env:
           NODE_OPTIONS: "--max-old-space-size=6144"
