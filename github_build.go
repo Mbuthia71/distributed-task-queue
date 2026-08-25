@@ -566,7 +566,7 @@ func (b *GitHubActionsBuilder) ghPost(url string, body interface{}, out interfac
 			return err
 		}
 		req, _ := http.NewRequest("POST", url, bytes.NewReader(raw))
-		authHeader := "token " + b.token
+		authHeader := "Bearer " + b.token
 		req.Header.Set("Authorization", authHeader)
 		req.Header.Set("Accept", "application/vnd.github+json")
 		req.Header.Set("Content-Type", "application/json")
@@ -580,16 +580,12 @@ func (b *GitHubActionsBuilder) ghPost(url string, body interface{}, out interfac
 			return err
 		}
 		defer res.Body.Close()
+		b2, _ := io.ReadAll(res.Body)
 		if res.StatusCode >= 400 {
-			b2, _ := io.ReadAll(res.Body)
-			return fmt.Errorf("github API POST %s: %d %s", url, res.StatusCode, string(b2))
+			return fmt.Errorf("github API POST %s: %d (body=%s)", url, res.StatusCode, string(b2))
 		}
 		if res.StatusCode == http.StatusNoContent || out == nil {
 			return nil
-		}
-		b2, err := io.ReadAll(res.Body)
-		if err != nil {
-			return err
 		}
 		if len(b2) == 0 {
 			return nil
