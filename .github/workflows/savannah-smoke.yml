@@ -11,8 +11,12 @@ on:
 jobs:
   dispatch:
     runs-on: ubuntu-latest
+    permissions:
+      actions: write
+      contents: read
     strategy:
       fail-fast: false
+      max-parallel: 1
       matrix:
         include:
           - { fixture: 'smoke-vite', output_dir: 'dist' }
@@ -21,6 +25,7 @@ jobs:
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
     steps:
       - name: Trigger runner for ${{ matrix.fixture }}
+        id: trigger
         run: |
           gh workflow run savannah-runner.yml \
             --repo "${GITHUB_REPOSITORY}" \
@@ -30,3 +35,15 @@ jobs:
             -f root_dir="tests/fixtures/${{ matrix.fixture }}" \
             -f output_dir="${{ matrix.output_dir }}" \
             -f builder="nixpacks"
+
+      - name: Wait for runner build
+        run: |
+          sleep 5
+          RUN_ID=$(gh run list \
+            --repo "${GITHUB_REPOSITORY}" \
+            --workflow savannah-runner.yml \
+            --json databaseId,createdAt \
+            --limit 1 \
+            -q '.[0].databaseId')
+          gh run watch "$RUN_ID" --repo "${GITHUB_REPOSITORY}"
+          gh run view "$RUN_ID" --repo "${GITHUB_REPOSITORY}" --exit-status 1>/dev/null
