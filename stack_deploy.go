@@ -9,6 +9,17 @@ import (
 	"strings"
 )
 
+func isSSRFramework(fw FrameworkType) bool {
+	switch fw {
+	case FrameworkNextSSR, FrameworkNuxt, FrameworkSvelteKit, FrameworkRemix,
+		FrameworkAstro, FrameworkTanStackStart, FrameworkNestJS, FrameworkPython,
+		FrameworkDjango, FrameworkFastAPI, FrameworkLaravel, FrameworkGo,
+		FrameworkRust, FrameworkSpringBoot:
+		return true
+	}
+	return false
+}
+
 // NewStackDeployHandler returns a HandlerFunc that builds and runs every
 // service in a Stack on a shared Docker network, so services can reach each
 // other by container name (e.g. http://fineract:8080) instead of localhost.
@@ -62,7 +73,31 @@ func NewStackDeployHandler(pg *PostgresStore, hub ...*DeploymentLogHub) HandlerF
 
 		anyFailed := false
 
+		// Track web and api service so the web domain can proxy /api/
+		var webHost string
+		var webPort int
+		var apiPort int
+		hasAPI := false
+		for _, s := range st.Services {
+			if s.Name == "api" {
+				hasAPI = true
+				break
+			}
+		}
+
 	for _, svc := range st.Services {
+		// Make the web frontend talk to /api on the same domain instead of Docker internal names
+		if svc.Name == "web" && hasAPI && !isSSRFramework(svc.Framework) {
+			if svc.EnvVars == nil {
+				svc.EnvVars = make(map[string]string)
+			}
+			if _, ok := svc.EnvVars["VITE_API_URL"]; !ok {
+				svc.EnvVars["VITE_API_URL"] = "/api"
+			}
+			if _, ok := svc.EnvVars["NEXT_PUBLIC_API_URL"]; !ok {
+				svc.EnvVars["NEXT_PUBLIC_API_URL"] = "/api"
+			}
+		}
 		logf(fmt.Sprintf("=== Building service: %s (%s) ===", svc.Name, svc.Repo))
 		_ = pg.UpdateStackServiceStatus(svc.ID, "building", "", 0)
 
@@ -156,7 +191,7 @@ func NewStackDeployHandler(pg *PostgresStore, hub ...*DeploymentLogHub) HandlerF
 				}
 
 				var hostPort int
-				if svc.Expose {
+				if svc.Expose || svc.Name == "api" {
 					services := []Service{{Name: st.Slug + "-" + svc.Name, Framework: string(svc.Framework)}}
 					portMap, err := pg.AllocatePorts(context.Background(), services, sp.StackID+"-"+svc.Name)
 					if err != nil {
@@ -166,8 +201,11 @@ func NewStackDeployHandler(pg *PostgresStore, hub ...*DeploymentLogHub) HandlerF
 						return
 					}
 					hostPort = portMap[st.Slug+"-"+svc.Name]
-					dockerArgs = append(dockerArgs, "-p", fmt.Sprintf("%d:%d", hostPort, svc.ContainerPort))
-					logf(fmt.Sprintf("Allocated public port %d -> %d for %s", hostPort, svc.ContainerPort, svc.Name))
+					dockerArgs = append(dockerArgs, "-p", fmt.Sprintf("127.0.0.1:%d:%d", hostPort, svc.ContainerPort))
+					logf(fmt.Sprintf("Allocated port %d -> %d for %s", hostPort, svc.ContainerPort, svc.Name))
+					if svc.Name == "api" {
+						apiPort = hostPort
+					}
 				}
 
 				for k, v := range svc.EnvVars {
@@ -190,7 +228,14 @@ func NewStackDeployHandler(pg *PostgresStore, hub ...*DeploymentLogHub) HandlerF
 				if svc.Expose {
 					logf(fmt.Sprintf("Skipping health check for Docker deployment (%s)", svc.Name))
 					destHost := st.Slug + "-" + svc.Name + ".savannahcloud.com"
-					if err := configureNginxReverseProxy(destHost, hostPort); err != nil {
+					if svc.Name == "api" {
+						apiPort = hostPort
+					}
+					if svc.Name == "web" {
+						webHost = destHost
+						webPort = hostPort
+					}
+					if err := configureNginxReverseProxy(destHost, hostPort, apiPort); err != nil {
 						logf(fmt.Sprintf("service %s: nginx config failed: %v", svc.Name, err))
 					}
 					svcURL = "https://" + destHost
@@ -201,6 +246,14 @@ func NewStackDeployHandler(pg *PostgresStore, hub ...*DeploymentLogHub) HandlerF
 
 				_ = pg.UpdateStackServiceStatus(svc.ID, "live", svcURL, hostPort)
 			}()
+		}
+
+		// Finalize the web service with the correct /api/ route once the api port is known
+		if webHost != "" && apiPort > 0 {
+			logf(fmt.Sprintf("Reconfiguring %s with /api/ -> 127.0.0.1:%d", webHost, apiPort))
+			if err := configureNginxReverseProxy(webHost, webPort, apiPort); err != nil {
+				logf(fmt.Sprintf("web nginx reconfig failed: %v", err))
+			}
 		}
 
 		if anyFailed {

@@ -46,6 +46,10 @@ on:
         description: "JSON-encoded environment variables for the build"
         required: false
         default: "{}"
+      start_command:
+        description: "override the container start command for nixpacks builds"
+        required: false
+        default: ""
 
 jobs:
   build:
@@ -315,14 +319,26 @@ jobs:
             BUILD_CMD="${{ steps.monorepo.outputs.build_cmd }}"
           fi
 
+          # Fall back to a static file server when package.json has no start script
+          START_CMD="${{ inputs.start_command }}"
+          if [ -z "$START_CMD" ] && [ -f package.json ] && ! grep -q '"start"' package.json; then
+            OUTPUT_DIR="${{ inputs.output_dir }}"
+            [ -z "$OUTPUT_DIR" ] && OUTPUT_DIR="dist"
+            START_CMD="npx --yes serve -s $OUTPUT_DIR -l 3000"
+          fi
+
           curl -fsSL https://nixpacks.com/install.sh | bash -s -- -y
 
+          NIXPACKS_ARGS="nixpacks build . --name riftcloud-build:latest"
           if [ -n "$BUILD_CMD" ]; then
             echo "Using build command: $BUILD_CMD"
-            nixpacks build . --name riftcloud-build:latest --build-cmd "$BUILD_CMD"
-          else
-            nixpacks build . --name riftcloud-build:latest
+            NIXPACKS_ARGS="$NIXPACKS_ARGS --build-cmd \"$BUILD_CMD\""
           fi
+          if [ -n "$START_CMD" ]; then
+            echo "Using start command: $START_CMD"
+            NIXPACKS_ARGS="$NIXPACKS_ARGS --start-cmd \"$START_CMD\""
+          fi
+          eval "$NIXPACKS_ARGS"
           docker save riftcloud-build:latest -o /tmp/image.tar
 
       - name: Generate framework Dockerfile

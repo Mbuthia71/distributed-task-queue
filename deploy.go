@@ -684,7 +684,7 @@ func NewViteDeployHandler(pg *PostgresStore, hub ...*DeploymentLogHub) HandlerFu
 
 				// Run container with environment variables
 				logf(fmt.Sprintf("Starting container %s on port %d...", containerName, allocatedPort))
-				dockerArgs := []string{"run", "-d", "--name", containerName, "-p", fmt.Sprintf("%d:8080", allocatedPort), "--restart", "unless-stopped"}
+				dockerArgs := []string{"run", "-d", "--name", containerName, "-p", fmt.Sprintf("127.0.0.1:%d:8080", allocatedPort), "--restart", "unless-stopped"}
 				// Add environment variables
 				for key, value := range dp.EnvVars {
 					dockerArgs = append(dockerArgs, "-e", fmt.Sprintf("%s=%s", key, value))
@@ -724,7 +724,7 @@ func NewViteDeployHandler(pg *PostgresStore, hub ...*DeploymentLogHub) HandlerFu
 				}
 
 				// Configure nginx reverse proxy
-				if err := configureNginxReverseProxy(destHost, allocatedPort); err != nil {
+				if err := configureNginxReverseProxy(destHost, allocatedPort, 0); err != nil {
 					return fail(fmt.Errorf("configure nginx: %w", err))
 				}
 				logf(fmt.Sprintf("Nginx configured for %s -> localhost:%d", destHost, allocatedPort))
@@ -1281,7 +1281,20 @@ func allocatePortFallback(slug string) (int, error) {
 // configureNginxReverseProxy creates an nginx config for a docker container.
 // It writes server blocks that reverse-proxy destHost to localhost:allocatedPort with SSL.
 // Uses docker exec to write config to host filesystem since /etc/nginx is not mounted in app container.
-func configureNginxReverseProxy(destHost string, allocatedPort int) error {
+func configureNginxReverseProxy(destHost string, allocatedPort int, apiPort int) error {
+	apiLocation := ""
+	if apiPort > 0 {
+		apiLocation = fmt.Sprintf(`
+
+	location /api/ {
+		proxy_pass http://127.0.0.1:%d/;
+		proxy_http_version 1.1;
+		proxy_set_header Host $host;
+		proxy_set_header X-Real-IP $remote_addr;
+		proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+		proxy_set_header X-Forwarded-Proto $scheme;
+	}`, apiPort)
+	}
 	configPath := "/etc/nginx/sites-available/" + destHost
 	configContent := fmt.Sprintf(`server {
 	listen 80;
@@ -1307,8 +1320,8 @@ server {
 		proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
 		proxy_set_header X-Forwarded-Proto $scheme;
 		proxy_read_timeout 86400;
-	}
-}`, destHost, destHost, allocatedPort)
+	}%s
+}`, destHost, destHost, allocatedPort, apiLocation)
 
 	// Write config file to host via docker exec (running a temporary container with host nginx mount)
 	// Since app container doesn't have /etc/nginx mounted, we use a privileged alpine container
