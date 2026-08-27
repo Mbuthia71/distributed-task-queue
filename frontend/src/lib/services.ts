@@ -366,5 +366,15 @@ export const createStack = (name: string, services: StackServiceInput[]): Promis
 
 export const getStack = (id: string): Promise<StackData> => apiFetch<StackData>(`/stacks/${id}`);
 
+export const updateStack = (
+  id: string,
+  name: string,
+  services: StackServiceInput[]
+): Promise<StackData> =>
+  apiFetch<StackData>(`/stacks/${id}`, {
+    method: "PUT",
+    body: JSON.stringify({ name, services }),
+  });
+
 export const deleteStack = (id: string): Promise<{ status: string }> =>
   apiFetch<{ status: string }>(`/stacks/${id}`, { method: "DELETE" });

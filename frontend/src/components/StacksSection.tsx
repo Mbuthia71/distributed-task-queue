@@ -1,11 +1,12 @@
 import { useEffect, useState } from "react";
-import { Boxes, Plus, X, Trash2, Loader2, ChevronDown, ChevronUp, RefreshCw } from "lucide-react";
+import { Boxes, Plus, Pencil, X, Trash2, Loader2, ChevronDown, ChevronUp, RefreshCw } from "lucide-react";
 import { SurfaceCard } from "@/components/Card";
 import { StatusPill } from "@/components/StatusPill";
 import { TimeAgo } from "@/components/TimeAgo";
 import {
   listStacks,
   createStack,
+  updateStack,
   deleteStack,
   type StackData,
   type StackServiceInput,
@@ -44,6 +45,7 @@ export function StacksSection() {
   const [services, setServices] = useState<DraftService[]>([emptyService()]);
   const [busy, setBusy] = useState(false);
   const [expandedStack, setExpandedStack] = useState<string | null>(null);
+  const [editingStack, setEditingStack] = useState<StackData | null>(null);
 
   async function refetch() {
     try {
@@ -101,38 +103,41 @@ export function StacksSection() {
     );
   }
 
-  async function handleCreate() {
+  async function handleSave() {
     if (!stackName.trim() || services.some((s) => !s.repo.trim())) return;
     setBusy(true);
     try {
-      await createStack(
-        stackName.trim(),
-        services.map((s) => {
-          // Convert env_vars from new structure to API format
-          const apiEnvVars: Record<string, string> = {};
-          Object.values(s.env_vars || {}).forEach((env) => {
-            if (env.key && env.key.trim()) {
-              apiEnvVars[env.key.trim()] = env.value || "";
-            }
-          });
-          return {
-            name: s.name.trim(),
-            repo: s.repo.trim(),
-            branch: s.branch || "main",
-            subdirectory: s.subdirectory || "",
-            framework: s.framework || "",
-            container_port: s.container_port || 8080,
-            expose: s.expose || false,
-            env_vars: apiEnvVars,
-          };
-        }),
-      );
+      const apiServices = services.map((s) => {
+        // Convert env_vars from new structure to API format
+        const apiEnvVars: Record<string, string> = {};
+        Object.values(s.env_vars || {}).forEach((env) => {
+          if (env.key && env.key.trim()) {
+            apiEnvVars[env.key.trim()] = env.value || "";
+          }
+        });
+        return {
+          name: s.name.trim(),
+          repo: s.repo.trim(),
+          branch: s.branch || "main",
+          subdirectory: s.subdirectory || "",
+          framework: s.framework || "",
+          container_port: s.container_port || 8080,
+          expose: s.expose || false,
+          env_vars: apiEnvVars,
+        };
+      });
+      if (editingStack) {
+        await updateStack(editingStack.id, stackName.trim(), apiServices);
+      } else {
+        await createStack(stackName.trim(), apiServices);
+      }
       setShowModal(false);
       setStackName("");
       setServices([emptyService()]);
+      setEditingStack(null);
       refetch();
     } catch (err: any) {
-      alert(err?.message || "Failed to create stack");
+      alert(err?.message || `Failed to ${editingStack ? "update" : "create"} stack`);
     } finally {
       setBusy(false);
     }
@@ -146,6 +151,32 @@ export function StacksSection() {
     } catch (err) {
       alert(err instanceof Error ? err.message : "Failed to delete stack");
     }
+  }
+
+  function handleEdit(stack: StackData) {
+    setEditingStack(stack);
+    setStackName(stack.name);
+    setServices(
+      (stack.services ?? []).map((svc) => {
+        const envVars: Record<string, { key: string; value: string }> = {};
+        Object.entries(svc.env_vars || {}).forEach(([key, value]) => {
+          const id = Math.random().toString(36).slice(2, 9);
+          envVars[id] = { key, value: value || "" };
+        });
+        return {
+          _key: Math.random().toString(36).slice(2, 9),
+          name: svc.name || "",
+          repo: svc.repo || "",
+          branch: svc.branch || "main",
+          subdirectory: svc.subdirectory || "",
+          framework: svc.framework || "",
+          container_port: svc.container_port || 8080,
+          expose: svc.expose || false,
+          env_vars: envVars,
+        };
+      }),
+    );
+    setShowModal(true);
   }
 
   async function handleRetry(stack: StackData) {
@@ -183,7 +214,12 @@ export function StacksSection() {
           </p>
         </div>
         <button
-          onClick={() => setShowModal(true)}
+          onClick={() => {
+            setEditingStack(null);
+            setStackName("");
+            setServices([emptyService()]);
+            setShowModal(true);
+          }}
           className="inline-flex items-center gap-2 rounded-full bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:brightness-110"
         >
           <Boxes className="size-4" /> New Stack
@@ -229,6 +265,13 @@ export function StacksSection() {
                       <RefreshCw className="size-3.5" /> Retry
                     </button>
                   )}
+                  <button
+                    onClick={() => handleEdit(stack)}
+                    className="neu-soft neu-pressable inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold text-foreground hover:brightness-110"
+                    title="Edit stack"
+                  >
+                    <Pencil className="size-3.5" /> Edit
+                  </button>
                   <button
                     onClick={() => handleDelete(stack.id)}
                     className="grid size-8 place-items-center rounded-full text-muted-foreground hover:bg-danger-soft hover:text-danger"
@@ -286,8 +329,8 @@ export function StacksSection() {
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-background/80 backdrop-blur-sm p-4">
           <div className="neu-raised w-full max-w-2xl max-h-[90vh] overflow-y-auto p-6">
             <div className="mb-4 flex items-center justify-between">
-              <h2 className="text-lg font-semibold text-foreground">New Stack</h2>
-              <button onClick={() => setShowModal(false)} className="text-muted-foreground hover:text-foreground">
+              <h2 className="text-lg font-semibold text-foreground">{editingStack ? "Edit Stack" : "New Stack"}</h2>
+              <button onClick={() => { setShowModal(false); setEditingStack(null); }} className="text-muted-foreground hover:text-foreground">
                 <X className="size-5" />
               </button>
             </div>
@@ -429,18 +472,18 @@ export function StacksSection() {
 
               <div className="flex gap-3 pt-2">
                 <button
-                  onClick={() => setShowModal(false)}
+                  onClick={() => { setShowModal(false); setEditingStack(null); }}
                   disabled={busy}
                   className="flex-1 rounded-full border border-border px-4 py-2.5 text-sm font-medium text-foreground hover:bg-muted disabled:opacity-50"
                 >
                   Cancel
                 </button>
                 <button
-                  onClick={handleCreate}
+                  onClick={handleSave}
                   disabled={busy || !stackName.trim() || services.some((s) => !s.repo.trim())}
                   className="flex-1 rounded-full bg-primary px-4 py-2.5 text-sm font-medium text-primary-foreground hover:brightness-110 disabled:opacity-50"
                 >
-                  {busy ? <Loader2 className="inline size-4 animate-spin" /> : "Deploy Stack"}
+                  {busy ? <Loader2 className="inline size-4 animate-spin" /> : editingStack ? "Update Stack" : "Deploy Stack"}
                 </button>
               </div>
             </div>

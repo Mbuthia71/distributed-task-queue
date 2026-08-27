@@ -87,6 +87,45 @@ func (s *PostgresStore) CreateStack(st Stack) error {
 	return tx.Commit()
 }
 
+func (s *PostgresStore) UpdateStack(st Stack) error {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+
+	_, err = tx.Exec(`
+		UPDATE stacks
+		SET name=$1, slug=$2, network_name=$3, status=$4, job_id=$5, updated_at=$6
+		WHERE id=$7 AND org_id=$8`,
+		st.Name, st.Slug, st.NetworkName, st.Status, st.JobID, st.UpdatedAt, st.ID, st.OrgID)
+	if err != nil {
+		return err
+	}
+
+	_, err = tx.Exec(`DELETE FROM stack_services WHERE stack_id=$1`, st.ID)
+	if err != nil {
+		return err
+	}
+
+	for _, svc := range st.Services {
+		if svc.EnvVars == nil {
+			svc.EnvVars = map[string]string{}
+		}
+		envJSON, _ := json.Marshal(svc.EnvVars)
+		_, err = tx.Exec(`
+			INSERT INTO stack_services (id, stack_id, name, repo, branch, subdirectory, framework, container_port, expose, env_vars, build_command, status, url, port, created_at, updated_at)
+			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)`,
+			svc.ID, st.ID, svc.Name, svc.Repo, svc.Branch, svc.Subdirectory, string(svc.Framework), svc.ContainerPort, svc.Expose,
+			string(envJSON), svc.BuildCommand, svc.Status, svc.URL, svc.Port, svc.CreatedAt, svc.UpdatedAt)
+		if err != nil {
+			return err
+		}
+	}
+
+	return tx.Commit()
+}
+
 func (s *PostgresStore) GetStack(id, orgID string) (Stack, error) {
 	var st Stack
 	err := s.db.QueryRow(`
