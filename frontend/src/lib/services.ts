@@ -147,6 +147,24 @@ export const getMonitoring = (): Promise<typeof monitoring> =>
 export const getBilling = (): Promise<typeof billing> =>
   USE_REAL_API ? apiFetch<typeof billing>("/console/billing") : mock(billing);
 
+export interface ConsoleOrg {
+  id: string;
+  name: string;
+  slug: string;
+  remove_branding: boolean;
+  email_domain: string;
+  email_domain_verified: boolean;
+}
+
+export const getConsoleOrg = (): Promise<ConsoleOrg> =>
+  USE_REAL_API ? apiFetch<ConsoleOrg>("/console/org") : mock({ id: "", name: "", slug: "", remove_branding: false, email_domain: "", email_domain_verified: false });
+
+export const updateConsoleOrgBranding = (removeBranding: boolean): Promise<{ remove_branding: boolean }> =>
+  apiFetch<{ remove_branding: boolean }>("/console/org/branding", {
+    method: "PATCH",
+    body: JSON.stringify({ remove_branding: removeBranding }),
+  });
+
 export const initializePayment = (planId: string, email?: string): Promise<{ status: string; plan?: string; authorization_url?: string; reference?: string }> =>
   apiFetch<{ status: string; plan?: string; authorization_url?: string; reference?: string }>("/billing/initialize", {
     method: "POST",

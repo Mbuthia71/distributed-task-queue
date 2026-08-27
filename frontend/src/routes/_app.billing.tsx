@@ -25,7 +25,7 @@ import {
 import { SectionLabel } from "@/components/Card";
 import { PageHeader } from "@/components/PageHeader";
 import { StatusPill } from "@/components/StatusPill";
-import { getBilling, initializePayment, chargeInvoice } from "@/lib/services";
+import { getBilling, getConsoleOrg, updateConsoleOrgBranding, type ConsoleOrg, initializePayment, chargeInvoice } from "@/lib/services";
 import { useApiData } from "@/hooks/useApiData";
 import { KES, Num, formatDate } from "@/lib/format";
 
@@ -129,13 +129,17 @@ function UsageMeter({
   );
 }
 
+const emptyOrg: ConsoleOrg = { id: "", name: "", slug: "", remove_branding: false, email_domain: "", email_domain_verified: false };
+
 function BillingPage() {
   const [range, setRange] = useState<(typeof ranges)[number]>("Month");
   const { data: billing } = useApiData<BillingData>(getBilling, emptyBilling, []);
+  const { data: org, refetch: refetchOrg } = useApiData<ConsoleOrg>(getConsoleOrg, emptyOrg, []);
   const [showPaymentModal, setShowPaymentModal] = useState(false);
   const [addingPayment, setAddingPayment] = useState(false);
   const [email, setEmail] = useState("");
   const [paying, setPaying] = useState<string | null>(null);
+  const [brandingLoading, setBrandingLoading] = useState(false);
   const pct = billing.planCompletionPct;
   const dash = 2 * Math.PI * 34;
 
@@ -168,6 +172,18 @@ function BillingPage() {
     }
   }
 
+  async function handleToggleBranding() {
+    setBrandingLoading(true);
+    try {
+      await updateConsoleOrgBranding(!org.remove_branding);
+      refetchOrg();
+    } catch (err) {
+      alert(err instanceof Error ? err.message : "Failed to update branding");
+    } finally {
+      setBrandingLoading(false);
+    }
+  }
+
   return (
     <div>
       <PageHeader title="Billing" description="Spend, payments, plan usage and invoices." />
@@ -196,6 +212,26 @@ function BillingPage() {
                   {billing.renewalDate ? `Renews ${formatDate(billing.renewalDate)}` : "No active subscription"}
                 </div>
               </div>
+            </div>
+          </div>
+
+          {/* Pro branding */}
+          <div className="neu-raised p-6">
+            <div className="mb-4 flex items-center justify-between">
+              <SectionLabel>Pro branding</SectionLabel>
+            </div>
+            <div className="flex items-center justify-between gap-4">
+              <div>
+                <div className="font-medium text-foreground">Remove "Powered by Savannah Cloud"</div>
+                <div className="text-xs text-muted-foreground">Hide the badge from your public deployments and stacks.</div>
+              </div>
+              <button
+                onClick={handleToggleBranding}
+                disabled={brandingLoading}
+                className={`neu-soft inline-flex min-w-[4.5rem] items-center justify-center rounded-full px-4 py-2 text-sm font-medium transition-colors ${org.remove_branding ? "bg-primary text-primary-foreground" : "text-foreground"}`}
+              >
+                {brandingLoading ? <Loader2 className="size-4 animate-spin" /> : org.remove_branding ? "On" : "Off"}
+              </button>
             </div>
           </div>
 
