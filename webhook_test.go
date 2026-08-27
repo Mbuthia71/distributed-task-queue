@@ -103,14 +103,15 @@ func TestWebhookPushEventQueuesDeployJob(t *testing.T) {
 	}
 
 	// Response must contain the job ID.
-	var resp map[string]string
+	var resp map[string][]string
 	if err := json.NewDecoder(rec.Body).Decode(&resp); err != nil {
 		t.Fatalf("decode response: %v", err)
 	}
-	jobID, ok := resp["job_id"]
-	if !ok || jobID == "" {
-		t.Fatal("response missing job_id")
+	ids, ok := resp["job_ids"]
+	if !ok || len(ids) == 0 {
+		t.Fatal("response missing job_ids")
 	}
+	jobID := ids[0]
 
 	// Job must be in the store.
 	j, err := store.GetByID(jobID)
@@ -175,10 +176,16 @@ func TestWebhookBranchExtraction(t *testing.T) {
 				t.Fatalf("expected 202, got %d", rec.Code)
 			}
 
-			var resp map[string]string
-			json.NewDecoder(rec.Body).Decode(&resp)
+			var resp map[string][]string
+			if err := json.NewDecoder(rec.Body).Decode(&resp); err != nil {
+				t.Fatalf("decode response: %v", err)
+			}
+			ids, ok := resp["job_ids"]
+			if !ok || len(ids) == 0 {
+				t.Fatalf("response missing job_ids")
+			}
 
-			j, err := store.GetByID(resp["job_id"])
+			j, err := store.GetByID(ids[0])
 			if err != nil {
 				t.Fatalf("job not found: %v", err)
 			}

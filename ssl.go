@@ -106,7 +106,8 @@ func (sm *SSLManager) CheckCertificateStatus(domain string) (bool, time.Time, er
 
 // ConfigureNginxSSL configures nginx to use SSL for a domain.
 // If staticRoot is provided, it serves static files from that directory; otherwise it proxies to port.
-func (sm *SSLManager) ConfigureNginxSSL(domain string, port int, staticRoot string) error {
+// If apiPort > 0, an /api/ route is also configured.
+func (sm *SSLManager) ConfigureNginxSSL(domain string, port int, apiPort int, staticRoot string) error {
 	certPath := fmt.Sprintf("/etc/letsencrypt/live/%s/fullchain.pem", domain)
 	keyPath := fmt.Sprintf("/etc/letsencrypt/live/%s/privkey.pem", domain)
 
@@ -129,6 +130,19 @@ func (sm *SSLManager) ConfigureNginxSSL(domain string, port int, staticRoot stri
     }`, port)
 	}
 
+	apiBlock := ""
+	if apiPort > 0 {
+		apiBlock = fmt.Sprintf(`
+    location /api/ {
+        proxy_pass http://127.0.0.1:%d/;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+    }`, apiPort)
+	}
+
 	nginxConfig := fmt.Sprintf(`
 server {
     listen 443 ssl http2;
@@ -138,9 +152,9 @@ server {
     ssl_certificate_key %s;
     ssl_protocols TLSv1.2 TLSv1.3;
     ssl_ciphers HIGH:!aNULL:!MD5;
-%s
+%s%s
 }
-`, domain, certPath, keyPath, locationBlock)
+`, domain, certPath, keyPath, locationBlock, apiBlock)
 
 	configPath := fmt.Sprintf("/etc/nginx/sites-available/%s-ssl.conf", domain)
 	
@@ -205,7 +219,8 @@ func (sm *SSLManager) StartAutoRenewal(checkInterval time.Duration) {
 
 // SetupSSLForDeployment sets up SSL for a deployment's custom domain.
 // If a staticRoot is provided, nginx serves files from that directory instead of proxying to a port.
-func SetupSSLForDeployment(domain string, port int, email string, staticRoot ...string) error {
+// If apiPort > 0, an /api/ reverse proxy route is also added.
+func SetupSSLForDeployment(domain string, port int, apiPort int, email string, staticRoot ...string) error {
 	sm := NewSSLManager(email)
 
 	root := ""
@@ -221,7 +236,7 @@ func SetupSSLForDeployment(domain string, port int, email string, staticRoot ...
 
 	if valid {
 		// Certificate exists and is valid, just configure nginx
-		return sm.ConfigureNginxSSL(domain, port, root)
+		return sm.ConfigureNginxSSL(domain, port, apiPort, root)
 	}
 
 	// Certificate doesn't exist or is expired, obtain new one
@@ -230,5 +245,5 @@ func SetupSSLForDeployment(domain string, port int, email string, staticRoot ...
 	}
 
 	// Configure nginx with SSL
-	return sm.ConfigureNginxSSL(domain, port, root)
+	return sm.ConfigureNginxSSL(domain, port, apiPort, root)
 }
