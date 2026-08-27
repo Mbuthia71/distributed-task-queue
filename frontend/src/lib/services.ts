@@ -416,3 +416,18 @@ export const updateStack = (
 
 export const deleteStack = (id: string): Promise<{ status: string }> =>
   apiFetch<{ status: string }>(`/stacks/${id}`, { method: "DELETE" });
+
+export interface ConsoleDomain {
+  id: string;
+  domain: string;
+  status: string;
+  dnsStatus: string;
+  sslStatus: string;
+  linkedProject: string;
+  addedAt: string;
+}
+
+export const listConsoleDomains = async (): Promise<ConsoleDomain[]> => {
+  const result = await apiFetch<ConsoleDomain[]>("/domains");
+  return result || [];
+};
