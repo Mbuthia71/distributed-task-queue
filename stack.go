@@ -7,6 +7,29 @@ import (
 	"time"
 )
 
+// NullString is a sql.NullString that JSON-marshals to a string or null
+// instead of exposing the internal {String, Valid} fields.
+type NullString struct {
+	sql.NullString
+}
+
+func (s NullString) MarshalJSON() ([]byte, error) {
+	if !s.Valid {
+		return []byte("null"), nil
+	}
+	return json.Marshal(s.String)
+}
+
+func (s *NullString) UnmarshalJSON(data []byte) error {
+	if string(data) == "null" {
+		s.String, s.Valid = "", false
+		return nil
+	}
+	err := json.Unmarshal(data, &s.String)
+	s.Valid = err == nil
+	return err
+}
+
 // StackService is a single deployable service that belongs to a Stack.
 // Services in the same stack share a Docker network and can reach each
 // other by container name (e.g. http://fineract:8080).
@@ -41,9 +64,9 @@ type Stack struct {
 	NetworkName         string         `json:"network_name"`
 	Status              string         `json:"status"`
 	JobID               string         `json:"job_id"`
-	CustomDomain        sql.NullString `json:"custom_domain"`
+	CustomDomain        NullString     `json:"custom_domain"`
 	CustomDomainVerified bool          `json:"custom_domain_verified"`
-	CustomDomainSSL     sql.NullString `json:"custom_domain_ssl"`
+	CustomDomainSSL     NullString     `json:"custom_domain_ssl"`
 	Services            []StackService `json:"services"`
 	CreatedAt           time.Time      `json:"created_at"`
 	UpdatedAt           time.Time      `json:"updated_at"`
@@ -214,13 +237,13 @@ func (s *PostgresStore) DeleteStack(id, orgID string) error {
 }
 
 func (s *PostgresStore) SetStackCustomDomain(ctx context.Context, id, orgID, domain string) error {
-	var d sql.NullString
+	var d NullString
 	if domain != "" {
-		d = sql.NullString{String: domain, Valid: true}
+		d = NullString{sql.NullString{String: domain, Valid: true}}
 	}
 	_, err := s.db.ExecContext(ctx, `
 		UPDATE stacks SET custom_domain=$1, custom_domain_verified=false, custom_domain_ssl=$2, updated_at=$3
 		WHERE id=$4 AND org_id=$5`,
-		d, sql.NullString{}, time.Now(), id, orgID)
+		d, NullString{}, time.Now(), id, orgID)
 	return err
 }

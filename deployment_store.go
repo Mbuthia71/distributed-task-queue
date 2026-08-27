@@ -63,12 +63,12 @@ type Deployment struct {
 	CommitSHA            string            `json:"commit_sha"`
 	JobID                string            `json:"job_id"`
 	EnvVars              map[string]string `json:"env_vars,omitempty"`
-	CustomDomain         sql.NullString    `json:"custom_domain,omitempty"`
+	CustomDomain         NullString        `json:"custom_domain,omitempty"`
 	CustomDomainVerified bool              `json:"custom_domain_verified"`
 	CustomDomainSSL      bool              `json:"custom_domain_ssl"`
 	Services             []Service         `json:"services,omitempty"`
-	PreviousCommitSHA    sql.NullString    `json:"previous_commit_sha,omitempty"`
-	PreviousArtifactPath sql.NullString    `json:"previous_artifact_path,omitempty"`
+	PreviousCommitSHA    NullString        `json:"previous_commit_sha,omitempty"`
+	PreviousArtifactPath NullString        `json:"previous_artifact_path,omitempty"`
 	DeletedAt            sql.NullTime      `json:"deleted_at,omitempty"`
 	CreatedAt            time.Time         `json:"created_at"`
 	UpdatedAt            time.Time         `json:"updated_at"`
