@@ -298,6 +298,10 @@ CREATE TABLE IF NOT EXISTS stacks (
     updated_at             TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
+ALTER TABLE stacks ADD COLUMN IF NOT EXISTS custom_domain TEXT;
+ALTER TABLE stacks ADD COLUMN IF NOT EXISTS custom_domain_verified BOOLEAN NOT NULL DEFAULT false;
+ALTER TABLE stacks ADD COLUMN IF NOT EXISTS custom_domain_ssl TEXT;
+
 CREATE TABLE IF NOT EXISTS stack_services (
     id              TEXT PRIMARY KEY,
     stack_id        TEXT NOT NULL REFERENCES stacks(id) ON DELETE CASCADE,
