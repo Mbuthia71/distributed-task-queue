@@ -33,16 +33,19 @@ type StackService struct {
 // localhost. This is what real multi-service apps (e.g. a backend + bridge +
 // admin panel) need instead of one-container-per-deployment.
 type Stack struct {
-	ID          string         `json:"id"`
-	OrgID       string         `json:"org_id"`
-	Name        string         `json:"name"`
-	Slug        string         `json:"slug"`
-	NetworkName string         `json:"network_name"`
-	Status      string         `json:"status"`
-	JobID       string         `json:"job_id"`
-	Services    []StackService `json:"services"`
-	CreatedAt   time.Time      `json:"created_at"`
-	UpdatedAt   time.Time      `json:"updated_at"`
+	ID                  string         `json:"id"`
+	OrgID               string         `json:"org_id"`
+	Name                string         `json:"name"`
+	Slug                string         `json:"slug"`
+	NetworkName         string         `json:"network_name"`
+	Status              string         `json:"status"`
+	JobID               string         `json:"job_id"`
+	CustomDomain        sql.NullString `json:"custom_domain"`
+	CustomDomainVerified bool          `json:"custom_domain_verified"`
+	CustomDomainSSL     sql.NullString `json:"custom_domain_ssl"`
+	Services            []StackService `json:"services"`
+	CreatedAt           time.Time      `json:"created_at"`
+	UpdatedAt           time.Time      `json:"updated_at"`
 }
 
 // StackDeployPayload is the job payload for "stack_deploy" jobs.
@@ -62,9 +65,9 @@ func (s *PostgresStore) CreateStack(st Stack) error {
 	defer tx.Rollback()
 
 	_, err = tx.Exec(`
-		INSERT INTO stacks (id, org_id, name, slug, network_name, status, job_id, created_at, updated_at)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
-		st.ID, st.OrgID, st.Name, st.Slug, st.NetworkName, st.Status, st.JobID, st.CreatedAt, st.UpdatedAt)
+		INSERT INTO stacks (id, org_id, name, slug, network_name, status, job_id, custom_domain, custom_domain_verified, custom_domain_ssl, created_at, updated_at)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`,
+		st.ID, st.OrgID, st.Name, st.Slug, st.NetworkName, st.Status, st.JobID, st.CustomDomain, st.CustomDomainVerified, st.CustomDomainSSL, st.CreatedAt, st.UpdatedAt)
 	if err != nil {
 		return err
 	}
@@ -96,9 +99,9 @@ func (s *PostgresStore) UpdateStack(st Stack) error {
 
 	_, err = tx.Exec(`
 		UPDATE stacks
-		SET name=$1, slug=$2, network_name=$3, status=$4, job_id=$5, updated_at=$6
-		WHERE id=$7 AND org_id=$8`,
-		st.Name, st.Slug, st.NetworkName, st.Status, st.JobID, st.UpdatedAt, st.ID, st.OrgID)
+		SET name=$1, slug=$2, network_name=$3, status=$4, job_id=$5, custom_domain=$6, custom_domain_verified=$7, custom_domain_ssl=$8, updated_at=$9
+		WHERE id=$10 AND org_id=$11`,
+		st.Name, st.Slug, st.NetworkName, st.Status, st.JobID, st.CustomDomain, st.CustomDomainVerified, st.CustomDomainSSL, st.UpdatedAt, st.ID, st.OrgID)
 	if err != nil {
 		return err
 	}
@@ -129,9 +132,9 @@ func (s *PostgresStore) UpdateStack(st Stack) error {
 func (s *PostgresStore) GetStack(id, orgID string) (Stack, error) {
 	var st Stack
 	err := s.db.QueryRow(`
-		SELECT id, org_id, name, slug, network_name, status, job_id, created_at, updated_at
+		SELECT id, org_id, name, slug, network_name, status, job_id, custom_domain, custom_domain_verified, custom_domain_ssl, created_at, updated_at
 		FROM stacks WHERE id=$1 AND org_id=$2`, id, orgID,
-	).Scan(&st.ID, &st.OrgID, &st.Name, &st.Slug, &st.NetworkName, &st.Status, &st.JobID, &st.CreatedAt, &st.UpdatedAt)
+	).Scan(&st.ID, &st.OrgID, &st.Name, &st.Slug, &st.NetworkName, &st.Status, &st.JobID, &st.CustomDomain, &st.CustomDomainVerified, &st.CustomDomainSSL, &st.CreatedAt, &st.UpdatedAt)
 	if err == sql.ErrNoRows {
 		return st, ErrJobNotFound
 	}
@@ -144,7 +147,7 @@ func (s *PostgresStore) GetStack(id, orgID string) (Stack, error) {
 
 func (s *PostgresStore) ListStacks(orgID string) ([]Stack, error) {
 	rows, err := s.db.Query(`
-		SELECT id, org_id, name, slug, network_name, status, job_id, created_at, updated_at
+		SELECT id, org_id, name, slug, network_name, status, job_id, custom_domain, custom_domain_verified, custom_domain_ssl, created_at, updated_at
 		FROM stacks WHERE org_id=$1 ORDER BY created_at DESC`, orgID)
 	if err != nil {
 		return nil, err
@@ -153,7 +156,7 @@ func (s *PostgresStore) ListStacks(orgID string) ([]Stack, error) {
 	var list []Stack
 	for rows.Next() {
 		var st Stack
-		if err := rows.Scan(&st.ID, &st.OrgID, &st.Name, &st.Slug, &st.NetworkName, &st.Status, &st.JobID, &st.CreatedAt, &st.UpdatedAt); err != nil {
+		if err := rows.Scan(&st.ID, &st.OrgID, &st.Name, &st.Slug, &st.NetworkName, &st.Status, &st.JobID, &st.CustomDomain, &st.CustomDomainVerified, &st.CustomDomainSSL, &st.CreatedAt, &st.UpdatedAt); err != nil {
 			return nil, err
 		}
 		list = append(list, st)

@@ -215,6 +215,9 @@ func NewStackDeployHandler(pg *PostgresStore, hub ...*DeploymentLogHub) HandlerF
 				if svc.Expose {
 					logf(fmt.Sprintf("Skipping health check for Docker deployment (%s)", svc.Name))
 					destHost := st.Slug + "-" + svc.Name + ".savannahcloud.com"
+					if svc.Name == "web" && st.CustomDomain.Valid && st.CustomDomainVerified {
+						destHost = st.CustomDomain.String
+					}
 					if svc.Name == "api" {
 						apiPort = hostPort
 					}
@@ -222,8 +225,12 @@ func NewStackDeployHandler(pg *PostgresStore, hub ...*DeploymentLogHub) HandlerF
 						webHost = destHost
 						webPort = hostPort
 					}
-					if err := configureNginxReverseProxy(destHost, hostPort, apiPort); err != nil {
-						logf(fmt.Sprintf("service %s: nginx config failed: %v", svc.Name, err))
+					if isSavannahCloudHost(destHost) {
+						if err := configureNginxReverseProxy(destHost, hostPort, 0); err != nil {
+							logf(fmt.Sprintf("service %s: nginx config failed: %v", svc.Name, err))
+						}
+					} else {
+						configureCustomDomain(pg, st.OrgID, destHost, hostPort, 0, "", logf)
 					}
 					svcURL = "https://" + destHost
 					logf(fmt.Sprintf("Service %s live at %s", svc.Name, svcURL))
@@ -235,15 +242,19 @@ func NewStackDeployHandler(pg *PostgresStore, hub ...*DeploymentLogHub) HandlerF
 			}()
 		}
 
-		// Finalize the web service with the correct /api/ route once the api port is known
-		if webHost != "" && apiPort > 0 {
-			logf(fmt.Sprintf("Reconfiguring %s with /api/ -> 127.0.0.1:%d", webHost, apiPort))
+	// Finalize the web service with the correct /api/ route once the api port is known
+	if webHost != "" && apiPort > 0 {
+		logf(fmt.Sprintf("Reconfiguring %s with /api/ -> 127.0.0.1:%d", webHost, apiPort))
+		if isSavannahCloudHost(webHost) {
 			if err := configureNginxReverseProxy(webHost, webPort, apiPort); err != nil {
 				logf(fmt.Sprintf("web nginx reconfig failed: %v", err))
 			}
+		} else {
+			configureCustomDomain(pg, st.OrgID, webHost, webPort, apiPort, "", logf)
 		}
+	}
 
-		if anyFailed {
+	if anyFailed {
 			return fail(fmt.Errorf("one or more services in stack %s failed", st.Slug))
 		}
 

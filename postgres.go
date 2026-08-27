@@ -284,15 +284,18 @@ CREATE TABLE IF NOT EXISTS billing_transactions (
 );
 
 CREATE TABLE IF NOT EXISTS stacks (
-    id            TEXT PRIMARY KEY,
-    org_id        TEXT NOT NULL REFERENCES orgs(id),
-    name          TEXT NOT NULL,
-    slug          TEXT NOT NULL,
-    network_name  TEXT NOT NULL DEFAULT '',
-    status        TEXT NOT NULL DEFAULT 'queued',
-    job_id        TEXT NOT NULL DEFAULT '',
-    created_at    TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-    updated_at    TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    id                     TEXT PRIMARY KEY,
+    org_id                 TEXT NOT NULL REFERENCES orgs(id),
+    name                   TEXT NOT NULL,
+    slug                   TEXT NOT NULL,
+    network_name           TEXT NOT NULL DEFAULT '',
+    status                 TEXT NOT NULL DEFAULT 'queued',
+    job_id                 TEXT NOT NULL DEFAULT '',
+    custom_domain          TEXT,
+    custom_domain_verified BOOLEAN NOT NULL DEFAULT false,
+    custom_domain_ssl      TEXT,
+    created_at             TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at             TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
 CREATE TABLE IF NOT EXISTS stack_services (
