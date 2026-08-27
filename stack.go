@@ -1,6 +1,7 @@
 package taskqueue
 
 import (
+	"context"
 	"database/sql"
 	"encoding/json"
 	"time"
@@ -209,5 +210,17 @@ func (s *PostgresStore) UpdateStackServiceStatus(id, status, url string, port in
 
 func (s *PostgresStore) DeleteStack(id, orgID string) error {
 	_, err := s.db.Exec(`DELETE FROM stacks WHERE id=$1 AND org_id=$2`, id, orgID)
+	return err
+}
+
+func (s *PostgresStore) SetStackCustomDomain(ctx context.Context, id, orgID, domain string) error {
+	var d sql.NullString
+	if domain != "" {
+		d = sql.NullString{String: domain, Valid: true}
+	}
+	_, err := s.db.ExecContext(ctx, `
+		UPDATE stacks SET custom_domain=$1, custom_domain_verified=false, custom_domain_ssl=$2, updated_at=$3
+		WHERE id=$4 AND org_id=$5`,
+		d, sql.NullString{}, time.Now(), id, orgID)
 	return err
 }

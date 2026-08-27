@@ -374,6 +374,9 @@ export interface StackData {
   network_name: string;
   status: string;
   job_id: string;
+  custom_domain?: string;
+  custom_domain_verified?: boolean;
+  custom_domain_ssl?: string;
   services?: StackService[];
   created_at: string;
   updated_at: string;
@@ -391,6 +394,15 @@ export const createStack = (name: string, services: StackServiceInput[]): Promis
   });
 
 export const getStack = (id: string): Promise<StackData> => apiFetch<StackData>(`/stacks/${id}`);
+
+export const attachStackDomain = (id: string, domain: string): Promise<{ domain: string; status: string }> =>
+  apiFetch<{ domain: string; status: string }>(`/stacks/${id}/domain`, {
+    method: "POST",
+    body: JSON.stringify({ domain }),
+  });
+
+export const detachStackDomain = (id: string): Promise<void> =>
+  apiFetch<void>(`/stacks/${id}/domain`, { method: "DELETE" });
 
 export const updateStack = (
   id: string,

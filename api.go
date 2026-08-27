@@ -188,6 +188,8 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("PUT /stacks/{id}", sm(s.handleUpdateStack))
 	s.mux.HandleFunc("DELETE /stacks/{id}", sm(s.handleDeleteStack))
 	s.mux.HandleFunc("GET /stacks/{id}/logs/stream", sm(s.handleStackLogsStream))
+	s.mux.HandleFunc("POST /stacks/{id}/domain", sm(s.handleSetStackDomain))
+	s.mux.HandleFunc("DELETE /stacks/{id}/domain", sm(s.handleDeleteStackDomain))
 
 	// Integrations
 	s.mux.HandleFunc("GET /integrations", sm(s.handleListIntegrations))
@@ -1470,6 +1472,44 @@ func (s *Server) handleVerifyDeploymentDomain(w http.ResponseWriter, r *http.Req
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]string{"status": "verified"})
+}
+
+// POST /stacks/{id}/domain
+// Body: { "domain": "myapp.com" }
+func (s *Server) handleSetStackDomain(w http.ResponseWriter, r *http.Request) {
+	claims, _ := ClaimsFromCtx(r.Context())
+	pg, ok := s.tenants.(*PostgresStore)
+	if !ok {
+		writeErr(w, http.StatusNotImplemented, "not supported")
+		return
+	}
+	var body struct {
+		Domain string `json:"domain"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil || body.Domain == "" {
+		writeErr(w, http.StatusBadRequest, "domain is required")
+		return
+	}
+	if err := pg.SetStackCustomDomain(r.Context(), r.PathValue("id"), claims.OrgID, body.Domain); err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"domain": body.Domain, "status": "pending"})
+}
+
+// DELETE /stacks/{id}/domain
+func (s *Server) handleDeleteStackDomain(w http.ResponseWriter, r *http.Request) {
+	claims, _ := ClaimsFromCtx(r.Context())
+	pg, ok := s.tenants.(*PostgresStore)
+	if !ok {
+		writeErr(w, http.StatusNotImplemented, "not supported")
+		return
+	}
+	if err := pg.SetStackCustomDomain(r.Context(), r.PathValue("id"), claims.OrgID, ""); err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }
 
 // GET /v1/maps/* - Mapbox proxy endpoint
