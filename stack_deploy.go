@@ -135,31 +135,18 @@ func NewStackDeployHandler(pg *PostgresStore, hub ...*DeploymentLogHub) HandlerF
 			}
 
 			func() {
-				defer os.RemoveAll(buildResult.TempDir)
-
-				logf(fmt.Sprintf("Loading Docker image for %s...", svc.Name))
-				loadOut, err := runCapture("", "docker", "load", "-i", buildResult.ImageTarPath)
-				if err != nil {
-					logf(loadOut)
-					logf(fmt.Sprintf("service %s: docker load failed: %v", svc.Name, err))
-					_ = pg.UpdateStackServiceStatus(svc.ID, "failed", "", 0)
-					anyFailed = true
-					return
+				if buildResult.TempDir != "" {
+					defer os.RemoveAll(buildResult.TempDir)
 				}
-				logf(loadOut)
 
-				var imageName string
-				for _, line := range strings.Split(loadOut, "\n") {
-					if strings.Contains(line, "Loaded image:") {
-						imageName = strings.TrimSpace(strings.TrimPrefix(line, "Loaded image:"))
-					}
-				}
+				imageName := buildResult.ImageName
 				if imageName == "" {
-					logf(fmt.Sprintf("service %s: could not extract image name", svc.Name))
+					logf(fmt.Sprintf("service %s: no image name returned from build", svc.Name))
 					_ = pg.UpdateStackServiceStatus(svc.ID, "failed", "", 0)
 					anyFailed = true
 					return
 				}
+				logf(fmt.Sprintf("Docker image ready for %s: %s", svc.Name, imageName))
 
 				containerName := svc.Name
 				runCapture("", "docker", "stop", containerName)

@@ -34,7 +34,7 @@ func newWebhookHandler(t *testing.T) (*GitHubWebhookHandler, *MemoryQueue, *mock
 	t.Helper()
 	q := NewMemoryQueue()
 	s := newMockStore()
-	h := NewGitHubWebhookHandler(testWebhookSecret, q, s)
+	h := NewGitHubWebhookHandler(testWebhookSecret, q, s, nil)
 	return h, q, s
 }
 

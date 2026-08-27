@@ -77,15 +77,22 @@ jobs:
         working-directory: repo
         run: |
           ROOT_DIR="${{ inputs.root_dir }}"
-          if [ ! -d "$ROOT_DIR" ]; then
-            echo "ERROR: root_dir '$ROOT_DIR' does not exist" >&2
+          # Normalize: strip leading ./ and trailing /, default to .
+          ROOT_DIR="${ROOT_DIR#./}"
+          ROOT_DIR="${ROOT_DIR%/}"
+          [ -z "$ROOT_DIR" ] && ROOT_DIR="."
+          [ "$ROOT_DIR" = ".git" ] && { echo "ERROR: .git cannot be the build context" >&2; exit 1; }
+          APP_DIR="repo"
+          [ "$ROOT_DIR" != "." ] && APP_DIR="repo/$ROOT_DIR"
+          if [ ! -d "$APP_DIR" ]; then
+            echo "ERROR: Target directory '$APP_DIR' does not exist" >&2
             exit 1
           fi
 
           # Determine framework
           FRAMEWORK="${{ inputs.framework }}"
           if [ -z "$FRAMEWORK" ]; then
-            cd "$ROOT_DIR"
+            cd "$APP_DIR"
             if [ -f package.json ]; then
               if grep -q '"next"' package.json; then
                 if grep -qE '"start".*"next start"|output:.*standalone' package.json *.js *.mjs *.ts 2>/dev/null; then
@@ -157,7 +164,8 @@ jobs:
           echo "framework=$FRAMEWORK" >> $GITHUB_OUTPUT
           echo "build_path=$BUILD_PATH" >> $GITHUB_OUTPUT
           echo "builder=$BUILDER" >> $GITHUB_OUTPUT
-          echo "Detected framework: $FRAMEWORK -> build_path=$BUILD_PATH, builder=$BUILDER"
+          echo "build_context=$ROOT_DIR" >> $GITHUB_OUTPUT
+          echo "Detected framework: $FRAMEWORK -> build_path=$BUILD_PATH, builder=$BUILDER, context=$ROOT_DIR"
 
       - name: Prepare environment variables
         id: env
@@ -312,8 +320,9 @@ jobs:
 
       - name: Build with Nixpacks
         if: steps.detect.outputs.build_path == 'docker' && steps.detect.outputs.builder == 'nixpacks'
-        working-directory: repo/${{ inputs.root_dir }}
+        working-directory: repo
         run: |
+          cd "${{ steps.detect.outputs.build_context }}"
           BUILD_CMD="${{ inputs.build_command }}"
           if [ -z "$BUILD_CMD" ]; then
             BUILD_CMD="${{ steps.monorepo.outputs.build_cmd }}"
@@ -322,9 +331,7 @@ jobs:
           # Fall back to a static file server when package.json has no start script
           START_CMD="${{ inputs.start_command }}"
           if [ -z "$START_CMD" ] && [ -f package.json ] && ! grep -q '"start"' package.json; then
-            OUTPUT_DIR="${{ inputs.output_dir }}"
-            [ -z "$OUTPUT_DIR" ] && OUTPUT_DIR="dist"
-            START_CMD="npx --yes serve -s $OUTPUT_DIR -l 3000"
+            START_CMD="npx --yes serve -s . -l 3000"
           fi
 
           curl -fsSL https://nixpacks.com/install.sh | bash -s -- -y
@@ -344,11 +351,12 @@ jobs:
       - name: Generate framework Dockerfile
         id: dockerfile
         if: steps.detect.outputs.build_path == 'docker' && steps.detect.outputs.builder == 'dockerfile' && !cancelled()
-        working-directory: repo/${{ inputs.root_dir }}
+        working-directory: repo
         env:
           FRAMEWORK: ${{ steps.detect.outputs.framework }}
           NODE_VERSION: ${{ inputs.node_version }}
         run: |
+          cd "${{ steps.detect.outputs.build_context }}"
           if [ -f "Dockerfile" ]; then
             echo "Using existing Dockerfile"
             exit 0
@@ -359,8 +367,8 @@ jobs:
         if: steps.detect.outputs.build_path == 'docker' && steps.detect.outputs.builder == 'dockerfile'
         uses: docker/build-push-action@v5
         with:
-          context: repo/${{ inputs.root_dir }}
-          file: repo/${{ inputs.root_dir }}/${{ inputs.dockerfile_path }}
+          context: repo/${{ steps.detect.outputs.build_context }}
+          file: repo/${{ steps.detect.outputs.build_context }}/${{ inputs.dockerfile_path }}
           tags: riftcloud-build:latest
           outputs: type=docker,dest=/tmp/image.tar
           push: false

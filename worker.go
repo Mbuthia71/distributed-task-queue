@@ -84,7 +84,7 @@ func (w *Worker) Run(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		default:
-			if err := w.ProcessOne(ctx); err == ErrQueueEmpty {
+			if err := w.processSafe(ctx); err == ErrQueueEmpty {
 				select {
 				case <-ctx.Done():
 					return

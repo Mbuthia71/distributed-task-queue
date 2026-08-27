@@ -63,7 +63,7 @@ func main() {
 }
 
 func printUsage() {
-	fmt.Println(`
+	fmt.Print(`
 Savannah Cloud CLI - Manage your cloud infrastructure from the command line
 
 Usage:

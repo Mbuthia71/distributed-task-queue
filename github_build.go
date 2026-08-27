@@ -10,6 +10,7 @@ import (
 	"math"
 	"net/http"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"time"
@@ -22,8 +23,9 @@ import (
 // For static builds: DistDir is the path to the extracted dist directory.
 // For docker builds: ImageTarPath is the path to the docker image tar file.
 type GitHubBuildResult struct {
-	DistDir      string
-	ImageTarPath string
+	DistDir      string // For static builds: path to extracted dist directory.
+	ImageTarPath string // For docker builds: path to the docker image tar file (legacy).
+	ImageName    string // For docker builds: loaded image tag (e.g. riftcloud-build:latest).
 	TempDir      string // Temp directory to clean up after docker load
 	BuildMode    string // "static" or "docker"
 }
@@ -125,33 +127,22 @@ func (b *GitHubActionsBuilder) Build() (*GitHubBuildResult, error) {
 	// workflow instead of GitHub Actions artifact storage, to avoid filling up
 	// GitHub's storage quota).
 	b.logf("Downloading build artifact from R2…")
-	artifactData, err := b.downloadArtifactFromR2(runID)
-	if err != nil {
-		return nil, fmt.Errorf("download artifact: %w", err)
-	}
-
 	result := &GitHubBuildResult{BuildMode: b.buildMode}
 
 	if b.buildMode == "docker" {
-		// The runner uploads the raw docker image tar directly (no zip wrapper).
-		tempDir, err := os.MkdirTemp("", "sc-docker-artifact-*")
+		// Stream the raw docker image tar directly into docker load stdin (no RAM buffering).
+		imageName, err := b.loadDockerImageFromR2(runID)
 		if err != nil {
-			return nil, fmt.Errorf("mktemp: %w", err)
+			return nil, fmt.Errorf("load docker image: %w", err)
 		}
-		// Note: Do NOT defer cleanup here - the deployer needs to use the tar file
-		// Cleanup will happen in deploy.go after docker load
-		result.TempDir = tempDir
-		tarPath := filepath.Join(tempDir, "image.tar")
-		if err := os.WriteFile(tarPath, artifactData, 0o644); err != nil {
-			return nil, fmt.Errorf("write docker tar: %w", err)
-		}
-		if len(artifactData) == 0 {
-			return nil, fmt.Errorf("tar file is empty: %s", tarPath)
-		}
-		result.ImageTarPath = tarPath
-		b.logf(fmt.Sprintf("Docker image tar downloaded to %s (size: %d)", result.ImageTarPath, len(artifactData)))
+		result.ImageName = imageName
+		b.logf(fmt.Sprintf("Docker image loaded: %s", imageName))
 		b.deleteR2Artifact(runID)
 	} else {
+		artifactData, err := b.downloadArtifactFromR2(runID)
+		if err != nil {
+			return nil, fmt.Errorf("download artifact: %w", err)
+		}
 		// Extract static site zip to temp dir
 		destDir, err := os.MkdirTemp("", "sc-gha-dist-*")
 		if err != nil {
@@ -516,6 +507,52 @@ func (b *GitHubActionsBuilder) downloadArtifactFromR2(runID int64) ([]byte, erro
 		return nil, fmt.Errorf("empty artifact downloaded from s3://%s/%s", bucket, key)
 	}
 	return data, nil
+}
+
+// loadDockerImageFromR2 streams the docker image tar directly into `docker load`
+// to avoid buffering multi-GB tars in memory on small worker nodes.
+func (b *GitHubActionsBuilder) loadDockerImageFromR2(runID int64) (string, error) {
+	client := NewR2Client()
+	if client == nil {
+		return "", fmt.Errorf("R2 client not configured (missing R2_ENDPOINT/R2_ACCESS_KEY_ID/R2_SECRET_ACCESS_KEY)")
+	}
+	key := b.r2ArtifactKey(runID)
+	bucket := R2Bucket()
+
+	var imageName string
+	err := retryWithBackoff(6, 2*time.Second, 15*time.Second, func() error {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+		defer cancel()
+		out, err := client.GetObject(ctx, &s3.GetObjectInput{
+			Bucket: aws.String(bucket),
+			Key:    aws.String(key),
+		})
+		if err != nil {
+			return fmt.Errorf("get object s3://%s/%s: %w", bucket, key, err)
+		}
+		defer out.Body.Close()
+
+		cmd := exec.Command("docker", "load")
+		cmd.Stdin = out.Body
+		output, err := cmd.CombinedOutput()
+		if err != nil {
+			return fmt.Errorf("docker load: %w\noutput: %s", err, string(output))
+		}
+		for _, line := range strings.Split(string(output), "\n") {
+			if strings.Contains(line, "Loaded image:") {
+				imageName = strings.TrimSpace(strings.TrimPrefix(line, "Loaded image:"))
+				break
+			}
+		}
+		if imageName == "" {
+			return fmt.Errorf("could not extract image name from docker load output: %s", string(output))
+		}
+		return nil
+	})
+	if err != nil {
+		return "", err
+	}
+	return imageName, nil
 }
 
 // deleteR2Artifact best-effort removes the build artifact from R2 once it has

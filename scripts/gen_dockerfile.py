@@ -135,46 +135,38 @@ EXPOSE 3000
 ENV PORT=3000
 CMD ["node", "/app/dist/main.js"]
 """),
-    "django": Template("""FROM python:3.12-slim AS builder
+    "django": Template("""FROM python:3.11-slim
 WORKDIR /app
-COPY requirements.txt ./
-RUN pip install --no-cache-dir -r requirements.txt
 COPY . .
-RUN python manage.py collectstatic --noinput || true
-
-FROM python:3.12-slim AS runner
-WORKDIR /app
-ENV PYTHONDONTWRITEBYTECODE=1
-ENV PYTHONUNBUFFERED=1
-COPY --from=builder /app /app
-RUN pip install --no-cache-dir -r requirements.txt
+RUN if [ -f requirements.txt ]; then pip install --no-cache-dir -r requirements.txt; fi \
+    && pip install --no-cache-dir uvicorn gunicorn
 EXPOSE 8000
-CMD ["gunicorn", "--bind", "0.0.0.0:8000", "--workers", "2", "$DJANGO_WSGI"]
+CMD ["sh", "-c", "if [ -f manage.py ]; then python manage.py migrate && gunicorn --bind 0.0.0.0:8000 $$(find . -maxdepth 2 -name wsgi.py | cut -d/ -f2).wsgi:application; elif [ -f main.py ]; then uvicorn main:app --host 0.0.0.0 --port 8000; else python app.py; fi"]
 """),
-    "fastapi": Template("""FROM python:3.12-slim
+    "fastapi": Template("""FROM python:3.11-slim
 WORKDIR /app
-COPY requirements.txt ./
-RUN pip install --no-cache-dir -r requirements.txt
 COPY . .
+RUN if [ -f requirements.txt ]; then pip install --no-cache-dir -r requirements.txt; fi \
+    && pip install --no-cache-dir uvicorn gunicorn
 EXPOSE 8000
-CMD ["uvicorn", "$APP_MODULE", "--host", "0.0.0.0", "--port", "8000"]
+CMD ["sh", "-c", "if [ -f manage.py ]; then python manage.py migrate && gunicorn --bind 0.0.0.0:8000 $$(find . -maxdepth 2 -name wsgi.py | cut -d/ -f2).wsgi:application; elif [ -f main.py ]; then uvicorn main:app --host 0.0.0.0 --port 8000; else python app.py; fi"]
 """),
-    "python": Template("""FROM python:3.12-slim
+    "python": Template("""FROM python:3.11-slim
 WORKDIR /app
-COPY requirements.txt ./
-RUN pip install --no-cache-dir -r requirements.txt
 COPY . .
+RUN if [ -f requirements.txt ]; then pip install --no-cache-dir -r requirements.txt; fi \
+    && pip install --no-cache-dir uvicorn gunicorn
 EXPOSE 8000
-CMD ["python", "$PYTHON_ENTRYPOINT"]
+CMD ["sh", "-c", "if [ -f manage.py ]; then python manage.py migrate && gunicorn --bind 0.0.0.0:8000 $$(find . -maxdepth 2 -name wsgi.py | cut -d/ -f2).wsgi:application; elif [ -f main.py ]; then uvicorn main:app --host 0.0.0.0 --port 8000; else python app.py; fi"]
 """),
     "go": Template("""FROM golang:1.22-alpine AS builder
 WORKDIR /app
-COPY go.mod go.sum ./
-RUN go mod download
+COPY go.mod go.sum* ./
+RUN go mod download || true
 COPY . .
-RUN CGO_ENABLED=0 go build -o server .
+RUN CGO_ENABLED=0 GOOS=linux go build -o server .
 
-FROM alpine:3.20
+FROM alpine:latest
 WORKDIR /app
 COPY --from=builder /app/server .
 EXPOSE 8080
@@ -195,14 +187,14 @@ EXPOSE 8080
 ENV PORT=8080
 CMD ["./app"]
 """),
-    "springboot": Template("""FROM eclipse-temurin:21-jdk-alpine AS builder
+    "springboot": Template("""FROM maven:3.9-eclipse-temurin-21 AS build
 WORKDIR /app
 COPY . .
-RUN ./mvnw package -DskipTests || ./gradlew bootJar -x test
+RUN mvn clean package -DskipTests --batch-mode || mvn clean package -DskipTests -Dmaven.test.skip=true --batch-mode
 
 FROM eclipse-temurin:21-jre-alpine
 WORKDIR /app
-COPY --from=builder /app/target/*.jar app.jar
+COPY --from=build /app/target/*.jar app.jar
 EXPOSE 8080
 ENV PORT=8080
 CMD ["java", "-jar", "app.jar"]

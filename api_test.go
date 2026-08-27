@@ -113,7 +113,7 @@ func (m *mockStore) List(filter *Status) ([]Job, error) {
 func newTestServer(t *testing.T) (*Server, *mockStore) {
 	t.Helper()
 	store := newMockStore()
-	srv := NewServer(NewMemoryQueue(), store, &mockTenantStore{})
+	srv := NewServer(NewMemoryQueue(), store, &mockTenantStore{}, &SessionManager{})
 	return srv, store
 }
 

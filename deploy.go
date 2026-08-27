@@ -615,31 +615,16 @@ func NewViteDeployHandler(pg *PostgresStore, hub ...*DeploymentLogHub) HandlerFu
 			destHost := slug + ".savannahcloud.com"
 
 			if buildResult.BuildMode == "docker" {
-				// Docker mode: load image, allocate port, run container, configure reverse proxy
-				defer os.RemoveAll(buildResult.TempDir)
-
-				logf("Loading Docker image from tar...")
-				loadOut, err := runCapture("", "docker", "load", "-i", buildResult.ImageTarPath)
-				if err != nil {
-					logf(loadOut)
-					return fail(fmt.Errorf("docker load: %w", err))
+				// Docker mode: the image was already streamed into docker load by the builder
+				if buildResult.TempDir != "" {
+					defer os.RemoveAll(buildResult.TempDir)
 				}
-				logf(loadOut)
 
-				// Extract image name from docker load output (format: "Loaded image: name:tag")
-				var imageName string
-				for _, line := range strings.Split(loadOut, "\n") {
-					if strings.Contains(line, "Loaded image:") {
-						parts := strings.Split(line, ":")
-						if len(parts) >= 2 {
-							imageName = strings.TrimSpace(strings.TrimPrefix(line, "Loaded image:"))
-						}
-					}
-				}
+				imageName := buildResult.ImageName
 				if imageName == "" {
-					return fail(fmt.Errorf("could not extract image name from docker load output"))
+					return fail(fmt.Errorf("no image name returned from build"))
 				}
-				logf(fmt.Sprintf("Docker image loaded: %s", imageName))
+				logf(fmt.Sprintf("Docker image ready: %s", imageName))
 
 				// Allocate port for this deployment
 				var allocatedPort int
@@ -703,7 +688,7 @@ func NewViteDeployHandler(pg *PostgresStore, hub ...*DeploymentLogHub) HandlerFu
 				time.Sleep(5 * time.Second)
 				
 				// Health check - verify container is responding
-				healthURL := fmt.Sprintf("http://localhost:%d", allocatedPort)
+				healthURL := fmt.Sprintf("http://127.0.0.1:%d", allocatedPort)
 				maxRetries := 10
 				for i := 0; i < maxRetries; i++ {
 					resp, err := http.Get(healthURL)
@@ -727,7 +712,7 @@ func NewViteDeployHandler(pg *PostgresStore, hub ...*DeploymentLogHub) HandlerFu
 				if err := configureNginxReverseProxy(destHost, allocatedPort, 0); err != nil {
 					return fail(fmt.Errorf("configure nginx: %w", err))
 				}
-				logf(fmt.Sprintf("Nginx configured for %s -> localhost:%d", destHost, allocatedPort))
+				logf(fmt.Sprintf("Nginx configured for %s -> 127.0.0.1:%d", destHost, allocatedPort))
 
 				deployURL := "https://" + destHost
 				if pg != nil && dp.DeploymentID != "" {
@@ -1279,7 +1264,7 @@ func allocatePortFallback(slug string) (int, error) {
 }
 
 // configureNginxReverseProxy creates an nginx config for a docker container.
-// It writes server blocks that reverse-proxy destHost to localhost:allocatedPort with SSL.
+// It writes server blocks that reverse-proxy destHost to 127.0.0.1:allocatedPort with SSL.
 // Uses docker exec to write config to host filesystem since /etc/nginx is not mounted in app container.
 func configureNginxReverseProxy(destHost string, allocatedPort int, apiPort int) error {
 	apiLocation := ""
@@ -1304,6 +1289,7 @@ func configureNginxReverseProxy(destHost string, allocatedPort int, apiPort int)
 
 server {
 	listen 443 ssl;
+	http2 on;
 	server_name %s;
 
 	ssl_certificate /etc/letsencrypt/live/savannahcloud.com/fullchain.pem;
@@ -1311,7 +1297,7 @@ server {
 	ssl_protocols TLSv1.2 TLSv1.3;
 
 	location / {
-		proxy_pass http://localhost:%d;
+		proxy_pass http://127.0.0.1:%d;
 		proxy_http_version 1.1;
 		proxy_set_header Upgrade $http_upgrade;
 		proxy_set_header Connection "upgrade";
