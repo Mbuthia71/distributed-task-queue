@@ -15,6 +15,7 @@ import { Route as AppRouteImport } from './routes/_app'
 import { Route as AppIndexRouteImport } from './routes/_app.index'
 import { Route as AuthClerkCallbackRouteImport } from './routes/auth.clerk-callback'
 import { Route as AppWorkflowsRouteImport } from './routes/_app.workflows'
+import { Route as AppStacksRouteImport } from './routes/_app.stacks'
 import { Route as AppSettingsRouteImport } from './routes/_app.settings'
 import { Route as AppPipelinesRouteImport } from './routes/_app.pipelines'
 import { Route as AppMonitoringRouteImport } from './routes/_app.monitoring'
@@ -24,6 +25,8 @@ import { Route as AppDeploymentsRouteImport } from './routes/_app.deployments'
 import { Route as AppConsoleRouteImport } from './routes/_app.console'
 import { Route as AppBillingRouteImport } from './routes/_app.billing'
 import { Route as AppApiKeysRouteImport } from './routes/_app.api-keys'
+import { Route as AppStacksIndexRouteImport } from './routes/_app.stacks.index'
+import { Route as AppStacksIdRouteImport } from './routes/_app.stacks.$id'
 import { Route as AppDeploymentsIdRouteImport } from './routes/_app.deployments.$id'
 
 const SsoCallbackRoute = SsoCallbackRouteImport.update({
@@ -53,6 +56,11 @@ const AuthClerkCallbackRoute = AuthClerkCallbackRouteImport.update({
 const AppWorkflowsRoute = AppWorkflowsRouteImport.update({
   id: '/workflows',
   path: '/workflows',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppStacksRoute = AppStacksRouteImport.update({
+  id: '/stacks',
+  path: '/stacks',
   getParentRoute: () => AppRoute,
 } as any)
 const AppSettingsRoute = AppSettingsRouteImport.update({
@@ -100,6 +108,16 @@ const AppApiKeysRoute = AppApiKeysRouteImport.update({
   path: '/api-keys',
   getParentRoute: () => AppRoute,
 } as any)
+const AppStacksIndexRoute = AppStacksIndexRouteImport.update({
+  id: '/',
+  path: '/',
+  getParentRoute: () => AppStacksRoute,
+} as any)
+const AppStacksIdRoute = AppStacksIdRouteImport.update({
+  id: '/$id',
+  path: '/$id',
+  getParentRoute: () => AppStacksRoute,
+} as any)
 const AppDeploymentsIdRoute = AppDeploymentsIdRouteImport.update({
   id: '/$id',
   path: '/$id',
@@ -119,9 +137,12 @@ export interface FileRoutesByFullPath {
   '/monitoring': typeof AppMonitoringRoute
   '/pipelines': typeof AppPipelinesRoute
   '/settings': typeof AppSettingsRoute
+  '/stacks': typeof AppStacksRouteWithChildren
   '/workflows': typeof AppWorkflowsRoute
   '/auth/clerk-callback': typeof AuthClerkCallbackRoute
   '/deployments/$id': typeof AppDeploymentsIdRoute
+  '/stacks/$id': typeof AppStacksIdRoute
+  '/stacks/': typeof AppStacksIndexRoute
 }
 export interface FileRoutesByTo {
   '/auth': typeof AuthRouteWithChildren
@@ -139,6 +160,8 @@ export interface FileRoutesByTo {
   '/auth/clerk-callback': typeof AuthClerkCallbackRoute
   '/': typeof AppIndexRoute
   '/deployments/$id': typeof AppDeploymentsIdRoute
+  '/stacks/$id': typeof AppStacksIdRoute
+  '/stacks': typeof AppStacksIndexRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -154,10 +177,13 @@ export interface FileRoutesById {
   '/_app/monitoring': typeof AppMonitoringRoute
   '/_app/pipelines': typeof AppPipelinesRoute
   '/_app/settings': typeof AppSettingsRoute
+  '/_app/stacks': typeof AppStacksRouteWithChildren
   '/_app/workflows': typeof AppWorkflowsRoute
   '/auth/clerk-callback': typeof AuthClerkCallbackRoute
   '/_app/': typeof AppIndexRoute
   '/_app/deployments/$id': typeof AppDeploymentsIdRoute
+  '/_app/stacks/$id': typeof AppStacksIdRoute
+  '/_app/stacks/': typeof AppStacksIndexRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -174,9 +200,12 @@ export interface FileRouteTypes {
     | '/monitoring'
     | '/pipelines'
     | '/settings'
+    | '/stacks'
     | '/workflows'
     | '/auth/clerk-callback'
     | '/deployments/$id'
+    | '/stacks/$id'
+    | '/stacks/'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/auth'
@@ -194,6 +223,8 @@ export interface FileRouteTypes {
     | '/auth/clerk-callback'
     | '/'
     | '/deployments/$id'
+    | '/stacks/$id'
+    | '/stacks'
   id:
     | '__root__'
     | '/_app'
@@ -208,10 +239,13 @@ export interface FileRouteTypes {
     | '/_app/monitoring'
     | '/_app/pipelines'
     | '/_app/settings'
+    | '/_app/stacks'
     | '/_app/workflows'
     | '/auth/clerk-callback'
     | '/_app/'
     | '/_app/deployments/$id'
+    | '/_app/stacks/$id'
+    | '/_app/stacks/'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -262,6 +296,13 @@ declare module '@tanstack/react-router' {
       path: '/workflows'
       fullPath: '/workflows'
       preLoaderRoute: typeof AppWorkflowsRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/stacks': {
+      id: '/_app/stacks'
+      path: '/stacks'
+      fullPath: '/stacks'
+      preLoaderRoute: typeof AppStacksRouteImport
       parentRoute: typeof AppRoute
     }
     '/_app/settings': {
@@ -327,6 +368,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppApiKeysRouteImport
       parentRoute: typeof AppRoute
     }
+    '/_app/stacks/': {
+      id: '/_app/stacks/'
+      path: '/'
+      fullPath: '/stacks/'
+      preLoaderRoute: typeof AppStacksIndexRouteImport
+      parentRoute: typeof AppStacksRoute
+    }
+    '/_app/stacks/$id': {
+      id: '/_app/stacks/$id'
+      path: '/$id'
+      fullPath: '/stacks/$id'
+      preLoaderRoute: typeof AppStacksIdRouteImport
+      parentRoute: typeof AppStacksRoute
+    }
     '/_app/deployments/$id': {
       id: '/_app/deployments/$id'
       path: '/$id'
@@ -349,6 +404,20 @@ const AppDeploymentsRouteWithChildren = AppDeploymentsRoute._addFileChildren(
   AppDeploymentsRouteChildren,
 )
 
+interface AppStacksRouteChildren {
+  AppStacksIdRoute: typeof AppStacksIdRoute
+  AppStacksIndexRoute: typeof AppStacksIndexRoute
+}
+
+const AppStacksRouteChildren: AppStacksRouteChildren = {
+  AppStacksIdRoute: AppStacksIdRoute,
+  AppStacksIndexRoute: AppStacksIndexRoute,
+}
+
+const AppStacksRouteWithChildren = AppStacksRoute._addFileChildren(
+  AppStacksRouteChildren,
+)
+
 interface AppRouteChildren {
   AppApiKeysRoute: typeof AppApiKeysRoute
   AppBillingRoute: typeof AppBillingRoute
@@ -359,6 +428,7 @@ interface AppRouteChildren {
   AppMonitoringRoute: typeof AppMonitoringRoute
   AppPipelinesRoute: typeof AppPipelinesRoute
   AppSettingsRoute: typeof AppSettingsRoute
+  AppStacksRoute: typeof AppStacksRouteWithChildren
   AppWorkflowsRoute: typeof AppWorkflowsRoute
   AppIndexRoute: typeof AppIndexRoute
 }
@@ -373,6 +443,7 @@ const AppRouteChildren: AppRouteChildren = {
   AppMonitoringRoute: AppMonitoringRoute,
   AppPipelinesRoute: AppPipelinesRoute,
   AppSettingsRoute: AppSettingsRoute,
+  AppStacksRoute: AppStacksRouteWithChildren,
   AppWorkflowsRoute: AppWorkflowsRoute,
   AppIndexRoute: AppIndexRoute,
 }

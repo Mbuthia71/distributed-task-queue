@@ -49,7 +49,7 @@ const mainMenu = [
     subItems: [
       { to: "/deployments", label: "All Deployments" },
       { to: "/deployments/new", label: "New Deployment" },
-      { to: "/deployments/stacks", label: "Multi-Service Stacks" },
+      { to: "/stacks", label: "Multi-Service Stacks" },
     ],
   },
   { to: "/pipelines", label: "Pipelines", icon: GitBranch },
