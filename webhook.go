@@ -29,20 +29,22 @@ type githubPushPayload struct {
 
 // DeployPayload is the job payload for "git_deploy" jobs.
 type DeployPayload struct {
-	JobID        string            `json:"job_id,omitempty"`
-	DeploymentID string            `json:"deployment_id,omitempty"`
-	OrgID        string            `json:"org_id,omitempty"`
-	Repo         string            `json:"repo"`
-	Branch       string            `json:"branch"`
-	CommitSHA    string            `json:"commit_sha"`
-	Slug         string            `json:"slug,omitempty"`
-	Pusher       string            `json:"pusher,omitempty"`
-	Framework    FrameworkType     `json:"framework,omitempty"`
-	BuildCommand string            `json:"build_command,omitempty"`
-	OutputDir    string            `json:"output_dir,omitempty"`
-	EnvVars      map[string]string `json:"env_vars,omitempty"`
-	IsPreview    bool              `json:"is_preview,omitempty"`
-	PRNumber     int               `json:"pr_number,omitempty"`
+	JobID              string            `json:"job_id,omitempty"`
+	DeploymentID       string            `json:"deployment_id,omitempty"`
+	OrgID              string            `json:"org_id,omitempty"`
+	Repo               string            `json:"repo"`
+	Branch             string            `json:"branch"`
+	CommitSHA          string            `json:"commit_sha"`
+	Slug               string            `json:"slug,omitempty"`
+	Pusher             string            `json:"pusher,omitempty"`
+	Framework          FrameworkType     `json:"framework,omitempty"`
+	BuildCommand       string            `json:"build_command,omitempty"`
+	OutputDir          string            `json:"output_dir,omitempty"`
+	EnvVars            map[string]string `json:"env_vars,omitempty"`
+	IsPreview          bool              `json:"is_preview,omitempty"`
+	PRNumber           int               `json:"pr_number,omitempty"`
+	CustomDomain       string            `json:"custom_domain,omitempty"`
+	CustomDomainVerified bool          `json:"custom_domain_verified,omitempty"`
 }
 
 // deploymentLookup is the subset of PostgresStore the webhook handler needs.

@@ -499,6 +499,13 @@ func NewViteDeployHandler(pg *PostgresStore, hub ...*DeploymentLogHub) HandlerFu
 			}
 		}
 
+		customDomain := dp.CustomDomain
+		if customDomain == "" && pg != nil && dp.DeploymentID != "" && dp.OrgID != "" {
+			if d, err := pg.GetDeploymentByID(context.Background(), dp.DeploymentID, dp.OrgID); err == nil && d.CustomDomain.Valid && d.CustomDomainVerified {
+				customDomain = d.CustomDomain.String
+			}
+		}
+
 		// 1. Clone repo (depth=1 for speed)
 		dir, err := os.MkdirTemp("", "sc-deploy-*")
 		if err != nil {
@@ -620,6 +627,9 @@ func NewViteDeployHandler(pg *PostgresStore, hub ...*DeploymentLogHub) HandlerFu
 				slug = strings.ToLower(parts[len(parts)-1])
 			}
 			destHost := slug + ".savannahcloud.com"
+			if customDomain != "" {
+				destHost = customDomain
+			}
 
 			if buildResult.BuildMode == "docker" {
 				// Docker mode: the image was already streamed into docker load by the builder
@@ -811,6 +821,9 @@ func NewViteDeployHandler(pg *PostgresStore, hub ...*DeploymentLogHub) HandlerFu
 			slug = strings.ToLower(parts[len(parts)-1])
 		}
 		destHost := slug + ".savannahcloud.com"
+		if customDomain != "" {
+			destHost = customDomain
+		}
 		destDir := filepath.Join(serveDir, destHost)
 
 		_ = os.RemoveAll(destDir)
