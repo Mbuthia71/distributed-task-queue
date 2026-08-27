@@ -274,7 +274,15 @@ export const getDeployment = (id: string): Promise<RawDeployment> =>
 
 export const updateDeployment = (
   id: string,
-  updates: { name?: string; framework?: string }
+  updates: {
+    name?: string;
+    framework?: string;
+    repo?: string;
+    branch?: string;
+    build_command?: string;
+    output_dir?: string;
+    env_vars?: Record<string, string>;
+  }
 ): Promise<RawDeployment> =>
   apiFetch<RawDeployment>(`/deployments/${id}`, {
     method: "PUT",

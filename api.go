@@ -1116,7 +1116,7 @@ func (s *Server) handleDeleteDeployment(w http.ResponseWriter, r *http.Request) 
 }
 
 // PUT /deployments/{id}
-// Body: { "name": "New Name", "framework": "vite" }
+// Body: { "name": "New Name", "framework": "vite", "repo": "owner/repo", "branch": "main", "build_command": "", "output_dir": "", "env_vars": {} }
 func (s *Server) handleUpdateDeployment(w http.ResponseWriter, r *http.Request) {
 	claims, _ := ClaimsFromCtx(r.Context())
 	pg, ok := s.tenants.(*PostgresStore)
@@ -1125,32 +1125,79 @@ func (s *Server) handleUpdateDeployment(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	var body struct {
-		Name      string `json:"name"`
-		Framework string `json:"framework"`
+		Name         string            `json:"name"`
+		Framework    string            `json:"framework"`
+		Repo         string            `json:"repo"`
+		Branch       string            `json:"branch"`
+		BuildCommand string            `json:"build_command"`
+		OutputDir    string            `json:"output_dir"`
+		EnvVars      map[string]string `json:"env_vars"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 		writeErr(w, http.StatusBadRequest, "invalid JSON")
 		return
 	}
-	
+
 	d, err := pg.GetDeploymentByID(r.Context(), r.PathValue("id"), claims.OrgID)
 	if err != nil {
 		writeErr(w, http.StatusNotFound, "deployment not found")
 		return
 	}
-	
+
+	now := time.Now()
 	if body.Name != "" {
 		d.Name = body.Name
 	}
 	if body.Framework != "" {
 		d.Framework = FrameworkType(body.Framework)
 	}
-	d.UpdatedAt = time.Now()
-	
+	if body.Repo != "" {
+		d.Repo = body.Repo
+	}
+	if body.Branch != "" {
+		d.Branch = body.Branch
+	}
+	if body.EnvVars != nil {
+		d.EnvVars = body.EnvVars
+	}
+	d.Status = "queued"
+	d.UpdatedAt = now
+	oldJobID := d.JobID
+	jobID := "deploy-" + GenerateID()
+	d.JobID = jobID
+
 	if err := pg.UpdateDeployment(r.Context(), d); err != nil {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
+
+	// Enqueue a new deploy job with the updated configuration.
+	dp, _ := json.Marshal(DeployPayload{
+		JobID:        jobID,
+		DeploymentID: d.ID,
+		OrgID:        claims.OrgID,
+		Repo:         d.Repo,
+		Branch:       d.Branch,
+		Slug:         d.Slug,
+		Framework:    d.Framework,
+		BuildCommand: body.BuildCommand,
+		OutputDir:    body.OutputDir,
+		EnvVars:      d.EnvVars,
+	})
+	job := Job{
+		ID:         jobID,
+		OrgID:      claims.OrgID,
+		Type:       "git_deploy",
+		Payload:    dp,
+		Status:     StatusPending,
+		MaxRetries: 1,
+		CreatedAt:  now,
+		UpdatedAt:  now,
+	}
+	_ = s.store.Save(job)
+	_ = s.queue.Push(job)
+	_ = oldJobID // suppress unused if we later want to stop the old container
+
 	writeJSON(w, http.StatusOK, d)
 }
 

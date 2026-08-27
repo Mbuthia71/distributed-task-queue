@@ -1,12 +1,12 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useState, useEffect } from "react";
-import { Rocket, Filter, MoreHorizontal, GitBranch, X, Loader2, Github, Terminal, ExternalLink, ChevronDown, ChevronUp, Settings, RefreshCw, Trash2, Plus } from "lucide-react";
+import { Rocket, Filter, MoreHorizontal, GitBranch, X, Loader2, Github, Terminal, ExternalLink, ChevronDown, ChevronUp, Settings, RefreshCw, Trash2, Plus, Pencil } from "lucide-react";
 import { SurfaceCard } from "@/components/Card";
 import { PageHeader } from "@/components/PageHeader";
 import { StatusPill } from "@/components/StatusPill";
 import { StacksSection } from "@/components/StacksSection";
 import { deployments as mockDeployments } from "@/lib/api";
-import { listDeployments, createDeployment, getDeploymentLogs, retryDeployment, deleteDeployment } from "@/lib/services";
+import { listDeployments, createDeployment, updateDeployment, getDeploymentLogs, retryDeployment, deleteDeployment } from "@/lib/services";
 import { useApiData } from "@/hooks/useApiData";
 import { duration } from "@/lib/format";
 import { TimeAgo } from "@/components/TimeAgo";
@@ -119,6 +119,7 @@ function DeploymentsPage() {
   const [loadingLogs, setLoadingLogs] = useState(false);
   const [showRawLogs, setShowRawLogs] = useState(false);
   const [envVars, setEnvVars] = useState<Record<string, string>>({});
+  const [editingDeployment, setEditingDeployment] = useState<Deployment | null>(null);
 
   // Auto-poll deployments in progress every 5 seconds
   useEffect(() => {
@@ -135,11 +136,23 @@ function DeploymentsPage() {
     return () => clearInterval(interval);
   }, [deployments, refetch]);
 
-  async function handleCreate() {
+  async function handleSave() {
     if (!repo.trim() || !name.trim()) return;
     setBusy(true);
     try {
-      await createDeployment(repo.trim(), branch.trim(), name.trim(), framework, buildCommand, outputDir, envVars);
+      if (editingDeployment) {
+        await updateDeployment(editingDeployment.id, {
+          name: name.trim(),
+          framework,
+          repo: repo.trim(),
+          branch: branch.trim(),
+          build_command: buildCommand,
+          output_dir: outputDir,
+          env_vars: envVars,
+        });
+      } else {
+        await createDeployment(repo.trim(), branch.trim(), name.trim(), framework, buildCommand, outputDir, envVars);
+      }
       setShowModal(false);
       setRepo("");
       setBranch("main");
@@ -149,9 +162,10 @@ function DeploymentsPage() {
       setOutputDir("");
       setEnvVars({});
       setShowAdvanced(false);
+      setEditingDeployment(null);
       refetch();
     } catch (err) {
-      alert(err instanceof Error ? err.message : "Failed to create deployment");
+      alert(err instanceof Error ? err.message : `Failed to ${editingDeployment ? "update" : "create"} deployment`);
     } finally {
       setBusy(false);
     }
@@ -198,6 +212,19 @@ function DeploymentsPage() {
     }
   }
 
+  function handleEdit(d: Deployment) {
+    setEditingDeployment(d);
+    setRepo((d as any).repo || "");
+    setBranch(d.branch || "main");
+    setName(d.name || "");
+    setFramework((d as any).framework || d.framework || "auto");
+    setBuildCommand((d as any).build_command || "");
+    setOutputDir((d as any).output_dir || "");
+    setEnvVars((d as any).env_vars || {});
+    setShowAdvanced(Boolean((d as any).build_command || (d as any).output_dir || Object.keys((d as any).env_vars || {}).length));
+    setShowModal(true);
+  }
+
   return (
     <div>
       <PageHeader
@@ -209,7 +236,18 @@ function DeploymentsPage() {
             <button className="inline-flex items-center gap-2 rounded-full border border-border bg-card px-4 py-2 text-sm font-medium text-foreground hover:bg-muted">
               <Filter className="size-4" /> Filter
             </button>
-            <button onClick={() => setShowModal(true)} className="inline-flex items-center gap-2 rounded-full bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:brightness-110">
+            <button onClick={() => {
+              setEditingDeployment(null);
+              setRepo("");
+              setBranch("main");
+              setName("");
+              setFramework("auto");
+              setBuildCommand("");
+              setOutputDir("");
+              setEnvVars({});
+              setShowAdvanced(false);
+              setShowModal(true);
+            }} className="inline-flex items-center gap-2 rounded-full bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:brightness-110">
               <Rocket className="size-4" /> New deployment
             </button>
           </>
@@ -220,8 +258,8 @@ function DeploymentsPage() {
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-background/80 backdrop-blur-sm p-4">
           <div className="neu-raised w-full max-w-md max-h-[90vh] overflow-y-auto p-6">
             <div className="mb-4 flex items-center justify-between">
-              <h2 className="text-lg font-semibold text-foreground">New Deployment</h2>
-              <button onClick={() => setShowModal(false)} className="text-muted-foreground hover:text-foreground">
+              <h2 className="text-lg font-semibold text-foreground">{editingDeployment ? "Edit Deployment" : "New Deployment"}</h2>
+              <button onClick={() => { setShowModal(false); setEditingDeployment(null); }} className="text-muted-foreground hover:text-foreground">
                 <X className="size-5" />
               </button>
             </div>
@@ -360,18 +398,18 @@ function DeploymentsPage() {
               )}
               <div className="flex gap-3 pt-2">
                 <button
-                  onClick={() => setShowModal(false)}
+                  onClick={() => { setShowModal(false); setEditingDeployment(null); }}
                   disabled={busy}
                   className="flex-1 rounded-full border border-border px-4 py-2.5 text-sm font-medium text-foreground hover:bg-muted disabled:opacity-50"
                 >
                   Cancel
                 </button>
                 <button
-                  onClick={handleCreate}
+                  onClick={handleSave}
                   disabled={busy || !repo.trim() || !name.trim()}
                   className="flex-1 rounded-full bg-primary px-4 py-2.5 text-sm font-medium text-primary-foreground hover:brightness-110 disabled:opacity-50"
                 >
-                  {busy ? <Loader2 className="inline size-4 animate-spin" /> : "Deploy"}
+                  {busy ? <Loader2 className="inline size-4 animate-spin" /> : editingDeployment ? "Update" : "Deploy"}
                 </button>
               </div>
             </div>
@@ -477,6 +515,13 @@ function DeploymentsPage() {
                       >
                         <ExternalLink className="size-4" />
                       </a>
+                      <button
+                        onClick={() => handleEdit(d)}
+                        className="grid size-7 place-items-center rounded-md text-muted-foreground hover:bg-muted"
+                        title="Edit deployment"
+                      >
+                        <Pencil className="size-4" />
+                      </button>
                       <button
                         onClick={() => handleDelete(d.id)}
                         className="grid size-7 place-items-center rounded-md text-muted-foreground hover:bg-muted hover:text-danger"

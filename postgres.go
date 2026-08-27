@@ -1117,10 +1117,23 @@ func (s *PostgresStore) GetDeploymentByID(ctx context.Context, deploymentID stri
 }
 
 func (s *PostgresStore) UpdateDeployment(ctx context.Context, d Deployment) error {
+	if d.EnvVars == nil {
+		d.EnvVars = map[string]string{}
+	}
+	if d.Framework != "" {
+		d.EnvVars["_sc_framework"] = string(d.Framework)
+	}
+	envJSON, _ := json.Marshal(d.EnvVars)
+	if envJSON == nil {
+		envJSON = []byte("{}")
+	}
 	_, err := s.db.ExecContext(ctx, `
-		UPDATE deployments SET name=$2, framework=$3, updated_at=$4
-		WHERE id=$1 AND org_id=$5`,
-		d.ID, d.Name, d.Framework, d.UpdatedAt, d.OrgID)
+		UPDATE deployments
+		SET name=$2, repo=$3, branch=$4, slug=$5, framework=$6, status=$7, url=$8,
+		    env_vars=$9, job_id=$10, updated_at=$11
+		WHERE id=$1 AND org_id=$12`,
+		d.ID, d.Name, d.Repo, d.Branch, d.Slug, d.Framework, d.Status, d.URL,
+		string(envJSON), d.JobID, d.UpdatedAt, d.OrgID)
 	return err
 }
 
