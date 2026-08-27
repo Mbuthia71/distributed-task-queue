@@ -725,9 +725,13 @@ func NewViteDeployHandler(pg *PostgresStore, hub ...*DeploymentLogHub) HandlerFu
 					}
 				}
 
-				// Configure nginx reverse proxy
-				if err := configureNginxReverseProxy(destHost, allocatedPort, 0); err != nil {
-					return fail(fmt.Errorf("configure nginx: %w", err))
+				// Configure nginx for the public host
+				if isSavannahCloudHost(destHost) {
+					if err := configureNginxReverseProxy(destHost, allocatedPort, 0); err != nil {
+						return fail(fmt.Errorf("configure nginx: %w", err))
+					}
+				} else {
+					configureCustomDomain(pg, dp.OrgID, destHost, allocatedPort, "", logf)
 				}
 				logf(fmt.Sprintf("Nginx configured for %s -> 127.0.0.1:%d", destHost, allocatedPort))
 
@@ -754,6 +758,9 @@ func NewViteDeployHandler(pg *PostgresStore, hub ...*DeploymentLogHub) HandlerFu
 				}
 				logf(fmt.Sprintf("Deployed to %s", destDir))
 				injectSavannahBadge(filepath.Join(destDir, "index.html"), removeBranding)
+				if !isSavannahCloudHost(destHost) {
+					configureCustomDomain(pg, dp.OrgID, destHost, 0, destDir, logf)
+				}
 				if r2 := NewR2Client(); r2 != nil {
 					bucket := R2Bucket()
 					keyPrefix := destHost + "/"
@@ -840,6 +847,9 @@ func NewViteDeployHandler(pg *PostgresStore, hub ...*DeploymentLogHub) HandlerFu
 
 		// 6b. Inject Savannah Cloud branding badge into index.html
 		injectSavannahBadge(filepath.Join(destDir, "index.html"), removeBranding)
+		if !isSavannahCloudHost(destHost) {
+			configureCustomDomain(pg, dp.OrgID, destHost, 0, destDir, logf)
+		}
 
 		// 7. Upload to Cloudflare R2 (non-fatal if not configured)
 		if r2 := NewR2Client(); r2 != nil {
@@ -1361,4 +1371,52 @@ server {
 	}
 
 	return nil
+}
+
+func isSavannahCloudHost(host string) bool {
+	return host == "savannahcloud.com" || strings.HasSuffix(host, ".savannahcloud.com")
+}
+
+// configureCustomDomain creates/updates the DNS A record and provisions SSL + nginx for a custom domain.
+// For static sites pass staticRoot (the served directory) and port=0; for docker pass port and an empty staticRoot.
+func configureCustomDomain(pg *PostgresStore, orgID, customDomain string, port int, staticRoot string, logf func(string)) {
+	email := os.Getenv("SC_ADMIN_EMAIL")
+	if email == "" {
+		email = "admin@savannahcloud.com"
+	}
+
+	pdns := NewPowerDNSClient()
+	if pdns.available() {
+		zone := ""
+		recordName := "@"
+		if pg != nil && orgID != "" {
+			if d, err := pg.GetCustomDomain(orgID, customDomain); err == nil && d != nil {
+				zone = d.Zone
+			}
+		}
+		if zone == "" {
+			zone = customDomain
+		}
+		if customDomain == zone {
+			recordName = "@"
+		} else if strings.HasSuffix(customDomain, "."+zone) {
+			recordName = strings.TrimSuffix(customDomain, "."+zone)
+		}
+
+		serverIP := os.Getenv("SERVER_IP")
+		if serverIP == "" {
+			serverIP = NS1IP
+		}
+		if err := pdns.UpsertRecord(zone, recordName, "A", 300, []string{serverIP}); err != nil {
+			logf(fmt.Sprintf("WARNING: failed to create DNS A record for %s: %v", customDomain, err))
+		} else {
+			logf(fmt.Sprintf("DNS A record for %s -> %s", customDomain, serverIP))
+		}
+	}
+
+	if err := SetupSSLForDeployment(customDomain, port, email, staticRoot); err != nil {
+		logf(fmt.Sprintf("WARNING: failed to provision SSL for %s: %v", customDomain, err))
+	} else {
+		logf(fmt.Sprintf("SSL configured for %s", customDomain))
+	}
 }

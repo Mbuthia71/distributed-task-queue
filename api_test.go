@@ -114,6 +114,8 @@ func newTestServer(t *testing.T) (*Server, *mockStore) {
 	t.Helper()
 	store := newMockStore()
 	srv := NewServer(NewMemoryQueue(), store, &mockTenantStore{}, &SessionManager{})
+	// Disable bot detection so tests don't need a real browser User-Agent.
+	srv.botDetection = NewBotDetectionMiddleware(&BotDetectionConfig{})
 	return srv, store
 }
 

@@ -10,7 +10,7 @@ import (
 // TestWorkerPoolProcessesJobs verifies that a pool of N workers collectively
 // picks up and acknowledges a job pushed to the shared queue.
 func TestWorkerPoolProcessesJobs(t *testing.T) {
-	q, _ := newTestRedisQueue(t)
+	q := NewMemoryQueue()
 	pool := NewWorkerPool(q, 3)
 
 	done := make(chan struct{})
@@ -42,7 +42,7 @@ func TestWorkerPoolProcessesJobs(t *testing.T) {
 //  2. A worker (same or sibling) picks the job up again.
 //  3. The second attempt succeeds — no job is lost.
 func TestWorkerPoolRestartsAfterPanic(t *testing.T) {
-	q, _ := newTestRedisQueue(t)
+	q := NewMemoryQueue()
 	pool := NewWorkerPool(q, 2)
 
 	var attempts atomic.Int32
@@ -82,7 +82,7 @@ func TestWorkerPoolRestartsAfterPanic(t *testing.T) {
 // TestWorkerPoolGracefulShutdown verifies that in-flight jobs complete before
 // Wait() returns when the context is cancelled.
 func TestWorkerPoolGracefulShutdown(t *testing.T) {
-	q, _ := newTestRedisQueue(t)
+	q := NewMemoryQueue()
 	pool := NewWorkerPool(q, 2)
 
 	jobStarted := make(chan struct{})

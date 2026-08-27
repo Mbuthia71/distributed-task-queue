@@ -104,10 +104,30 @@ func (sm *SSLManager) CheckCertificateStatus(domain string) (bool, time.Time, er
 	return isValid, expiryDate, nil
 }
 
-// ConfigureNginxSSL configures nginx to use SSL for a domain
-func (sm *SSLManager) ConfigureNginxSSL(domain string, port int) error {
+// ConfigureNginxSSL configures nginx to use SSL for a domain.
+// If staticRoot is provided, it serves static files from that directory; otherwise it proxies to port.
+func (sm *SSLManager) ConfigureNginxSSL(domain string, port int, staticRoot string) error {
 	certPath := fmt.Sprintf("/etc/letsencrypt/live/%s/fullchain.pem", domain)
 	keyPath := fmt.Sprintf("/etc/letsencrypt/live/%s/privkey.pem", domain)
+
+	var locationBlock string
+	if staticRoot != "" {
+		locationBlock = fmt.Sprintf(`
+    location / {
+        root %s;
+        try_files $uri $uri/ /index.html;
+        add_header Cache-Control "public, max-age=0, must-revalidate";
+    }`, staticRoot)
+	} else {
+		locationBlock = fmt.Sprintf(`
+    location / {
+        proxy_pass http://127.0.0.1:%d;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+    }`, port)
+	}
 
 	nginxConfig := fmt.Sprintf(`
 server {
@@ -118,16 +138,9 @@ server {
     ssl_certificate_key %s;
     ssl_protocols TLSv1.2 TLSv1.3;
     ssl_ciphers HIGH:!aNULL:!MD5;
-
-    location / {
-        proxy_pass http://127.0.0.1:%d;
-        proxy_set_header Host $host;
-        proxy_set_header X-Real-IP $remote_addr;
-        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-        proxy_set_header X-Forwarded-Proto $scheme;
-    }
+%s
 }
-`, domain, certPath, keyPath, port)
+`, domain, certPath, keyPath, locationBlock)
 
 	configPath := fmt.Sprintf("/etc/nginx/sites-available/%s-ssl.conf", domain)
 	
@@ -190,9 +203,15 @@ func (sm *SSLManager) StartAutoRenewal(checkInterval time.Duration) {
 	}()
 }
 
-// SetupSSLForDeployment sets up SSL for a deployment's custom domain
-func SetupSSLForDeployment(domain string, port int, email string) error {
+// SetupSSLForDeployment sets up SSL for a deployment's custom domain.
+// If a staticRoot is provided, nginx serves files from that directory instead of proxying to a port.
+func SetupSSLForDeployment(domain string, port int, email string, staticRoot ...string) error {
 	sm := NewSSLManager(email)
+
+	root := ""
+	if len(staticRoot) > 0 {
+		root = staticRoot[0]
+	}
 
 	// Check if certificate already exists
 	valid, _, err := sm.CheckCertificateStatus(domain)
@@ -202,7 +221,7 @@ func SetupSSLForDeployment(domain string, port int, email string) error {
 
 	if valid {
 		// Certificate exists and is valid, just configure nginx
-		return sm.ConfigureNginxSSL(domain, port)
+		return sm.ConfigureNginxSSL(domain, port, root)
 	}
 
 	// Certificate doesn't exist or is expired, obtain new one
@@ -211,5 +230,5 @@ func SetupSSLForDeployment(domain string, port int, email string) error {
 	}
 
 	// Configure nginx with SSL
-	return sm.ConfigureNginxSSL(domain, port)
+	return sm.ConfigureNginxSSL(domain, port, root)
 }
