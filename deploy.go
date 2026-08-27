@@ -492,6 +492,13 @@ func NewViteDeployHandler(pg *PostgresStore, hub ...*DeploymentLogHub) HandlerFu
 			_ = pg.UpdateDeploymentStatus(context.Background(), dp.DeploymentID, "building", "", "")
 		}
 
+		removeBranding := false
+		if pg != nil && dp.OrgID != "" {
+			if org, err := pg.GetOrgByID(dp.OrgID); err == nil {
+				removeBranding = org.RemoveBranding
+			}
+		}
+
 		// 1. Clone repo (depth=1 for speed)
 		dir, err := os.MkdirTemp("", "sc-deploy-*")
 		if err != nil {
@@ -736,7 +743,7 @@ func NewViteDeployHandler(pg *PostgresStore, hub ...*DeploymentLogHub) HandlerFu
 					return fail(fmt.Errorf("copy gha dist: %w", err))
 				}
 				logf(fmt.Sprintf("Deployed to %s", destDir))
-				injectSavannahBadge(filepath.Join(destDir, "index.html"))
+				injectSavannahBadge(filepath.Join(destDir, "index.html"), removeBranding)
 				if r2 := NewR2Client(); r2 != nil {
 					bucket := R2Bucket()
 					keyPrefix := destHost + "/"
@@ -819,7 +826,7 @@ func NewViteDeployHandler(pg *PostgresStore, hub ...*DeploymentLogHub) HandlerFu
 		logf(fmt.Sprintf("Deployed to %s", destDir))
 
 		// 6b. Inject Savannah Cloud branding badge into index.html
-		injectSavannahBadge(filepath.Join(destDir, "index.html"))
+		injectSavannahBadge(filepath.Join(destDir, "index.html"), removeBranding)
 
 		// 7. Upload to Cloudflare R2 (non-fatal if not configured)
 		if r2 := NewR2Client(); r2 != nil {
@@ -845,7 +852,10 @@ func NewViteDeployHandler(pg *PostgresStore, hub ...*DeploymentLogHub) HandlerFu
 
 // injectSavannahBadge injects a dismissible "Powered by Savannah Cloud" badge
 // into the deployed app's index.html just before </body>.
-func injectSavannahBadge(indexPath string) {
+func injectSavannahBadge(indexPath string, removeBranding bool) {
+	if removeBranding {
+		return
+	}
 	raw, err := os.ReadFile(indexPath)
 	if err != nil {
 		return

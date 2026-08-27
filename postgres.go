@@ -3,6 +3,7 @@ package taskqueue
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"fmt"
 	"strings"
 	"time"
@@ -12,10 +13,11 @@ import (
 
 const schema = `
 CREATE TABLE IF NOT EXISTS orgs (
-    id         TEXT PRIMARY KEY,
-    name       TEXT NOT NULL,
-    slug       TEXT NOT NULL UNIQUE,
-    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    id             TEXT PRIMARY KEY,
+    name           TEXT NOT NULL,
+    slug           TEXT NOT NULL UNIQUE,
+    remove_branding BOOLEAN NOT NULL DEFAULT false,
+    created_at     TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
 CREATE TABLE IF NOT EXISTS users (
@@ -509,16 +511,16 @@ func scanJob(s scanner) (Job, error) {
 
 func (s *PostgresStore) CreateOrg(org Org) error {
 	_, err := s.db.Exec(
-		`INSERT INTO orgs (id, name, slug, created_at) VALUES ($1,$2,$3,$4)`,
-		org.ID, org.Name, org.Slug, org.CreatedAt,
+		`INSERT INTO orgs (id, name, slug, remove_branding, created_at) VALUES ($1,$2,$3,$4,$5)`,
+		org.ID, org.Name, org.Slug, org.RemoveBranding, org.CreatedAt,
 	)
 	return err
 }
 
 func (s *PostgresStore) GetOrgBySlug(slug string) (Org, error) {
 	var o Org
-	err := s.db.QueryRow(`SELECT id, name, slug, email_domain, email_domain_verified, created_at FROM orgs WHERE slug=$1`, slug).
-		Scan(&o.ID, &o.Name, &o.Slug, &o.EmailDomain, &o.EmailDomainVerified, &o.CreatedAt)
+	err := s.db.QueryRow(`SELECT id, name, slug, remove_branding, email_domain, email_domain_verified, created_at FROM orgs WHERE slug=$1`, slug).
+		Scan(&o.ID, &o.Name, &o.Slug, &o.RemoveBranding, &o.EmailDomain, &o.EmailDomainVerified, &o.CreatedAt)
 	if err == sql.ErrNoRows {
 		return o, ErrJobNotFound
 	}
@@ -639,8 +641,8 @@ func (s *PostgresStore) TouchAPIKey(id string) error {
 
 func (s *PostgresStore) GetOrgByID(id string) (Org, error) {
 	var o Org
-	err := s.db.QueryRow(`SELECT id, name, slug, email_domain, email_domain_verified, created_at FROM orgs WHERE id=$1`, id).
-		Scan(&o.ID, &o.Name, &o.Slug, &o.EmailDomain, &o.EmailDomainVerified, &o.CreatedAt)
+	err := s.db.QueryRow(`SELECT id, name, slug, remove_branding, email_domain, email_domain_verified, created_at FROM orgs WHERE id=$1`, id).
+		Scan(&o.ID, &o.Name, &o.Slug, &o.RemoveBranding, &o.EmailDomain, &o.EmailDomainVerified, &o.CreatedAt)
 	if err == sql.ErrNoRows {
 		return o, ErrJobNotFound
 	}
@@ -652,8 +654,13 @@ func (s *PostgresStore) UpdateOrgEmailDomain(orgID, domain string, verified bool
 	return err
 }
 
+func (s *PostgresStore) UpdateOrgRemoveBranding(orgID string, remove bool) error {
+	_, err := s.db.Exec(`UPDATE orgs SET remove_branding=$2 WHERE id=$1`, orgID, remove)
+	return err
+}
+
 func (s *PostgresStore) ListOrgs(ctx context.Context) ([]Org, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT id, name, slug, email_domain, email_domain_verified, created_at FROM orgs ORDER BY created_at DESC`)
+	rows, err := s.db.QueryContext(ctx, `SELECT id, name, slug, remove_branding, email_domain, email_domain_verified, created_at FROM orgs ORDER BY created_at DESC`)
 	if err != nil {
 		return nil, err
 	}
@@ -661,7 +668,7 @@ func (s *PostgresStore) ListOrgs(ctx context.Context) ([]Org, error) {
 	var orgs []Org
 	for rows.Next() {
 		var o Org
-		if err := rows.Scan(&o.ID, &o.Name, &o.Slug, &o.EmailDomain, &o.EmailDomainVerified, &o.CreatedAt); err != nil {
+		if err := rows.Scan(&o.ID, &o.Name, &o.Slug, &o.RemoveBranding, &o.EmailDomain, &o.EmailDomainVerified, &o.CreatedAt); err != nil {
 			return nil, err
 		}
 		orgs = append(orgs, o)

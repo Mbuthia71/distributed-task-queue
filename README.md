@@ -36,7 +36,7 @@
                │   Go API Server    │  :8080
                │  auth · jobs       │
                │  deploy · domains  │
-               │  email · sms · mcp │
+               │  email · sms · mcp · ml │
                └──┬──────────────┬──┘
                   │              │
         ┌─────────▼──┐   ┌───────▼────────┐
@@ -55,7 +55,7 @@
         └────────────────────┘     └─────────────────┘
                   │  WebSocket
         ┌─────────▼──────────────────────┐
-        │  React Dashboard  :80          │
+        │  TanStack Console :3000        │
         │  Deployments · Domains · Email │
         │  SMS · Pipelines · Team · Billing│
         └────────────────────────────────┘
@@ -76,9 +76,9 @@
 - **Metrics:** Prometheus (jobs, CPU, memory, bandwidth per org)
 - **Isolation:** cgroup v2 resource limits (CPU, memory, disk I/O, network)
 - **MCP:** JSON-RPC 2.0 over `POST /mcp` + SSE stream `GET /mcp/sse`
-- **Frontend:** React 18, TypeScript, Vite, Tailwind CSS, Lucide icons, React Router v6
+- **Frontend:** React 19, TypeScript, Vite 8, Tailwind CSS 4, Lucide icons, TanStack Start
 - **CLI:** Go CLI tool for deployments, job management, and admin operations
-- **Container:** Docker + Docker Compose (5 services)
+- **Container:** Docker + Docker Compose (6 services)
 - **Reverse proxy:** Nginx (production, port 80)
 
 ---
@@ -124,6 +124,10 @@ Create a `.env` file at the project root. Docker Compose reads it automatically.
 | `ML_SERVICE_URL` | No | ML threat detection service URL. Default: `http://ml-service:8001`. |
 | `ACME_EMAIL` | No | Email for Let's Encrypt ACME account. |
 | `WORKER_COUNT` | No | Number of worker goroutines. Default: 4. |
+| `WORKER_EMAIL_URL` | No | Fallback email worker endpoint. |
+| `WORKER_SECRET` | No | Shared secret for worker/internal endpoints. |
+| `MAPBOX_PUBLIC_KEY` | No | Mapbox token for console maps. |
+| `VITE_API_BASE_URL` | No | Console API base path. Default: `http://localhost:8080`. |
 
 **Generate a secure JWT_SECRET:**
 ```bash
@@ -148,24 +152,24 @@ echo "RESEND_API_KEY=re_..." >> .env
 echo "AT_API_KEY=atsk_..." >> .env
 echo "AT_USERNAME=your_at_username" >> .env
 
-# 3. Build and start all 5 services
+# 3. Build and start all 6 services
 docker compose up -d --build
 ```
 
-**Services started:** Go API (`:8080`), React UI (`:80`), PostgreSQL 16, Redis 7, PowerDNS Auth 4.9.
+**Services started:** Go API (`:8080`), TanStack Start console (`:3000`), PostgreSQL 16, Redis 7, PowerDNS Auth 4.9, ML service (`:8001`).
 
 ### Common commands
 
 ```bash
 docker compose up -d                          # start
-docker compose up -d --build app dashboard    # rebuild after code changes
+docker compose up -d --build app console    # rebuild after code changes
 docker compose down                           # stop
 docker compose down -v                        # wipe all data
 docker compose logs -f app                    # live logs
 ```
 
 > **Important:** Never use `--build` on the postgres service — it will wipe your data.
-> Always specify `--build app dashboard` explicitly.
+> Always specify `--build app console` explicitly.
 
 ---
 
@@ -197,7 +201,7 @@ GET    /usage                # Job stats
 POST   /org/invite           # Invite team member by email
 ```
 
-**Built-in job types:** `send_email`, `send_sms`, `webhook`, `generate_pdf`, `compress_image`, `ai_summarize`, `mpesa_stk`, `slack_notify`
+**Built-in job types:** `send_email`, `send_sms`, `webhook`, `generate_pdf`, `git_deploy`, `stack_deploy`
 
 ### Billing & Usage endpoints
 
@@ -433,8 +437,9 @@ GET  /mcp/sse  # SSE stream
 ├── cmd/
 │   ├── server/main.go       # API server entry point — wires all services
 │   ├── cli/                 # CLI tool for deployments and job management
-│   └── console/             # Console/admin UI entry point
-├── frontend/                # React + TypeScript + TanStack Start console frontend
+│   ├── console/             # Console/admin UI entry point
+│   └── admin/               # Admin CLI utility
+├── frontend/                # React 19 + TypeScript + Vite + TanStack Start console
 ├── api.go                   # HTTP router + all endpoint handlers
 ├── console_api.go           # Console API adapter (camelCase responses)
 ├── deploy.go                # Framework detection + full build/deploy pipeline
@@ -490,7 +495,7 @@ GET  /mcp/sse  # SSE stream
 ├── backup.go                # Database backup operations
 ├── database_provisioning.go # Database provisioning
 ├── schema.sql               # Database schema
-├── docker-compose.yml       # 5-service stack
+├── docker-compose.yml       # 6-service stack
 ├── docker-compose.ns2.yml   # Secondary nameserver compose
 ├── Dockerfile               # Multi-stage Go + Node build
 ├── Caddyfile                # Caddy reverse proxy config

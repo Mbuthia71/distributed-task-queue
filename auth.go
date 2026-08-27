@@ -15,12 +15,13 @@ import (
 
 // Org represents a tenant (company / team).
 type Org struct {
-	ID                   string    `json:"id"`
-	Name                 string    `json:"name"`
-	Slug                 string    `json:"slug"`
-	EmailDomain          string    `json:"email_domain"`
-	EmailDomainVerified  bool      `json:"email_domain_verified"`
-	CreatedAt            time.Time `json:"created_at"`
+	ID                  string    `json:"id"`
+	Name                string    `json:"name"`
+	Slug                string    `json:"slug"`
+	EmailDomain         string    `json:"email_domain"`
+	EmailDomainVerified bool      `json:"email_domain_verified"`
+	RemoveBranding      bool      `json:"remove_branding"`
+	CreatedAt           time.Time `json:"created_at"`
 }
 
 // User belongs to exactly one Org.
