@@ -82,8 +82,8 @@ jobs:
           ROOT_DIR="${ROOT_DIR%/}"
           [ -z "$ROOT_DIR" ] && ROOT_DIR="."
           [ "$ROOT_DIR" = ".git" ] && { echo "ERROR: .git cannot be the build context" >&2; exit 1; }
-          APP_DIR="repo"
-          [ "$ROOT_DIR" != "." ] && APP_DIR="repo/$ROOT_DIR"
+          APP_DIR="."
+          [ "$ROOT_DIR" != "." ] && APP_DIR="$ROOT_DIR"
           if [ ! -d "$APP_DIR" ]; then
             echo "ERROR: Target directory '$APP_DIR' does not exist" >&2
             exit 1
