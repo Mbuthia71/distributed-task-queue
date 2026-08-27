@@ -702,3 +702,48 @@ func (s *Server) handleConsoleBilling(w http.ResponseWriter, r *http.Request) {
 		"invoices": invoices,
 	})
 }
+
+// GET /console/org — console-shaped org settings.
+func (s *Server) handleConsoleOrg(w http.ResponseWriter, r *http.Request) {
+	claims, _ := ClaimsFromCtx(r.Context())
+	pg, ok := s.tenants.(*PostgresStore)
+	if !ok {
+		writeErr(w, http.StatusNotImplemented, "not supported")
+		return
+	}
+	org, err := pg.GetOrgByID(claims.OrgID)
+	if err != nil {
+		writeErr(w, http.StatusNotFound, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"id":             org.ID,
+		"name":           org.Name,
+		"slug":           org.Slug,
+		"removeBranding": org.RemoveBranding,
+		"emailDomain":    org.EmailDomain,
+		"emailDomainVerified": org.EmailDomainVerified,
+	})
+}
+
+// PATCH /console/org/branding — toggle the org-level watermark removal flag.
+func (s *Server) handleConsoleUpdateOrgBranding(w http.ResponseWriter, r *http.Request) {
+	claims, _ := ClaimsFromCtx(r.Context())
+	pg, ok := s.tenants.(*PostgresStore)
+	if !ok {
+		writeErr(w, http.StatusNotImplemented, "not supported")
+		return
+	}
+	var body struct {
+		RemoveBranding bool `json:"remove_branding"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		writeErr(w, http.StatusBadRequest, "invalid body")
+		return
+	}
+	if err := pg.UpdateOrgRemoveBranding(claims.OrgID, body.RemoveBranding); err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"remove_branding": body.RemoveBranding})
+}
