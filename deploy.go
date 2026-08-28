@@ -1319,6 +1319,57 @@ func allocatePortFallback(slug string) (int, error) {
 	return 0, fmt.Errorf("no available ports in range 9100-9999")
 }
 
+// writeHostNginxConfig writes a file to the host's /etc/nginx via an ephemeral alpine container.
+func writeHostNginxConfig(path, content string) error {
+	writeShell := fmt.Sprintf("cat > %s <<'NGINX_EOF'\n%s\nNGINX_EOF", path, content)
+	out, err := runCapture("", "docker", "run", "--rm", "--network=host", "-v", "/etc/nginx:/etc/nginx", "alpine", "sh", "-c", writeShell)
+	if err != nil {
+		return fmt.Errorf("write nginx config to %s: %w\noutput: %s", path, err, out)
+	}
+	return nil
+}
+
+// symlinkHostNginxConfig creates a symlink in the host's /etc/nginx via an ephemeral alpine container.
+func symlinkHostNginxConfig(src, dst string) error {
+	out, err := runCapture("", "docker", "run", "--rm", "--network=host", "-v", "/etc/nginx:/etc/nginx", "alpine", "sh", "-c",
+		fmt.Sprintf("rm -f %s && ln -s %s %s", dst, src, dst))
+	if err != nil {
+		return fmt.Errorf("symlink nginx config from %s to %s: %w\noutput: %s", src, dst, err, out)
+	}
+	return nil
+}
+
+// ensureDefaultNginxServer writes a catch-all 503 block so unbound subdomains don't fall
+// through to another app.
+func ensureDefaultNginxServer() error {
+	defaultConfig := `server {
+    listen 80 default_server;
+    listen 443 ssl default_server;
+    server_name _;
+
+    ssl_certificate /etc/letsencrypt/live/savannahcloud.com/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/savannahcloud.com/privkey.pem;
+
+    location / {
+        return 503 "Savannah Cloud: Domain routing is updating, please reload shortly.";
+    }
+}`
+	if err := writeHostNginxConfig("/etc/nginx/sites-available/00-default.conf", defaultConfig); err != nil {
+		return err
+	}
+	return symlinkHostNginxConfig("/etc/nginx/sites-available/00-default.conf", "/etc/nginx/sites-enabled/00-default.conf")
+}
+
+// hostNginxReload runs "nginx -t && systemctl reload nginx" on the host using chroot.
+func hostNginxReload() error {
+	cmd := "chroot /host /bin/sh -c 'nginx -t && systemctl reload nginx'"
+	out, err := runCapture("", "docker", "run", "--rm", "--pid", "host", "--network=host", "--privileged", "-v", "/:/host:ro", "alpine", "sh", "-c", cmd)
+	if err != nil {
+		return fmt.Errorf("nginx test & reload failed: %w\noutput: %s", err, out)
+	}
+	return nil
+}
+
 // configureNginxReverseProxy creates an nginx config for a docker container.
 // It writes server blocks that reverse-proxy destHost to 127.0.0.1:allocatedPort with SSL.
 // Uses docker exec to write config to host filesystem since /etc/nginx is not mounted in app container.
@@ -1331,12 +1382,12 @@ func configureNginxReverseProxy(destHost string, allocatedPort int, apiPort int)
 		proxy_pass http://127.0.0.1:%d/;
 		proxy_http_version 1.1;
 		proxy_set_header Host $host;
-		proxy_set_header X-Real-IP $remote_addr;
+		proxy_set_header X-Real-IP $proxy_add_x_forwarded_for;
 		proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
 		proxy_set_header X-Forwarded-Proto $scheme;
 	}`, apiPort)
 	}
-	configPath := "/etc/nginx/sites-available/" + destHost
+	configPath := "/etc/nginx/sites-available/" + destHost + ".conf"
 	configContent := fmt.Sprintf(`server {
 	listen 80;
 	server_name %s;
@@ -1358,42 +1409,26 @@ server {
 		proxy_set_header Upgrade $http_upgrade;
 		proxy_set_header Connection "upgrade";
 		proxy_set_header Host $host;
-		proxy_set_header X-Real-IP $remote_addr;
+		proxy_set_header X-Real-IP $proxy_add_x_forwarded_for;
 		proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
 		proxy_set_header X-Forwarded-Proto $scheme;
 		proxy_read_timeout 86400;
 	}%s
 }`, destHost, destHost, allocatedPort, apiLocation)
 
-	// Write config file to host via docker exec (running a temporary container with host nginx mount)
-	// Since app container doesn't have /etc/nginx mounted, we use a privileged alpine container
-	writeCmd := fmt.Sprintf("echo '%s' > %s", strings.ReplaceAll(configContent, "'", "'\\''"), configPath)
-	_, err := runCapture("", "docker", "run", "--rm", "--network=host", "-v", "/etc/nginx:/etc/nginx", "alpine", "sh", "-c", writeCmd)
-	if err != nil {
-		return fmt.Errorf("write nginx config to %s: %w", configPath, err)
+	if err := writeHostNginxConfig(configPath, configContent); err != nil {
+		return err
 	}
 
-	// Enable site by creating symlink
-	enabledPath := "/etc/nginx/sites-enabled/" + destHost
-	_, err = runCapture("", "docker", "run", "--rm", "--network=host", "-v", "/etc/nginx:/etc/nginx", "alpine", "sh", "-c",
-		fmt.Sprintf("rm -f %s && ln -s %s %s", enabledPath, configPath, enabledPath))
-	if err != nil {
-		return fmt.Errorf("symlink nginx config from %s to %s: %w", configPath, enabledPath, err)
+	enabledPath := "/etc/nginx/sites-enabled/" + destHost + ".conf"
+	if err := symlinkHostNginxConfig(configPath, enabledPath); err != nil {
+		return err
 	}
 
-	// Test nginx config
-	testOut, err := runCapture("", "docker", "run", "--rm", "--network=host", "-v", "/etc/nginx:/etc/nginx", "alpine", "sh", "-c", "nginx -t")
-	if err != nil {
-		return fmt.Errorf("nginx config test failed: %w\noutput: %s", err, testOut)
-	}
+	// Always (re)create the default fallback so any orphan 80/443 requests get a clean 503.
+	_ = ensureDefaultNginxServer()
 
-	// Reload nginx
-	reloadOut, err := runCapture("", "docker", "run", "--rm", "--network=host", "-v", "/etc/nginx:/etc/nginx", "alpine", "sh", "-c", "nginx -s reload")
-	if err != nil {
-		return fmt.Errorf("nginx reload failed: %w\noutput: %s", err, reloadOut)
-	}
-
-	return nil
+	return hostNginxReload()
 }
 
 func isSavannahCloudHost(host string) bool {
