@@ -20,7 +20,7 @@ import { SectionLabel } from "@/components/Card";
 import { PageHeader } from "@/components/PageHeader";
 import { StatusPill } from "@/components/StatusPill";
 import { domains as mockDomains } from "@/lib/api";
-import { listDomains, addDomain, verifyDomain } from "@/lib/services";
+import { listDomains, addDomain, verifyDomain, listDNSAPIKeys, createDNSAPIKey, deleteDNSAPIKey, type DNSAPIKey as DNSAPIKeyType } from "@/lib/services";
 import { useApiData } from "@/hooks/useApiData";
 import { NAMESERVERS } from "@/lib/config";
 import { formatDate } from "@/lib/format";
@@ -260,7 +260,7 @@ function DomainsPage() {
         <div className="mt-6 neu-raised overflow-hidden">
           <div className="border-b border-border/50">
             <div className="flex items-center gap-6 px-6">
-              {["overview", "dns", "subdomains"].map((tab) => (
+              {["overview", "dns", "subdomains", "api"].map((tab) => (
                 <button
                   key={tab}
                   onClick={() => setActiveTab(tab as any)}
@@ -270,7 +270,7 @@ function DomainsPage() {
                       : "text-muted-foreground hover:text-foreground"
                   }`}
                 >
-                  {tab}
+                  {tab === "api" ? "API Keys" : tab}
                 </button>
               ))}
             </div>
@@ -280,6 +280,7 @@ function DomainsPage() {
             {activeTab === "overview" && <DomainOverview domain={selectedDomainData} />}
             {activeTab === "dns" && <DNSRecords domain={selectedDomainData} />}
             {activeTab === "subdomains" && <Subdomains domain={selectedDomainData} />}
+            {activeTab === "api" && <DNSAPIKeys domain={selectedDomainData} />}
           </div>
         </div>
       )}
@@ -562,6 +563,88 @@ function Subdomains({ domain }: { domain: any }) {
                   <Trash2 className="size-4" />
                 </button>
               </div>
+            </div>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function DNSAPIKeys({ domain }: { domain: any }) {
+  const { data: keys, refetch } = useApiData(listDNSAPIKeys, [], []);
+  const [name, setName] = useState("");
+  const [scopes, setScopes] = useState<string[]>(["records:read", "records:write"]);
+  const [newToken, setNewToken] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  async function handleCreate() {
+    setBusy(true);
+    try {
+      const res = await createDNSAPIKey(domain.domain, name, scopes);
+      setNewToken(res.token);
+      setName("");
+      refetch();
+    } catch (e: any) {
+      alert(e?.message || "Failed to create key");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleDelete(id: string) {
+    if (!confirm("Delete this DNS API key?")) return;
+    try {
+      await deleteDNSAPIKey(id);
+      refetch();
+    } catch (e: any) {
+      alert(e?.message || "Failed to delete key");
+    }
+  }
+
+  return (
+    <div className="space-y-6">
+      <div>
+        <h3 className="text-lg font-bold text-foreground">DNS API Keys</h3>
+        <p className="text-sm text-muted-foreground">Generate scoped keys to let third-party services manage records for {domain.domain}.</p>
+      </div>
+
+      {newToken && (
+        <div className="rounded-lg border border-success/30 bg-success-soft p-4">
+          <div className="text-sm font-medium text-success">DNS API key created</div>
+          <p className="mt-1 text-xs text-muted-foreground">Copy it now — it won’t be shown again.</p>
+          <div className="mt-2 flex items-center gap-2">
+            <code className="neu-inset flex-1 truncate rounded-md px-3 py-2 text-xs">{newToken}</code>
+            <button onClick={() => { void navigator.clipboard?.writeText(newToken); }} className="neu-soft rounded-md px-3 py-2 text-xs hover:bg-muted">Copy</button>
+          </div>
+        </div>
+      )}
+
+      <div className="neu-raised p-4">
+        <div className="grid gap-4 md:grid-cols-3">
+          <input type="text" value={name} onChange={(e) => setName(e.target.value)} placeholder="Key name" className="neu-inset h-10 w-full px-3 text-sm" />
+          <select multiple value={scopes} onChange={(e) => setScopes(Array.from(e.target.selectedOptions, o => o.value))} className="neu-inset h-10 w-full px-3 text-sm">
+            <option value="records:read">records:read</option>
+            <option value="records:write">records:write</option>
+            <option value="zones:read">zones:read</option>
+          </select>
+          <button onClick={handleCreate} disabled={!name.trim() || busy} className="rounded-full bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground disabled:opacity-50 hover:brightness-110">
+            {busy ? "Creating…" : "Generate Key"}
+          </button>
+        </div>
+      </div>
+
+      <div className="space-y-3">
+        {keys.map((k: DNSAPIKeyType) => (
+          <div key={k.id} className="neu-soft rounded-xl p-4">
+            <div className="flex items-center justify-between">
+              <div>
+                <div className="font-semibold text-foreground">{k.name}</div>
+                <div className="text-xs text-muted-foreground">{k.zone} · {k.prefix}… · {k.scopes.join(", ")}</div>
+              </div>
+              <button onClick={() => handleDelete(k.id)} className="grid size-8 place-items-center rounded-full text-muted-foreground hover:bg-danger-soft hover:text-danger">
+                <Trash2 className="size-4" />
+              </button>
             </div>
           </div>
         ))}

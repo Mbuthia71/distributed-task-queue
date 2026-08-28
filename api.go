@@ -217,6 +217,20 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("POST /dns/zones/{hostname}/records", sm(s.handleUpsertDNSRecord))
 	s.mux.HandleFunc("DELETE /dns/zones/{hostname}/records", sm(s.handleDeleteDNSRecord))
 
+	// DNS API key management
+	s.mux.HandleFunc("POST /dns/api-keys", sm(s.handleCreateDNSAPIKey))
+	s.mux.HandleFunc("GET /dns/api-keys", sm(s.handleListDNSAPIKeys))
+	s.mux.HandleFunc("DELETE /dns/api-keys/{id}", sm(s.handleDeleteDNSAPIKey))
+
+	// Public DNS API (token-scoped)
+	s.mux.HandleFunc("GET /dns/v1/zones/{hostname}/records", s.dnsAPIAuth(s.handlePublicListDNSRecords))
+	s.mux.HandleFunc("PUT /dns/v1/zones/{hostname}/records/{name}/{type}", s.dnsAPIAuth(s.handlePublicUpsertDNSRecord))
+	s.mux.HandleFunc("DELETE /dns/v1/zones/{hostname}/records/{name}/{type}", s.dnsAPIAuth(s.handlePublicDeleteDNSRecord))
+	s.mux.HandleFunc("POST /dns/v1/zones/{hostname}/autoconfigure/{service}", s.dnsAPIAuth(s.handlePublicAutoconfigureDNS))
+
+	// DNS discovery
+	s.mux.HandleFunc("GET /dns/whois-hosted", s.handleWhoisHosted)
+
 	// SMS (API key with sms scope or JWT)
 	s.mux.HandleFunc("POST /sms/send", AnyAuthMiddleware(s.tenants, ScopeMiddleware("sms", s.handleSendSMS)))
 

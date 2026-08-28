@@ -20,7 +20,7 @@ function StacksPage() {
           <p className="text-sm text-muted-foreground">Multi-service Docker Compose deployments.</p>
         </div>
         <Link
-          to="/stacks/new"
+          to="/stacks"
           className="inline-flex items-center gap-2 rounded-full bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:brightness-110"
         >
           <Plus className="size-4" /> New stack

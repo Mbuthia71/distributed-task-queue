@@ -196,6 +196,36 @@ export const initializePayment = (planId: string, email?: string): Promise<{ sta
     body: JSON.stringify({ plan_id: planId, email }),
   });
 
+export interface DNSAPIKey {
+  id: string;
+  zone: string;
+  name: string;
+  prefix: string;
+  scopes: string[];
+  created_at: string;
+}
+
+export const createDNSAPIKey = (zone: string, name: string, scopes: string[]): Promise<{ id: string; name: string; zone: string; prefix: string; scopes: string[]; token: string }> =>
+  apiFetch<{ id: string; name: string; zone: string; prefix: string; scopes: string[]; token: string }>("/dns/api-keys", {
+    method: "POST",
+    body: JSON.stringify({ zone, name, scopes }),
+  });
+
+export const listDNSAPIKeys = (): Promise<DNSAPIKey[]> =>
+  USE_REAL_API ? apiFetch<DNSAPIKey[]>("/dns/api-keys") : mock([]);
+
+export const deleteDNSAPIKey = (id: string): Promise<{ status: string }> =>
+  apiFetch<{ status: string }>("/dns/api-keys/" + id, { method: "DELETE" });
+
+export const autoconfigureDNS = (hostname: string, service: string, payload: { subdomain: string; records: { txt?: string[]; dkim?: Record<string, string> } }): Promise<{ status: string }> =>
+  apiFetch<{ status: string }>("/dns/v1/zones/" + encodeURIComponent(hostname) + "/autoconfigure/" + service, {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+
+export const getWhoisHosted = (domain: string): Promise<{ domain: string; nameservers: string[]; is_savannah: boolean }> =>
+  apiFetch<{ domain: string; nameservers: string[]; is_savannah: boolean }>("/dns/whois-hosted?domain=" + encodeURIComponent(domain));
+
 export const getGitHubInstall = (): Promise<{ url: string; state: string }> =>
   USE_REAL_API
     ? apiFetch<{ url: string; state: string }>("/auth/github/install")

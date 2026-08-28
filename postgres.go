@@ -216,6 +216,19 @@ CREATE TABLE IF NOT EXISTS custom_domains (
     UNIQUE (org_id, hostname)
 );
 
+CREATE TABLE IF NOT EXISTS dns_api_keys (
+    id            TEXT PRIMARY KEY,
+    org_id        TEXT NOT NULL REFERENCES orgs(id),
+    zone          TEXT NOT NULL,
+    name          TEXT NOT NULL,
+    prefix        TEXT NOT NULL,
+    hashed_token  TEXT NOT NULL,
+    scopes        TEXT NOT NULL DEFAULT 'records:read',
+    created_at    TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at    TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    UNIQUE (org_id, name)
+);
+
 CREATE TABLE IF NOT EXISTS support_tickets (
     id          TEXT PRIMARY KEY,
     org_id      TEXT NOT NULL REFERENCES orgs(id),
@@ -1160,6 +1173,77 @@ func (s *PostgresStore) GetGitHubAppState(state string) (*GitHubAppState, error)
 func (s *PostgresStore) DeleteGitHubAppState(state string) error {
 	_, err := s.db.Exec(`DELETE FROM github_app_state WHERE state=$1`, state)
 	return err
+}
+
+// ---------------------------------------------------------------------------
+// DNS API keys
+// ---------------------------------------------------------------------------
+
+type DNSAPIKey struct {
+	ID          string    `json:"id"`
+	OrgID       string    `json:"org_id"`
+	Zone        string    `json:"zone"`
+	Name        string    `json:"name"`
+	Prefix      string    `json:"prefix"`
+	HashedToken string    `json:"-"`
+	Scopes      []string  `json:"scopes"`
+	CreatedAt   time.Time `json:"created_at"`
+	UpdatedAt   time.Time `json:"updated_at"`
+}
+
+func (s *PostgresStore) CreateDNSAPIKey(k *DNSAPIKey) error {
+	scopes := strings.Join(k.Scopes, ",")
+	if scopes == "" {
+		scopes = "records:read"
+	}
+	_, err := s.db.Exec(`
+		INSERT INTO dns_api_keys (id, org_id, zone, name, prefix, hashed_token, scopes, created_at, updated_at)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+		k.ID, k.OrgID, k.Zone, k.Name, k.Prefix, k.HashedToken, scopes, k.CreatedAt, k.UpdatedAt)
+	return err
+}
+
+func (s *PostgresStore) ListDNSAPIKeys(orgID string) ([]DNSAPIKey, error) {
+	rows, err := s.db.Query(`
+		SELECT id, org_id, zone, name, prefix, hashed_token, scopes, created_at, updated_at
+		FROM dns_api_keys WHERE org_id=$1 ORDER BY created_at DESC`, orgID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var keys []DNSAPIKey
+	for rows.Next() {
+		var k DNSAPIKey
+		var scopes string
+		if err := rows.Scan(&k.ID, &k.OrgID, &k.Zone, &k.Name, &k.Prefix, &k.HashedToken, &scopes, &k.CreatedAt, &k.UpdatedAt); err != nil {
+			return nil, err
+		}
+		k.Scopes = strings.Split(scopes, ",")
+		keys = append(keys, k)
+	}
+	return keys, rows.Err()
+}
+
+func (s *PostgresStore) DeleteDNSAPIKey(orgID, keyID string) error {
+	_, err := s.db.Exec(`DELETE FROM dns_api_keys WHERE id=$1 AND org_id=$2`, keyID, orgID)
+	return err
+}
+
+func (s *PostgresStore) GetDNSAPIKeyByTokenHash(hash string) (*DNSAPIKey, error) {
+	var k DNSAPIKey
+	var scopes string
+	err := s.db.QueryRow(`
+		SELECT id, org_id, zone, name, prefix, hashed_token, scopes, created_at, updated_at
+		FROM dns_api_keys WHERE hashed_token=$1`, hash,
+	).Scan(&k.ID, &k.OrgID, &k.Zone, &k.Name, &k.Prefix, &k.HashedToken, &scopes, &k.CreatedAt, &k.UpdatedAt)
+	if err == sql.ErrNoRows {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	k.Scopes = strings.Split(scopes, ",")
+	return &k, nil
 }
 
 func (s *PostgresStore) AddToWallet(ctx context.Context, orgID string, cents int, ref string) error {
