@@ -145,7 +145,32 @@ export const getMonitoring = (): Promise<typeof monitoring> =>
   USE_REAL_API ? apiFetch<typeof monitoring>("/monitoring") : mock(monitoring);
 
 export const getBilling = (): Promise<typeof billing> =>
-  USE_REAL_API ? apiFetch<typeof billing>("/console/billing") : mock(billing);
+  USE_REAL_API ? apiFetch<typeof billing>("/billing") : mock(billing);
+
+export const getWallet = (): Promise<{
+  wallet_cents: number;
+  plan_id: string;
+  plan_name: string;
+  plan_price_cents: number;
+  period_start: string;
+  period_end: string;
+  status: string;
+}> =>
+  USE_REAL_API
+    ? apiFetch<{ wallet_cents: number; plan_id: string; plan_name: string; plan_price_cents: number; period_start: string; period_end: string; status: string }>("/billing/wallet")
+    : mock({ wallet_cents: 450000, plan_id: "pro", plan_name: "Pro", plan_price_cents: 300000, period_start: "", period_end: "", status: "active" });
+
+export const topUpWallet = (amount_kes: number, email?: string): Promise<{ authorization_url?: string; reference?: string }> =>
+  apiFetch<{ authorization_url?: string; reference?: string }>("/billing/topup", {
+    method: "POST",
+    body: JSON.stringify({ amount_kes: Math.round(amount_kes), email }),
+  });
+
+export const setAutoRefill = (target_cents: number, top_up_cents: number): Promise<{ auto_refill_cents: number; target_cents: number }> =>
+  apiFetch<{ auto_refill_cents: number; target_cents: number }>("/billing/auto-refill", {
+    method: "POST",
+    body: JSON.stringify({ target_cents, top_up_cents }),
+  });
 
 export interface ConsoleOrg {
   id: string;

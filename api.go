@@ -247,6 +247,9 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("PUT /billing/settings", sm(s.handleUpdateBillingSettings))
 	s.mux.HandleFunc("POST /billing/invoices/generate", sm(s.handleGenerateInvoice))
 	s.mux.HandleFunc("POST /billing/charge", sm(s.handleChargeInvoice))
+	s.mux.HandleFunc("GET /billing/wallet", sm(s.handleGetWallet))
+	s.mux.HandleFunc("POST /billing/topup", sm(s.handleTopUp))
+	s.mux.HandleFunc("POST /billing/auto-refill", sm(s.handleSetAutoRefill))
 
 
 	// Console adapter (see console_api.go) — camelCase, display-ready payloads
@@ -952,6 +955,16 @@ func (s *Server) handleCreateDeployment(w http.ResponseWriter, r *http.Request) 
 	}
 	if body.Name == "" {
 		body.Name = body.Slug
+	}
+
+	ok, err := pg.CanUseResource(r.Context(), claims.OrgID, "deployment", "count")
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	if !ok {
+		writeErr(w, http.StatusPaymentRequired, "deployment quota reached. upgrade your plan or top up your wallet.")
+		return
 	}
 
 	now := time.Now()
@@ -1711,6 +1724,16 @@ func (s *Server) handleCreateStack(w http.ResponseWriter, r *http.Request) {
 	}
 	if len(body.Services) == 0 {
 		writeErr(w, http.StatusBadRequest, "at least one service is required")
+		return
+	}
+
+	ok, err := pg.CanUseResource(r.Context(), claims.OrgID, "deployment", "count")
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	if !ok {
+		writeErr(w, http.StatusPaymentRequired, "deployment quota reached. upgrade your plan or top up your wallet.")
 		return
 	}
 

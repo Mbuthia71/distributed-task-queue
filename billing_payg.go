@@ -85,7 +85,7 @@ type BillingSettings struct {
 	UpdatedAt          time.Time       `json:"updated_at"`
 }
 
-// TrackUsage records a usage event for billing
+// TrackUsage records a usage event for billing and charges the wallet for any new overage
 func (pg *PostgresStore) TrackUsage(ctx context.Context, orgID, resourceType, resourceID string, quantity float64, unit string) error {
 	// Calculate cost based on resource type
 	costInCents := calculateCost(resourceType, quantity, unit)
@@ -110,7 +110,171 @@ func (pg *PostgresStore) TrackUsage(ctx context.Context, orgID, resourceType, re
 	}
 	
 	slog.Info("usage_tracked", "org_id", orgID, "resource_type", resourceType, "quantity", quantity, "cost_cents", costInCents)
+	
+	// Charge wallet for any new overage above the plan quota
+	if err := pg.RecordOverage(ctx, orgID, resourceType, unit, quantity); err != nil {
+		slog.Error("record_overage", "error", err, "org_id", orgID, "resource_type", resourceType)
+	}
+	
 	return nil
+}
+
+// quotaKeyForResource maps a tracked resource + unit to the matching plan quota key
+func quotaKeyForResource(resourceType, unit string) string {
+	if resourceType == "deployment" && unit == "minutes" {
+		return "build_minutes"
+	}
+	if resourceType == "bandwidth" && unit == "gb" {
+		return "bandwidth_gb"
+	}
+	if resourceType == "storage" && unit == "gb" {
+		return "storage_gb"
+	}
+	if resourceType == "sms" {
+		return "sms_count"
+	}
+	if resourceType == "email" {
+		return "email_count"
+	}
+	return resourceType
+}
+
+// RecordOverage deducts from the org wallet for any new usage above the plan quota
+func (pg *PostgresStore) RecordOverage(ctx context.Context, orgID, resourceType, unit string, quantity float64) error {
+	sub, err := pg.GetSubscription(orgID)
+	if err != nil || sub == nil {
+		return err
+	}
+	plan, err := pg.GetPlan(sub.PlanID)
+	if err != nil || plan == nil {
+		return err
+	}
+	
+	quotaKey := quotaKeyForResource(resourceType, unit)
+	quota := 0
+	if plan.Quotas != nil {
+		quota = plan.Quotas[quotaKey]
+	}
+	
+	now := time.Now()
+	periodStart := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, now.Location())
+	periodEnd := periodStart.AddDate(0, 1, 0).Add(-time.Second)
+	
+	total, err := pg.GetUsageTotalForResource(ctx, orgID, resourceType, periodStart, periodEnd)
+	if err != nil {
+		return err
+	}
+	
+	previousTotal := total - quantity
+	newOverage := math.Max(0, total-float64(quota))
+	previousOverage := math.Max(0, previousTotal-float64(quota))
+	overage := newOverage - previousOverage
+	
+	if overage <= 0 {
+		return nil
+	}
+	
+	cost := calculateCost(resourceType, overage, unit)
+	if cost <= 0 {
+		return nil
+	}
+	
+	ref := "overage_" + GenerateID()
+	slog.Info("overage_charged", "org_id", orgID, "resource_type", resourceType, "overage", overage, "cost_cents", cost)
+	return pg.DeductFromWallet(ctx, orgID, cost, ref, "overage")
+}
+
+// CanUseResource returns true when the org has not exceeded the plan quota for a resource
+func (pg *PostgresStore) CanUseResource(ctx context.Context, orgID, resourceType, unit string) (bool, error) {
+	if resourceType != "deployment" {
+		// Non-deployment usage is always allowed and charged when over quota
+		return true, nil
+	}
+	
+	sub, err := pg.GetSubscription(orgID)
+	if err != nil || sub == nil {
+		return true, err
+	}
+	plan, err := pg.GetPlan(sub.PlanID)
+	if err != nil || plan == nil {
+		return true, err
+	}
+	
+	quota := 0
+	if plan.Quotas != nil {
+		quota = plan.Quotas["deployments"]
+	}
+	
+	now := time.Now()
+	periodStart := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, now.Location())
+	periodEnd := periodStart.AddDate(0, 1, 0).Add(-time.Second)
+	
+	total, err := pg.GetUsageTotalForResource(ctx, orgID, "deployment", periodStart, periodEnd)
+	if err != nil {
+		return false, err
+	}
+	
+	if sub.Status != "active" && sub.Status != "grace_period" {
+		return false, nil
+	}
+	
+	return total < float64(quota), nil
+}
+
+// ApplyMonthlyPlanCharge charges the plan fee from the wallet and advances the billing period
+func (pg *PostgresStore) ApplyMonthlyPlanCharge(ctx context.Context, orgID string) error {
+	sub, err := pg.GetSubscription(orgID)
+	if err != nil {
+		return err
+	}
+	if sub == nil {
+		sub = &Subscription{OrgID: orgID, PlanID: "starter", Status: "active"}
+	}
+	
+	plan, err := pg.GetPlan(sub.PlanID)
+	if err != nil {
+		return err
+	}
+	if plan == nil {
+		plan = getPlan(sub.PlanID)
+	}
+	
+	price := 0
+	if plan != nil {
+		price = plan.Amount
+	}
+	
+	now := time.Now()
+	periodStart := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, now.Location())
+	periodEnd := periodStart.AddDate(0, 1, 0).Add(-time.Second)
+	
+	if sub.WalletCents >= price {
+		ref := "plan_" + GenerateID()
+		if err := pg.DeductFromWallet(ctx, orgID, price, ref, sub.PlanID); err != nil {
+			return err
+		}
+		sub.WalletCents -= price
+		sub.Status = "active"
+	} else {
+		sub.Status = "grace_period"
+		periodEnd = now.AddDate(0, 0, 7)
+	}
+	
+	sub.PeriodStart = periodStart
+	sub.PeriodEnd = periodEnd
+	sub.CurrentPeriodEnd = periodEnd
+	sub.UpdatedAt = now
+	
+	return pg.UpsertSubscription(*sub)
+}
+
+// PauseOrgIfDelinquent moves grace-period orgs to paused once their grace window expires
+func (pg *PostgresStore) PauseOrgIfDelinquent(ctx context.Context) error {
+	_, err := pg.db.ExecContext(ctx, `
+		UPDATE org_subscriptions
+		SET status = 'paused', updated_at = NOW()
+		WHERE status = 'grace_period' AND period_end < NOW()`)
+	return err
 }
 
 // calculateCost computes the cost in cents based on resource type and quantity
@@ -139,6 +303,21 @@ func calculateCost(resourceType string, quantity float64, unit string) int {
 		}
 	}
 	return 0
+}
+
+// GetUsageTotalForResource returns the total quantity used for a single resource type in a period.
+func (pg *PostgresStore) GetUsageTotalForResource(ctx context.Context, orgID, resourceType string, periodStart, periodEnd time.Time) (float64, error) {
+	var total sql.NullFloat64
+	err := pg.db.QueryRowContext(ctx, `
+		SELECT COALESCE(SUM(quantity), 0)
+		FROM usage_records
+		WHERE org_id = $1 AND resource_type = $2 AND period_start >= $3 AND period_end <= $4`,
+		orgID, resourceType, periodStart, periodEnd,
+	).Scan(&total)
+	if err != nil {
+		return 0, err
+	}
+	return total.Float64, nil
 }
 
 // GetUsageStatsByPeriod retrieves usage statistics for an organization in a period

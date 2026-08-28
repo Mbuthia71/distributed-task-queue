@@ -47,17 +47,27 @@ func (bs *BillingScheduler) Stop() {
 	close(bs.stopChan)
 }
 
-// checkAndRunBilling checks if it's time to run monthly billing
+// checkAndRunBilling charges monthly plan fees at the start of the period and pauses delinquent orgs
 func (bs *BillingScheduler) checkAndRunBilling() {
 	now := time.Now()
-	
-	// Check if it's the first day of the month (run billing for previous month)
+	ctx := context.Background()
+
+	if err := bs.pg.PauseOrgIfDelinquent(ctx); err != nil {
+		slog.Error("pause_org_if_delinquent", "error", err)
+	}
+
+	// Charge the monthly plan fee on the first day of every month
 	if now.Day() == 1 && now.Hour() == 0 {
-		slog.Info("running_monthly_billing", "month", now.Month()-1, "year", now.Year())
-		
-		// Run billing for previous month
-		if err := RunMonthlyBilling(bs.pg); err != nil {
-			slog.Error("monthly_billing_failed", "error", err)
+		slog.Info("running_monthly_plan_charges", "month", now.Month(), "year", now.Year())
+		orgs, err := bs.pg.ListOrgs(ctx)
+		if err != nil {
+			slog.Error("list_orgs_for_billing", "error", err)
+			return
+		}
+		for _, org := range orgs {
+			if err := bs.pg.ApplyMonthlyPlanCharge(ctx, org.ID); err != nil {
+				slog.Error("apply_monthly_plan_charge", "org_id", org.ID, "error", err)
+			}
 		}
 	}
 }

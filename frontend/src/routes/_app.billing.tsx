@@ -63,6 +63,9 @@ interface BillingCard {
 
 interface BillingData {
   plan: string;
+  plan_name: string;
+  plan_price_cents: number;
+  wallet_cents: number;
   planSeatPriceUsd: number;
   seats: number;
   renewalDate: string;
@@ -75,14 +78,18 @@ interface BillingData {
   usage: {
     buildMinutes: { used: number; included: number };
     bandwidthGb: { used: number; included: number };
-    edgeInvocationsMillions: { used: number; included: number };
-    serverlessSecondsThousands: { used: number; included: number };
+    deployments: { used: number; included: number };
+    emails: { used: number; included: number };
+    sms: { used: number; included: number };
   };
   invoices: { id: string; period: string; amount: number; status: string; issuedAt: string }[];
 }
 
 const emptyBilling: BillingData = {
-  plan: "Starter",
+  plan: "starter",
+  plan_name: "Starter",
+  plan_price_cents: 0,
+  wallet_cents: 0,
   planSeatPriceUsd: 0,
   seats: 1,
   renewalDate: "",
@@ -95,8 +102,9 @@ const emptyBilling: BillingData = {
   usage: {
     buildMinutes: { used: 0, included: 0 },
     bandwidthGb: { used: 0, included: 0 },
-    edgeInvocationsMillions: { used: 0, included: 0 },
-    serverlessSecondsThousands: { used: 0, included: 0 },
+    deployments: { used: 0, included: 0 },
+    emails: { used: 0, included: 0 },
+    sms: { used: 0, included: 0 },
   },
   invoices: [],
 };
@@ -191,6 +199,23 @@ function BillingPage() {
       <div className="grid gap-6 xl:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)]">
         {/* Left column */}
         <div className="space-y-6">
+          {/* Wallet */}
+          <div className="neu-raised p-6">
+            <div className="mb-4 flex items-center justify-between">
+              <SectionLabel>Wallet</SectionLabel>
+              <div className="text-sm text-muted-foreground">{billing.plan_name} · {KES(billing.plan_price_cents / 100, { decimals: 0 })}/mo</div>
+            </div>
+            <div className="flex items-center gap-3 text-sm">
+              <div className="neu-soft grid size-10 place-items-center rounded-2xl">
+                <Wallet className="size-4 text-foreground" />
+              </div>
+              <div>
+                <div className="num text-lg font-semibold text-foreground">{KES(billing.wallet_cents / 100, { decimals: 2 })}</div>
+                <div className="text-xs text-muted-foreground">Renews {billing.renewalDate ? formatDate(billing.renewalDate) : "—"}</div>
+              </div>
+            </div>
+          </div>
+
           {/* Payment method */}
           <div className="neu-raised p-6">
             <div className="mb-4 flex items-center justify-between">
@@ -207,6 +232,18 @@ function BillingPage() {
                 <Gauge className="size-4 text-foreground" />
               </div>
               <div>
+                {billing.card ? (
+                  <>
+                    <div className="font-medium text-foreground">
+                      {billing.card.brand} ···· {billing.card.number.slice(-4)}
+                    </div>
+                    <div className="text-xs text-muted-foreground">
+                      Renews {billing.renewalDate ? formatDate(billing.renewalDate) : "—"}
+                    </div>
+                  </>
+                ) : (
+                  <div className="text-xs text-muted-foreground">No payment method added</div>
+                )}
                 <div className="font-medium text-foreground">Paystack</div>
                 <div className="text-xs text-muted-foreground">
                   {billing.renewalDate ? `Renews ${formatDate(billing.renewalDate)}` : "No active subscription"}
@@ -275,8 +312,9 @@ function BillingPage() {
             <div className="mt-4 space-y-5">
               <UsageMeter label="Build minutes" used={billing.usage.buildMinutes.used} included={billing.usage.buildMinutes.included} unit="min" />
               <UsageMeter label="Bandwidth" used={billing.usage.bandwidthGb.used} included={billing.usage.bandwidthGb.included} unit="GB" />
-              <UsageMeter label="Edge invocations" used={billing.usage.edgeInvocationsMillions.used} included={billing.usage.edgeInvocationsMillions.included} unit="M" />
-              <UsageMeter label="Serverless seconds" used={billing.usage.serverlessSecondsThousands.used} included={billing.usage.serverlessSecondsThousands.included} unit="K" />
+              <UsageMeter label="Deployments" used={billing.usage.deployments.used} included={billing.usage.deployments.included} unit="" />
+              <UsageMeter label="Emails" used={billing.usage.emails.used} included={billing.usage.emails.included} unit="" />
+              <UsageMeter label="SMS" used={billing.usage.sms.used} included={billing.usage.sms.included} unit="" />
             </div>
           </div>
         </div>
@@ -354,7 +392,7 @@ function BillingPage() {
               </div>
               <div className="display text-2xl">Completed</div>
               <div className="num mt-2 text-xs text-anchor-foreground/60">
-                {billing.plan} · {billing.seats} seats · {KES(billing.planSeatPriceUsd, { decimals: 0 })}/seat
+                {billing.plan_name} · {billing.seats} seats · {KES(billing.plan_price_cents / 100, { decimals: 0 })}/mo
               </div>
             </div>
             <svg viewBox="0 0 80 80" className="size-24 shrink-0 -rotate-90">

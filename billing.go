@@ -20,30 +20,46 @@ const paystackBase = "https://api.paystack.co"
 // ---------------------------------------------------------------------------
 
 type BillingPlan struct {
-	ID          string   `json:"id"`
-	Name        string   `json:"name"`
-	Amount      int      `json:"amount"`
-	Currency    string   `json:"currency"`
-	Interval    string   `json:"interval"`
-	Features    []string `json:"features"`
-	BandwidthGB int      `json:"bandwidthGb"`
+	ID            string         `json:"id"`
+	Name          string         `json:"name"`
+	Amount        int            `json:"amount"` // price in KES cents
+	Currency      string         `json:"currency"`
+	Interval      string         `json:"interval"`
+	Features      []string       `json:"features"`
+	Quotas        map[string]int `json:"quotas"`
+	BandwidthGB   int            `json:"bandwidthGb"`
+	CustomDomains int            `json:"customDomains"`
+	BuildMinutes  int            `json:"buildMinutes"`
+	Seats         int            `json:"seats"`
 }
 
 var billingPlans = []BillingPlan{
 	{
 		ID: "starter", Name: "Starter", Amount: 0, Currency: "KES", Interval: "monthly",
-		Features:    []string{"5 deployments/mo", "1 GB bandwidth", "100 emails/mo", "1 team member", "Community support"},
-		BandwidthGB: 1,
+		Features:      []string{"Savannah badge", "3 deployments", "100 build minutes", "5 GB bandwidth", "1 seat", "Community support"},
+		Quotas:        map[string]int{"build_minutes": 100, "bandwidth_gb": 5, "deployments": 3, "seats": 1, "custom_domains": 0, "sms_count": 0, "email_count": 100},
+		BandwidthGB:   5,
+		CustomDomains: 0,
+		BuildMinutes:  100,
+		Seats:         1,
 	},
 	{
-		ID: "pro", Name: "Pro", Amount: 3000, Currency: "KES", Interval: "monthly",
-		Features:    []string{"Unlimited deployments", "50 GB bandwidth", "10,000 emails/mo", "10 team members", "Custom domains", "Email support"},
-		BandwidthGB: 50,
+		ID: "pro", Name: "Pro", Amount: 300000, Currency: "KES", Interval: "monthly",
+		Features:      []string{"No Savannah badge", "20 deployments", "1,000 build minutes", "100 GB bandwidth", "3 seats", "3 custom domains", "Email support"},
+		Quotas:        map[string]int{"build_minutes": 1000, "bandwidth_gb": 100, "deployments": 20, "seats": 3, "custom_domains": 3, "sms_count": 0, "email_count": 10000},
+		BandwidthGB:   100,
+		CustomDomains: 3,
+		BuildMinutes:  1000,
+		Seats:         3,
 	},
 	{
-		ID: "business", Name: "Business", Amount: 9000, Currency: "KES", Interval: "monthly",
-		Features:    []string{"Everything in Pro", "5 custom domains", "Priority support", "SLA guarantee", "Advanced analytics", "Audit logs"},
-		BandwidthGB: 50,
+		ID: "scale", Name: "Scale", Amount: 950000, Currency: "KES", Interval: "monthly",
+		Features:      []string{"No Savannah badge", "100 deployments", "5,000 build minutes", "1 TB bandwidth", "10 seats", "20 custom domains", "Priority support"},
+		Quotas:        map[string]int{"build_minutes": 5000, "bandwidth_gb": 1024, "deployments": 100, "seats": 10, "custom_domains": 20, "sms_count": 0, "email_count": 100000},
+		BandwidthGB:   1024,
+		CustomDomains: 20,
+		BuildMinutes:  5000,
+		Seats:         10,
 	},
 }
 
@@ -222,7 +238,10 @@ func (s *Server) handleGetSubscription(w http.ResponseWriter, r *http.Request) {
 	if sub == nil {
 		sub = &Subscription{OrgID: orgID, PlanID: "starter", Status: "active"}
 	}
-	plan := getPlan(sub.PlanID)
+	plan, _ := pg.GetPlan(sub.PlanID)
+	if plan == nil {
+		plan = getPlan(sub.PlanID)
+	}
 	writeJSON(w, http.StatusOK, map[string]interface{}{"subscription": sub, "plan": plan})
 }
 
@@ -262,27 +281,51 @@ func (s *Server) handleGetBilling(w http.ResponseWriter, r *http.Request) {
 			"issuedAt":   txn.CreatedAt.Format(time.RFC3339),
 		})
 	}
-	
-	// Get plan details
-	plan := getPlan(sub.PlanID)
+
+	plan, _ := pg.GetPlan(sub.PlanID)
+	if plan == nil {
+		plan = getPlan(sub.PlanID)
+	}
 	planPrice := 0
 	if plan != nil {
 		planPrice = plan.Amount
 	}
-	
+
 	renewalDate := time.Now().AddDate(0, 1, 0)
-	if sub.CurrentPeriodEnd != (time.Time{}) {
+	if sub.PeriodEnd != (time.Time{}) {
+		renewalDate = sub.PeriodEnd
+	} else if sub.CurrentPeriodEnd != (time.Time{}) {
 		renewalDate = sub.CurrentPeriodEnd
 	}
-	
-	// Generate spend series for the chart (last 30 days)
+
+	// Gather this month's usage by resource type
 	now := time.Now()
+	periodStart := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, now.Location())
+	periodEnd := periodStart.AddDate(0, 1, 0).Add(-time.Second)
+	usageByType, _ := pg.GetUsageStatsByPeriod(r.Context(), claims.OrgID, periodStart, periodEnd)
+	quota := func(k string, d int) int {
+		if plan == nil || plan.Quotas == nil {
+			return d
+		}
+		if v, ok := plan.Quotas[k]; ok {
+			return v
+		}
+		return d
+	}
+	used := func(k string) float64 {
+		if v, ok := usageByType[k]; ok {
+			return v
+		}
+		return 0
+	}
+
+	// Generate spend series for the chart (last 30 days)
 	var spendSeries []map[string]interface{}
 	for i := 29; i >= 0; i-- {
 		day := now.AddDate(0, 0, -i)
 		spendSeries = append(spendSeries, map[string]interface{}{
-			"label":  day.Format("Jan 2"),
-			"value":  float64(usage.Total) / 30, // Distribute evenly for now
+			"label": day.Format("Jan 2"),
+			"value": float64(used("build_minutes")) / 30, // Distribute evenly for now
 		})
 	}
 	
@@ -304,14 +347,17 @@ func (s *Server) handleGetBilling(w http.ResponseWriter, r *http.Request) {
 	}
 
 	writeJSON(w, http.StatusOK, map[string]interface{}{
-		"plan": sub.PlanID,
-		"seats": 1,
-		"renewalDate": renewalDate,
-		"planSeatPriceUsd": planPrice,
-		"planCompletionPct": 100, // For now, assume completed
-		"savedThisMonthUsd": float64(usage.Done) * 0.5, // Rough estimate
-		"spendSeries": spendSeries,
-		"card": card,
+		"plan":              sub.PlanID,
+		"plan_name":         func() string { if plan != nil { return plan.Name }; return "Starter" }(),
+		"plan_price_cents":  planPrice,
+		"wallet_cents":      sub.WalletCents,
+		"seats":             quota("seats", 1),
+		"renewalDate":       renewalDate,
+		"planSeatPriceUsd":  planPrice,
+		"planCompletionPct": 100,
+		"savedThisMonthUsd": float64(usage.Done) * 0.5,
+		"spendSeries":       spendSeries,
+		"card":              card,
 		"upcoming": []map[string]interface{}{
 			{
 				"id":     "upcoming-1",
@@ -321,36 +367,27 @@ func (s *Server) handleGetBilling(w http.ResponseWriter, r *http.Request) {
 				"dueAt":  renewalDate.Format(time.RFC3339),
 			},
 		},
-		"transactions": []map[string]interface{}{
-			{
-				"id":    "tx-1",
-				"label": "Deployment usage",
-				"at":    now.AddDate(0, 0, -1).Format(time.RFC3339),
-				"amount": 150,
-			},
-			{
-				"id":    "tx-2",
-				"label": "Bandwidth usage",
-				"at":    now.AddDate(0, 0, -3).Format(time.RFC3339),
-				"amount": 75,
-			},
-		},
+		"transactions": []map[string]interface{}{},
 		"usage": map[string]interface{}{
 			"buildMinutes": map[string]interface{}{
-				"used":     usage.Done,
-				"included": 5000,
+				"used":     used("build_minutes"),
+				"included": quota("build_minutes", 0),
 			},
 			"bandwidthGb": map[string]interface{}{
-				"used":     usage.Done / 10,
-				"included": 50,
+				"used":     used("bandwidth"),
+				"included": quota("bandwidth_gb", 0),
 			},
-			"edgeInvocationsMillions": map[string]interface{}{
-				"used":     usage.Done / 1000,
-				"included": 10,
+			"deployments": map[string]interface{}{
+				"used":     used("deployment"),
+				"included": quota("deployments", 0),
 			},
-			"serverlessSecondsThousands": map[string]interface{}{
-				"used":     usage.Done * 5,
-				"included": 1000,
+			"emails": map[string]interface{}{
+				"used":     used("email"),
+				"included": quota("email_count", 0),
+			},
+			"sms": map[string]interface{}{
+				"used":     used("sms"),
+				"included": quota("sms_count", 0),
 			},
 		},
 		"invoices": invoices,
@@ -373,19 +410,22 @@ func (s *Server) handleInitializeBilling(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
+	pg, _ := s.tenants.(*PostgresStore)
 	var plan *BillingPlan
 	isCardSetup := body.PlanID == "card_setup"
 	if isCardSetup {
 		plan = &BillingPlan{ID: "card_setup", Name: "Card Setup", Amount: 100, Currency: "KES", Interval: "monthly"}
 	} else {
-		plan = getPlan(body.PlanID)
+		plan, _ = pg.GetPlan(body.PlanID)
+		if plan == nil {
+			plan = getPlan(body.PlanID)
+		}
 		if plan == nil {
 			writeErr(w, http.StatusBadRequest, "unknown plan")
 			return
 		}
 	}
 	if plan.Amount == 0 {
-		pg, _ := s.tenants.(*PostgresStore)
 		_ = pg.UpsertSubscription(Subscription{
 			ID: GenerateID(), OrgID: orgID, PlanID: "starter", Status: "active",
 			CreatedAt: time.Now(), UpdatedAt: time.Now(),
@@ -399,7 +439,6 @@ func (s *Server) handleInitializeBilling(w http.ResponseWriter, r *http.Request)
 	}
 	claims, _ := ClaimsFromCtx(r.Context())
 	email := claims.UserID
-	pg, _ := s.tenants.(*PostgresStore)
 	user, err := pg.GetUserByID(claims.UserID)
 	if err == nil {
 		email = user.Email
@@ -411,13 +450,16 @@ func (s *Server) handleInitializeBilling(w http.ResponseWriter, r *http.Request)
 	reference := "sc_" + GenerateID()
 	callbackURL := os.Getenv("APP_URL") + "/billing/callback"
 
+	// plan.Amount is in KES cents; Paystack expects KES (not cents) for its amount field
+	amountKES := plan.Amount / 100
+
 	_ = pg.CreateTransaction(BillingTransaction{
 		ID: GenerateID(), OrgID: orgID, PlanID: body.PlanID,
-		Amount: plan.Amount, Currency: "KES", Status: "pending",
+		Amount: amountKES, Currency: "KES", Status: "pending",
 		PSReference: reference, CreatedAt: time.Now(),
 	})
 
-	res, err := s.paystack.InitializeTransaction(email, plan.Amount, reference, callbackURL, body.PlanID)
+	res, err := s.paystack.InitializeTransaction(email, amountKES, reference, callbackURL, body.PlanID)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
@@ -449,11 +491,11 @@ func (s *Server) handleBillingCallback(w http.ResponseWriter, r *http.Request) {
 
 	_ = pg.UpdateTransactionStatus(reference, "success")
 
-	// Card setup / save payment method: store authorization and refund as account credit.
+	// Card setup / save payment method: store authorization and add refund to wallet.
 	if tx.PlanID == "card_setup" {
 		settings, _ := pg.GetBillingSettings(r.Context(), tx.OrgID)
 		if settings == nil {
-			settings = &BillingSettings{ID: GenerateID(), OrgID: tx.OrgID, BillingModel: "pay_as_you_go", PaymentMethod: "paystack"}
+			settings = &BillingSettings{ID: GenerateID(), OrgID: tx.OrgID, BillingModel: "subscription", PaymentMethod: "paystack"}
 		}
 		details := map[string]string{
 			"authorization_code": res.Data.Authorization.AuthorizationCode,
@@ -465,15 +507,26 @@ func (s *Server) handleBillingCallback(w http.ResponseWriter, r *http.Request) {
 		}
 		b, _ := json.Marshal(details)
 		settings.PaymentDetails = b
-		settings.CreditBalanceCents += tx.Amount * 100
 		_ = pg.UpdateBillingSettings(r.Context(), *settings)
+		_ = pg.AddToWallet(r.Context(), tx.OrgID, tx.Amount*100, tx.PSReference)
+	} else if tx.PlanID != "" {
+		// Plan payment: credit the wallet with the full amount, then it is consumed by the monthly plan charge
+		_ = pg.AddToWallet(r.Context(), tx.OrgID, tx.Amount*100, tx.PSReference)
 	}
 
+	now := time.Now()
+	periodEnd := now.AddDate(0, 1, 0)
 	_ = pg.UpsertSubscription(Subscription{
-		ID: GenerateID(), OrgID: tx.OrgID, PlanID: tx.PlanID, Status: "active",
+		ID:               GenerateID(),
+		OrgID:            tx.OrgID,
+		PlanID:           tx.PlanID,
+		Status:           "active",
 		PSCustomerCode:   res.Data.Customer.CustomerCode,
-		CurrentPeriodEnd: time.Now().AddDate(0, 1, 0),
-		CreatedAt:        time.Now(), UpdatedAt: time.Now(),
+		PeriodStart:      now,
+		PeriodEnd:        periodEnd,
+		CurrentPeriodEnd: periodEnd,
+		CreatedAt:        now,
+		UpdatedAt:        now,
 	})
 	http.Redirect(w, r, "https://console.savannahcloud.com/billing?status=success", http.StatusFound)
 }
@@ -784,4 +837,133 @@ func (s *Server) handleChargeInvoice(w http.ResponseWriter, r *http.Request) {
 		PSReference: res.Data.Reference, CreatedAt: time.Now(),
 	})
 	writeJSON(w, http.StatusOK, map[string]string{"status": "paid", "reference": res.Data.Reference})
+}
+
+// GET /billing/wallet — current wallet and subscription summary
+func (s *Server) handleGetWallet(w http.ResponseWriter, r *http.Request) {
+	claims, _ := ClaimsFromCtx(r.Context())
+	pg, ok := s.tenants.(*PostgresStore)
+	if !ok {
+		writeErr(w, http.StatusNotImplemented, "not supported")
+		return
+	}
+
+	sub, _ := pg.GetSubscription(claims.OrgID)
+	if sub == nil {
+		sub = &Subscription{OrgID: claims.OrgID, PlanID: "starter", Status: "active"}
+	}
+
+	plan, _ := pg.GetPlan(sub.PlanID)
+	if plan == nil {
+		plan = getPlan(sub.PlanID)
+	}
+
+	renewalDate := time.Now().AddDate(0, 1, 0)
+	if !sub.PeriodEnd.IsZero() {
+		renewalDate = sub.PeriodEnd
+	} else if !sub.CurrentPeriodEnd.IsZero() {
+		renewalDate = sub.CurrentPeriodEnd
+	}
+
+	writeJSON(w, http.StatusOK, map[string]interface{}{
+		"wallet_cents":    sub.WalletCents,
+		"plan_id":         sub.PlanID,
+		"plan_name":       func() string { if plan != nil { return plan.Name }; return "Starter" }(),
+		"plan_price_cents": func() int { if plan != nil { return plan.Amount }; return 0 }(),
+		"period_start":    sub.PeriodStart,
+		"period_end":      renewalDate,
+		"status":          sub.Status,
+	})
+}
+
+// POST /billing/topup — initialize a Paystack top-up
+// Body: { "amount_kes": 1000 }
+func (s *Server) handleTopUp(w http.ResponseWriter, r *http.Request) {
+	claims, _ := ClaimsFromCtx(r.Context())
+	pg, ok := s.tenants.(*PostgresStore)
+	if !ok {
+		writeErr(w, http.StatusNotImplemented, "not supported")
+		return
+	}
+
+	var body struct {
+		AmountKES int    `json:"amount_kes"`
+		Email     string `json:"email"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil || body.AmountKES < 1 {
+		writeErr(w, http.StatusBadRequest, "amount_kes required")
+		return
+	}
+
+	if !s.paystack.available() {
+		writeErr(w, http.StatusServiceUnavailable, "billing not configured")
+		return
+	}
+
+	user, _ := pg.GetUserByID(claims.UserID)
+	email := user.Email
+	if body.Email != "" {
+		email = body.Email
+	}
+
+	reference := "sc_topup_" + GenerateID()
+	callbackURL := os.Getenv("APP_URL") + "/billing/callback"
+
+	_ = pg.CreateTransaction(BillingTransaction{
+		ID: GenerateID(), OrgID: claims.OrgID, PlanID: "topup",
+		Amount: body.AmountKES, Currency: "KES", Status: "pending",
+		PSReference: reference, CreatedAt: time.Now(),
+	})
+
+	res, err := s.paystack.InitializeTransaction(email, body.AmountKES, reference, callbackURL, "topup")
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{
+		"authorization_url": res.Data.AuthorizationURL,
+		"reference":         reference,
+	})
+}
+
+// POST /billing/auto-refill — set a target balance and top-up amount
+// Body: { "target_cents": 500000, "top_up_cents": 100000 }
+func (s *Server) handleSetAutoRefill(w http.ResponseWriter, r *http.Request) {
+	claims, _ := ClaimsFromCtx(r.Context())
+	pg, ok := s.tenants.(*PostgresStore)
+	if !ok {
+		writeErr(w, http.StatusNotImplemented, "not supported")
+		return
+	}
+
+	var body struct {
+		TargetCents int `json:"target_cents"`
+		TopUpCents  int `json:"top_up_cents"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		writeErr(w, http.StatusBadRequest, "invalid request body")
+		return
+	}
+
+	sub, _ := pg.GetSubscription(claims.OrgID)
+	if sub == nil {
+		sub = &Subscription{OrgID: claims.OrgID, PlanID: "starter", Status: "active"}
+	}
+	sub.AutoRefillCents = body.TopUpCents
+	_ = pg.UpsertSubscription(*sub)
+
+	// Persist target in billing_settings for reference
+	settings, _ := pg.GetBillingSettings(r.Context(), claims.OrgID)
+	if settings == nil {
+		settings = &BillingSettings{ID: GenerateID(), OrgID: claims.OrgID, BillingModel: "subscription", PaymentMethod: "paystack"}
+	}
+	details := map[string]int{"auto_refill_target_cents": body.TargetCents, "auto_refill_top_up_cents": body.TopUpCents}
+	b, _ := json.Marshal(details)
+	settings.PaymentDetails = b
+	_ = pg.UpdateBillingSettings(r.Context(), *settings)
+
+	writeJSON(w, http.StatusOK, map[string]interface{}{
+		"auto_refill_cents": body.TopUpCents,
+		"target_cents":      body.TargetCents,
+	})
 }

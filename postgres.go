@@ -258,11 +258,28 @@ ALTER TABLE audit_events ADD COLUMN IF NOT EXISTS metadata TEXT NOT NULL DEFAULT
 ALTER TABLE audit_events ADD COLUMN IF NOT EXISTS ip_address TEXT;
 ALTER TABLE audit_events ADD COLUMN IF NOT EXISTS user_agent TEXT;
 
-CREATE TABLE IF NOT EXISTS billing_subscriptions (
+CREATE TABLE IF NOT EXISTS plans (
+    id          TEXT PRIMARY KEY,
+    name        TEXT NOT NULL,
+    price_cents INTEGER NOT NULL,
+    currency    TEXT NOT NULL DEFAULT 'KES',
+    quotas      JSONB NOT NULL DEFAULT '{}',
+    features    JSONB NOT NULL DEFAULT '[]',
+    created_at  TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at  TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+ALTER TABLE IF EXISTS billing_subscriptions RENAME TO org_subscriptions;
+
+CREATE TABLE IF NOT EXISTS org_subscriptions (
     id                   TEXT PRIMARY KEY,
     org_id               TEXT NOT NULL REFERENCES orgs(id),
     plan_id              TEXT NOT NULL DEFAULT 'starter',
     status               TEXT NOT NULL DEFAULT 'active',
+    wallet_cents         INTEGER NOT NULL DEFAULT 0,
+    auto_refill_cents    INTEGER,
+    period_start         TIMESTAMPTZ,
+    period_end           TIMESTAMPTZ,
     ps_customer_code     TEXT,
     ps_subscription_code TEXT,
     current_period_end   TIMESTAMPTZ,
@@ -270,6 +287,33 @@ CREATE TABLE IF NOT EXISTS billing_subscriptions (
     updated_at           TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     UNIQUE (org_id)
 );
+
+ALTER TABLE org_subscriptions ADD COLUMN IF NOT EXISTS wallet_cents INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE org_subscriptions ADD COLUMN IF NOT EXISTS auto_refill_cents INTEGER;
+ALTER TABLE org_subscriptions ADD COLUMN IF NOT EXISTS period_start TIMESTAMPTZ;
+ALTER TABLE org_subscriptions ADD COLUMN IF NOT EXISTS period_end TIMESTAMPTZ;
+
+CREATE TABLE IF NOT EXISTS billing_settings (
+    id               TEXT PRIMARY KEY,
+    org_id           TEXT NOT NULL UNIQUE REFERENCES orgs(id),
+    billing_model    TEXT NOT NULL DEFAULT 'subscription',
+    payment_method   TEXT NOT NULL DEFAULT 'paystack',
+    payment_details  JSONB NOT NULL DEFAULT '{}',
+    credit_balance_cents INTEGER NOT NULL DEFAULT 0,
+    billing_email    TEXT,
+    created_at       TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at       TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+INSERT INTO plans (id, name, price_cents, currency, quotas, features) VALUES
+  ('starter','Starter',0,'KES','{"build_minutes":100,"bandwidth_gb":5,"deployments":3,"seats":1,"custom_domains":0,"sms_count":0,"email_count":100}','["Savannah badge","3 deployments","100 build minutes","5 GB bandwidth","1 seat","Community support"]')
+  ON CONFLICT (id) DO NOTHING;
+INSERT INTO plans (id, name, price_cents, currency, quotas, features) VALUES
+  ('pro','Pro',300000,'KES','{"build_minutes":1000,"bandwidth_gb":100,"deployments":20,"seats":3,"custom_domains":3,"sms_count":0,"email_count":10000}','["No Savannah badge","20 deployments","1,000 build minutes","100 GB bandwidth","3 seats","3 custom domains","Email support"]')
+  ON CONFLICT (id) DO NOTHING;
+INSERT INTO plans (id, name, price_cents, currency, quotas, features) VALUES
+  ('scale','Scale',950000,'KES','{"build_minutes":5000,"bandwidth_gb":1024,"deployments":100,"seats":10,"custom_domains":20,"sms_count":0,"email_count":100000}','["No Savannah badge","100 deployments","5,000 build minutes","1 TB bandwidth","10 seats","20 custom domains","Priority support"]')
+  ON CONFLICT (id) DO NOTHING;
 
 CREATE TABLE IF NOT EXISTS billing_transactions (
     id                TEXT PRIMARY KEY,
@@ -932,6 +976,10 @@ type Subscription struct {
 	OrgID               string    `json:"org_id"`
 	PlanID              string    `json:"plan_id"`
 	Status              string    `json:"status"`
+	WalletCents         int       `json:"wallet_cents"`
+	AutoRefillCents     int       `json:"auto_refill_cents"`
+	PeriodStart         time.Time `json:"period_start,omitempty"`
+	PeriodEnd           time.Time `json:"period_end,omitempty"`
 	PSCustomerCode      string    `json:"ps_customer_code,omitempty"`
 	PSSubscriptionCode  string    `json:"ps_subscription_code,omitempty"`
 	CurrentPeriodEnd    time.Time `json:"current_period_end,omitempty"`
@@ -952,18 +1000,26 @@ type BillingTransaction struct {
 
 func (s *PostgresStore) GetSubscription(orgID string) (*Subscription, error) {
 	var sub Subscription
-	var cpe sql.NullTime
+	var cpe, ps, pe sql.NullTime
 	err := s.db.QueryRow(`
-		SELECT id, org_id, plan_id, status, COALESCE(ps_customer_code,''), COALESCE(ps_subscription_code,''),
+		SELECT id, org_id, plan_id, status, COALESCE(wallet_cents,0), COALESCE(auto_refill_cents,0),
+		       period_start, period_end,
+		       COALESCE(ps_customer_code,''), COALESCE(ps_subscription_code,''),
 		       current_period_end, created_at, updated_at
-		FROM billing_subscriptions WHERE org_id=$1`, orgID,
-	).Scan(&sub.ID, &sub.OrgID, &sub.PlanID, &sub.Status,
-		&sub.PSCustomerCode, &sub.PSSubscriptionCode, &cpe, &sub.CreatedAt, &sub.UpdatedAt)
+		FROM org_subscriptions WHERE org_id=$1`, orgID,
+	).Scan(&sub.ID, &sub.OrgID, &sub.PlanID, &sub.Status, &sub.WalletCents, &sub.AutoRefillCents,
+		&ps, &pe, &sub.PSCustomerCode, &sub.PSSubscriptionCode, &cpe, &sub.CreatedAt, &sub.UpdatedAt)
 	if err == sql.ErrNoRows {
 		return nil, nil
 	}
 	if err != nil {
 		return nil, err
+	}
+	if ps.Valid {
+		sub.PeriodStart = ps.Time
+	}
+	if pe.Valid {
+		sub.PeriodEnd = pe.Time
 	}
 	if cpe.Valid {
 		sub.CurrentPeriodEnd = cpe.Time
@@ -973,17 +1029,79 @@ func (s *PostgresStore) GetSubscription(orgID string) (*Subscription, error) {
 
 func (s *PostgresStore) UpsertSubscription(sub Subscription) error {
 	_, err := s.db.Exec(`
-		INSERT INTO billing_subscriptions (id, org_id, plan_id, status, ps_customer_code, ps_subscription_code, current_period_end, created_at, updated_at)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)
+		INSERT INTO org_subscriptions (id, org_id, plan_id, status, wallet_cents, auto_refill_cents, period_start, period_end, ps_customer_code, ps_subscription_code, current_period_end, created_at, updated_at)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)
 		ON CONFLICT (org_id) DO UPDATE
-		  SET plan_id=$3, status=$4, ps_customer_code=$5, ps_subscription_code=$6, current_period_end=$7, updated_at=$9`,
-		sub.ID, sub.OrgID, sub.PlanID, sub.Status, sub.PSCustomerCode, sub.PSSubscriptionCode, sub.CurrentPeriodEnd, sub.CreatedAt, sub.UpdatedAt)
+		  SET plan_id=$3, status=$4, auto_refill_cents=$6, period_start=$7, period_end=$8,
+		      ps_customer_code=$9, ps_subscription_code=$10, current_period_end=$11, updated_at=$13`,
+		sub.ID, sub.OrgID, sub.PlanID, sub.Status, sub.WalletCents, sub.AutoRefillCents,
+		sub.PeriodStart, sub.PeriodEnd, sub.PSCustomerCode, sub.PSSubscriptionCode,
+		sub.CurrentPeriodEnd, sub.CreatedAt, sub.UpdatedAt)
 	return err
 }
 
 func (s *PostgresStore) DisableSubscriptionByCustomer(psCustomerCode string) error {
-	_, err := s.db.Exec(`UPDATE billing_subscriptions SET status='cancelled', updated_at=NOW() WHERE ps_customer_code=$1`, psCustomerCode)
+	_, err := s.db.Exec(`UPDATE org_subscriptions SET status='cancelled', updated_at=NOW() WHERE ps_customer_code=$1`, psCustomerCode)
 	return err
+}
+
+func (s *PostgresStore) GetPlan(planID string) (*BillingPlan, error) {
+	var p BillingPlan
+	var quotas, features string
+	err := s.db.QueryRow(`
+		SELECT id, name, price_cents, currency, quotas, features
+		FROM plans WHERE id=$1`, planID,
+	).Scan(&p.ID, &p.Name, &p.Amount, &p.Currency, &quotas, &features)
+	if err == sql.ErrNoRows {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	p.Interval = "monthly"
+	_ = json.Unmarshal([]byte(quotas), &p.Quotas)
+	_ = json.Unmarshal([]byte(features), &p.Features)
+	return &p, nil
+}
+
+func (s *PostgresStore) AddToWallet(ctx context.Context, orgID string, cents int, ref string) error {
+	_, err := s.db.ExecContext(ctx, `
+		UPDATE org_subscriptions
+		SET wallet_cents = wallet_cents + $1, updated_at = NOW()
+		WHERE org_id = $2`, cents, orgID)
+	if err != nil {
+		return err
+	}
+	return s.CreateTransaction(BillingTransaction{
+		ID:          GenerateID(),
+		OrgID:       orgID,
+		PlanID:      "topup",
+		Amount:      cents,
+		Currency:    "KES",
+		Status:      "success",
+		PSReference: ref,
+		CreatedAt:   time.Now(),
+	})
+}
+
+func (s *PostgresStore) DeductFromWallet(ctx context.Context, orgID string, cents int, ref, planID string) error {
+	_, err := s.db.ExecContext(ctx, `
+		UPDATE org_subscriptions
+		SET wallet_cents = wallet_cents - $1, updated_at = NOW()
+		WHERE org_id = $2`, cents, orgID)
+	if err != nil {
+		return err
+	}
+	return s.CreateTransaction(BillingTransaction{
+		ID:          GenerateID(),
+		OrgID:       orgID,
+		PlanID:      planID,
+		Amount:      cents,
+		Currency:    "KES",
+		Status:      "success",
+		PSReference: ref,
+		CreatedAt:   time.Now(),
+	})
 }
 
 func (s *PostgresStore) CreateTransaction(tx BillingTransaction) error {
