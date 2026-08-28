@@ -17,11 +17,7 @@ function readToken(): string | null {
 
 export async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
   const token = readToken();
-  // The backend routes are at root (e.g. /console/org), not under /api.
-  // If the configured base includes a trailing /api segment, strip it.
-  let base = API_BASE_URL.replace(/\/+$/, "");
-  if (base.endsWith("/api")) base = base.slice(0, -4).replace(/\/+$/, "");
-  const res = await fetch(`${base}${path}`, {
+  const res = await fetch(`${API_BASE_URL}${path}`, {
     ...init,
     credentials: "include",
     headers: {
