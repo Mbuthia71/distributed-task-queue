@@ -755,11 +755,11 @@ func (s *Server) handleConsoleOrg(w http.ResponseWriter, r *http.Request) {
 		"id":                  org.ID,
 		"name":                org.Name,
 		"slug":                org.Slug,
-		"removeBranding":      org.RemoveBranding,
-		"emailDomain":         org.EmailDomain,
-		"emailDomainVerified": org.EmailDomainVerified,
-		"ns1Host":             org.NS1Host,
-		"ns2Host":             org.NS2Host,
+		"remove_branding":     org.RemoveBranding,
+		"email_domain":        org.EmailDomain,
+		"email_domain_verified": org.EmailDomainVerified,
+		"ns1_host":            org.NS1Host,
+		"ns2_host":            org.NS2Host,
 	})
 }
 
@@ -783,6 +783,48 @@ func (s *Server) handleConsoleUpdateOrgBranding(w http.ResponseWriter, r *http.R
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"remove_branding": body.RemoveBranding})
+}
+
+// PATCH /console/org — update general org settings (name, email domain, branding).
+func (s *Server) handleConsoleUpdateOrg(w http.ResponseWriter, r *http.Request) {
+	claims, _ := ClaimsFromCtx(r.Context())
+	pg, ok := s.tenants.(*PostgresStore)
+	if !ok {
+		writeErr(w, http.StatusNotImplemented, "not supported")
+		return
+	}
+	var body struct {
+		Name           string `json:"name"`
+		EmailDomain    string `json:"email_domain"`
+		RemoveBranding bool   `json:"remove_branding"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		writeErr(w, http.StatusBadRequest, "invalid body")
+		return
+	}
+	if body.Name == "" {
+		writeErr(w, http.StatusBadRequest, "name required")
+		return
+	}
+	if err := pg.UpdateOrg(claims.OrgID, body.Name, body.EmailDomain, body.RemoveBranding); err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	org, err := pg.GetOrgByID(claims.OrgID)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"id":                    org.ID,
+		"name":                  org.Name,
+		"slug":                  org.Slug,
+		"remove_branding":       org.RemoveBranding,
+		"email_domain":          org.EmailDomain,
+		"email_domain_verified": org.EmailDomainVerified,
+		"ns1_host":              org.NS1Host,
+		"ns2_host":              org.NS2Host,
+	})
 }
 
 // domainNSMatches returns true if the hostname's real NS records include both

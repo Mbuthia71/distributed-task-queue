@@ -188,6 +188,17 @@ export const getConsoleOrg = (): Promise<ConsoleOrg> =>
     ? apiFetch<ConsoleOrg>("/console/org")
     : mock({ id: "", name: "", slug: "", remove_branding: false, email_domain: "", email_domain_verified: false, ns1_host: "ns1-localhost.savannahcloud.com", ns2_host: "ns2-localhost.savannahcloud.com" });
 
+export interface UpdateConsoleOrgPayload {
+  name: string;
+  email_domain: string;
+  remove_branding: boolean;
+}
+
+export const updateConsoleOrg = (payload: UpdateConsoleOrgPayload): Promise<ConsoleOrg> =>
+  USE_REAL_API
+    ? apiFetch<ConsoleOrg>("/console/org", { method: "PATCH", body: JSON.stringify(payload) })
+    : mock({ id: "", name: payload.name, slug: "", remove_branding: payload.remove_branding, email_domain: payload.email_domain, email_domain_verified: false, ns1_host: "ns1-localhost.savannahcloud.com", ns2_host: "ns2-localhost.savannahcloud.com" });
+
 export const getNameservers = (): Promise<{ nameservers: { host: string; ip: string; label: string }[]; app_ip: string }> =>
   USE_REAL_API ? apiFetch("/dns/nameservers") : mock({ nameservers: [], app_ip: "" });
 

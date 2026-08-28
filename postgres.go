@@ -741,6 +741,14 @@ func (s *PostgresStore) UpdateOrgRemoveBranding(orgID string, remove bool) error
 	return err
 }
 
+func (s *PostgresStore) UpdateOrg(orgID, name, emailDomain string, removeBranding bool) error {
+	_, err := s.db.Exec(
+		`UPDATE orgs SET name=$2, email_domain=$3, remove_branding=$4 WHERE id=$1`,
+		orgID, name, emailDomain, removeBranding,
+	)
+	return err
+}
+
 func (s *PostgresStore) ListOrgs(ctx context.Context) ([]Org, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT id, name, slug, remove_branding, email_domain, email_domain_verified, ns1_host, ns2_host, created_at FROM orgs ORDER BY created_at DESC`)
 	if err != nil {

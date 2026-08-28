@@ -292,6 +292,7 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("GET /console/api-keys", sm(s.handleConsoleAPIKeys))
 	s.mux.HandleFunc("GET /console/billing", sm(s.handleConsoleBilling))
 	s.mux.HandleFunc("GET /console/org", sm(s.handleConsoleOrg))
+	s.mux.HandleFunc("PATCH /console/org", sm(s.handleConsoleUpdateOrg))
 	s.mux.HandleFunc("PATCH /console/org/branding", sm(s.handleConsoleUpdateOrgBranding))
 
 }
