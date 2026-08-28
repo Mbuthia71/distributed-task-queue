@@ -208,7 +208,7 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("GET /mcp/sse", AnyAuthMiddleware(s.tenants, s.handleMCPSSE))
 
 	// DNS / Domains (public nameservers info + authenticated record mgmt)
-	s.mux.HandleFunc("GET /dns/nameservers", s.handleGetNameservers)
+	s.mux.HandleFunc("GET /dns/nameservers", sm(s.handleGetNameservers))
 	s.mux.HandleFunc("GET /dns", sm(s.handleListAllDNSRecords))
 	s.mux.HandleFunc("GET /dns/zones", sm(s.handleListDNSZones))
 	s.mux.HandleFunc("POST /dns/zones", sm(s.handleCreateDNSZone))
@@ -395,7 +395,14 @@ func (s *Server) handleRegister(w http.ResponseWriter, r *http.Request) {
 	}
 
 	slug := strings.ToLower(strings.ReplaceAll(body.OrgName, " ", "-"))
-	org := Org{ID: GenerateID(), Name: body.OrgName, Slug: slug, CreatedAt: time.Now()}
+	org := Org{
+		ID:      GenerateID(),
+		Name:    body.OrgName,
+		Slug:    slug,
+		NS1Host: fmt.Sprintf("ns1-%s.savannahcloud.com", slug),
+		NS2Host: fmt.Sprintf("ns2-%s.savannahcloud.com", slug),
+		CreatedAt: time.Now(),
+	}
 	if err := s.tenants.CreateOrg(org); err != nil {
 		writeErr(w, http.StatusConflict, "org already exists")
 		return
@@ -501,7 +508,14 @@ func (s *Server) handleClerkExchange(w http.ResponseWriter, r *http.Request) {
 		}
 		orgName := name + "'s Workspace"
 		slug := strings.ToLower(strings.ReplaceAll(name, " ", "-")) + "-" + GenerateID()[:6]
-		org := Org{ID: GenerateID(), Name: orgName, Slug: slug, CreatedAt: time.Now()}
+		org := Org{
+			ID:      GenerateID(),
+			Name:    orgName,
+			Slug:    slug,
+			NS1Host: fmt.Sprintf("ns1-%s.savannahcloud.com", slug),
+			NS2Host: fmt.Sprintf("ns2-%s.savannahcloud.com", slug),
+			CreatedAt: time.Now(),
+		}
 		if createErr := s.tenants.CreateOrg(org); createErr != nil {
 			writeErr(w, http.StatusInternalServerError, "create org failed")
 			return

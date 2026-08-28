@@ -137,7 +137,7 @@ function UsageMeter({
   );
 }
 
-const emptyOrg: ConsoleOrg = { id: "", name: "", slug: "", remove_branding: false, email_domain: "", email_domain_verified: false };
+const emptyOrg: ConsoleOrg = { id: "", name: "", slug: "", remove_branding: false, email_domain: "", email_domain_verified: false, ns1_host: "", ns2_host: "" };
 
 function BillingPage() {
   const [range, setRange] = useState<(typeof ranges)[number]>("Month");

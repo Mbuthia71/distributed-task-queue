@@ -72,6 +72,8 @@ export interface Domain {
   sslStatus: "Issued" | "Renewing" | "Failed";
   linkedProject: string;
   addedAt: string;
+  warning?: string;
+  expectedNameservers?: string[];
 }
 
 export interface Instance {

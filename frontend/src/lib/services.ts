@@ -95,8 +95,8 @@ export const addDomain = (domain: string): Promise<Domain> =>
         addedAt: new Date().toISOString().slice(0, 10),
       } as Domain);
 
-export const verifyDomain = (id: string): Promise<{ ok: boolean }> =>
-  USE_REAL_API ? apiFetch(`/domains/${id}/verify`, { method: "POST" }) : mock({ ok: true });
+export const verifyDomain = (id: string): Promise<{ ok: boolean; verified?: boolean; expectedNameservers?: string[] }> =>
+  USE_REAL_API ? apiFetch(`/domains/${id}/verify`, { method: "POST" }) : mock({ ok: true, verified: true });
 
 export const listApiKeys = async (): Promise<ApiKey[]> => {
   if (USE_REAL_API) {
@@ -179,10 +179,17 @@ export interface ConsoleOrg {
   remove_branding: boolean;
   email_domain: string;
   email_domain_verified: boolean;
+  ns1_host: string;
+  ns2_host: string;
 }
 
 export const getConsoleOrg = (): Promise<ConsoleOrg> =>
-  USE_REAL_API ? apiFetch<ConsoleOrg>("/console/org") : mock({ id: "", name: "", slug: "", remove_branding: false, email_domain: "", email_domain_verified: false });
+  USE_REAL_API
+    ? apiFetch<ConsoleOrg>("/console/org")
+    : mock({ id: "", name: "", slug: "", remove_branding: false, email_domain: "", email_domain_verified: false, ns1_host: "ns1-localhost.savannahcloud.com", ns2_host: "ns2-localhost.savannahcloud.com" });
+
+export const getNameservers = (): Promise<{ nameservers: { host: string; ip: string; label: string }[]; app_ip: string }> =>
+  USE_REAL_API ? apiFetch("/dns/nameservers") : mock({ nameservers: [], app_ip: "" });
 
 export const updateConsoleOrgBranding = (removeBranding: boolean): Promise<{ remove_branding: boolean }> =>
   apiFetch<{ remove_branding: boolean }>("/console/org/branding", {

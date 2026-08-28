@@ -3,6 +3,7 @@ package taskqueue
 import (
 	"context"
 	"encoding/json"
+	"net"
 	"net/http"
 	"strings"
 	"time"
@@ -38,14 +39,15 @@ type consoleDeployment struct {
 }
 
 type consoleDomain struct {
-	ID            string `json:"id"`
-	Domain        string `json:"domain"`
-	Status        string `json:"status"`
-	DNSStatus     string `json:"dnsStatus"`
-	SSLStatus     string `json:"sslStatus"`
-	LinkedProject string `json:"linkedProject"`
-	AddedAt       string `json:"addedAt"`
-	Warning       string `json:"warning,omitempty"`
+	ID                  string   `json:"id"`
+	Domain              string   `json:"domain"`
+	Status              string   `json:"status"`
+	DNSStatus           string   `json:"dnsStatus"`
+	SSLStatus           string   `json:"sslStatus"`
+	LinkedProject       string   `json:"linkedProject"`
+	AddedAt             string   `json:"addedAt"`
+	Warning             string   `json:"warning,omitempty"`
+	ExpectedNameservers []string `json:"expectedNameservers,omitempty"`
 }
 
 type consoleAPIKey struct {
@@ -427,37 +429,51 @@ func (s *Server) handleConsoleAddDomain(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
+	org, err := pg.GetOrgByID(claims.OrgID)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, "org not found")
+		return
+	}
+
 	d := CustomDomain{
 		ID:           GenerateID(),
 		OrgID:        claims.OrgID,
 		Hostname:     hostname,
 		Zone:         rootZone(hostname),
 		Type:         "custom",
-		DNSDelegated: true,
+		DNSDelegated: false,
+		Verified:     false,
 		CreatedAt:    time.Now(),
 	}
 	if err := pg.CreateCustomDomain(d); err != nil {
 		if strings.Contains(err.Error(), "unique") {
-			writeErr(w, http.StatusConflict, "domain already exists")
+			writeErr(w, http.StatusConflict, "domain already registered")
 			return
 		}
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	if s.pdns.available() {
-		if err := s.pdns.CreateZone(d.Zone); err != nil {
-			// Keep the domain record but mark DNS as not delegated so the user
-			// can retry once PowerDNS is reachable; do not crash the console.
-			d.DNSDelegated = false
-			_ = pg.UpdateCustomDomain(claims.OrgID, hostname, false, false)
-			project := mapConsoleDomain(d)
-			project.Warning = "PowerDNS is currently unreachable; the domain was saved but DNS was not delegated. Retry later."
-			writeJSON(w, http.StatusCreated, project)
-			return
+
+	if domainNSMatches(hostname, org.NS1Host, org.NS2Host) {
+		d.DNSDelegated = true
+		d.Verified = true
+		_ = pg.UpdateCustomDomain(claims.OrgID, hostname, true, true)
+		if s.pdns.available() {
+			if err := s.pdns.CreateZone(d.Zone); err != nil {
+				project := mapConsoleDomain(d)
+				project.Warning = "Nameservers verified, but PowerDNS is currently unreachable. The zone will be created when DNS is back up."
+				writeJSON(w, http.StatusCreated, project)
+				return
+			}
 		}
+		writeJSON(w, http.StatusCreated, mapConsoleDomain(d))
+		return
 	}
 
-	writeJSON(w, http.StatusCreated, mapConsoleDomain(d))
+	project := mapConsoleDomain(d)
+	project.Warning = "Domain saved as pending. Point the nameservers to " + org.NS1Host + " and " + org.NS2Host + ", then verify."
+	project.ExpectedNameservers = []string{org.NS1Host, org.NS2Host}
+	writeJSON(w, http.StatusAccepted, project)
 }
 
 // POST /domains/{id}/verify — marks a custom domain verified. The console
@@ -468,6 +484,12 @@ func (s *Server) handleConsoleVerifyDomain(w http.ResponseWriter, r *http.Reques
 	pg, ok := s.tenants.(*PostgresStore)
 	if !ok {
 		writeErr(w, http.StatusNotImplemented, "not supported")
+		return
+	}
+
+	org, err := pg.GetOrgByID(claims.OrgID)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, "org not found")
 		return
 	}
 
@@ -482,11 +504,18 @@ func (s *Server) handleConsoleVerifyDomain(w http.ResponseWriter, r *http.Reques
 		if d.ID != id {
 			continue
 		}
-		if err := pg.UpdateCustomDomain(claims.OrgID, d.Hostname, d.DNSDelegated, true); err != nil {
-			writeErr(w, http.StatusInternalServerError, err.Error())
+		if domainNSMatches(d.Hostname, org.NS1Host, org.NS2Host) {
+			if err := pg.UpdateCustomDomain(claims.OrgID, d.Hostname, true, true); err != nil {
+				writeErr(w, http.StatusInternalServerError, err.Error())
+				return
+			}
+			if s.pdns.available() {
+				_ = s.pdns.CreateZone(d.Zone)
+			}
+			writeJSON(w, http.StatusOK, map[string]any{"ok": true, "verified": true})
 			return
 		}
-		writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+		writeJSON(w, http.StatusOK, map[string]any{"ok": false, "verified": false, "expectedNameservers": []string{org.NS1Host, org.NS2Host}})
 		return
 	}
 
@@ -723,12 +752,14 @@ func (s *Server) handleConsoleOrg(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
-		"id":             org.ID,
-		"name":           org.Name,
-		"slug":           org.Slug,
-		"removeBranding": org.RemoveBranding,
-		"emailDomain":    org.EmailDomain,
+		"id":                  org.ID,
+		"name":                org.Name,
+		"slug":                org.Slug,
+		"removeBranding":      org.RemoveBranding,
+		"emailDomain":         org.EmailDomain,
 		"emailDomainVerified": org.EmailDomainVerified,
+		"ns1Host":             org.NS1Host,
+		"ns2Host":             org.NS2Host,
 	})
 }
 
@@ -752,4 +783,33 @@ func (s *Server) handleConsoleUpdateOrgBranding(w http.ResponseWriter, r *http.R
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"remove_branding": body.RemoveBranding})
+}
+
+// domainNSMatches returns true if the hostname's real NS records include both
+// of the expected Savannah Cloud nameservers for this org.
+func domainNSMatches(hostname, expectedNS1, expectedNS2 string) bool {
+	nss, err := net.LookupNS(hostname)
+	if err != nil {
+		return false
+	}
+	if len(nss) < 2 {
+		return false
+	}
+	var got []string
+	for _, ns := range nss {
+		h := strings.ToLower(strings.TrimSuffix(ns.Host, "."))
+		got = append(got, h)
+	}
+	en1 := strings.ToLower(strings.TrimSuffix(expectedNS1, "."))
+	en2 := strings.ToLower(strings.TrimSuffix(expectedNS2, "."))
+	var has1, has2 bool
+	for _, h := range got {
+		if h == en1 {
+			has1 = true
+		}
+		if h == en2 {
+			has2 = true
+		}
+	}
+	return has1 && has2
 }

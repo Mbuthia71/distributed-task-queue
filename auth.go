@@ -21,6 +21,8 @@ type Org struct {
 	EmailDomain         string    `json:"email_domain"`
 	EmailDomainVerified bool      `json:"email_domain_verified"`
 	RemoveBranding      bool      `json:"remove_branding"`
+	NS1Host             string    `json:"ns1_host"`
+	NS2Host             string    `json:"ns2_host"`
 	CreatedAt           time.Time `json:"created_at"`
 }
 

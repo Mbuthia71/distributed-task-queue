@@ -20,9 +20,8 @@ import { SectionLabel } from "@/components/Card";
 import { PageHeader } from "@/components/PageHeader";
 import { StatusPill } from "@/components/StatusPill";
 import { domains as mockDomains } from "@/lib/api";
-import { listDomains, addDomain, verifyDomain, listDNSAPIKeys, createDNSAPIKey, deleteDNSAPIKey, type DNSAPIKey as DNSAPIKeyType } from "@/lib/services";
+import { listDomains, addDomain, verifyDomain, getNameservers, listDNSAPIKeys, createDNSAPIKey, deleteDNSAPIKey, type DNSAPIKey as DNSAPIKeyType } from "@/lib/services";
 import { useApiData } from "@/hooks/useApiData";
-import { NAMESERVERS } from "@/lib/config";
 import { formatDate } from "@/lib/format";
 
 export const Route = createFileRoute("/_app/domains")({
@@ -105,23 +104,29 @@ const steps = [
 
 function DomainsPage() {
   const { data: fetchedDomains, refetch } = useApiData(listDomains, mockDomains, []);
+  const { data: nameserverData } = useApiData(getNameservers, { nameservers: [], app_ip: "" }, []);
   const [domains, setDomains] = useState(fetchedDomains);
   const [adding, setAdding] = useState(false);
   const [newDomain, setNewDomain] = useState("");
   const [busy, setBusy] = useState(false);
   const [selectedDomain, setSelectedDomain] = useState<string | null>(null);
-  const [activeTab, setActiveTab] = useState<"overview" | "dns" | "subdomains">("overview");
+  const [activeTab, setActiveTab] = useState<"overview" | "dns" | "subdomains" | "api">("overview");
+  const [notice, setNotice] = useState<string | null>(null);
 
   useEffect(() => setDomains(fetchedDomains), [fetchedDomains]);
 
   async function handleAdd() {
     if (!newDomain.trim()) return;
     setBusy(true);
+    setNotice(null);
     try {
       const d = await addDomain(newDomain.trim());
       setDomains((prev) => [d, ...prev]);
       setNewDomain("");
       setAdding(false);
+      if (d.warning) {
+        setNotice(d.warning + (d.expectedNameservers?.length ? ` (${d.expectedNameservers.join(", ")})` : ""));
+      }
     } finally {
       setBusy(false);
     }
@@ -147,19 +152,27 @@ function DomainsPage() {
       />
 
       {adding && (
-        <div className="neu-raised mb-6 flex items-center gap-3 p-5">
-          <input
-            autoFocus
-            value={newDomain}
-            onChange={(e) => setNewDomain(e.target.value)}
-            onKeyDown={(e) => e.key === "Enter" && handleAdd()}
-            placeholder="yourdomain.com"
-            className="flex-1 rounded-lg border border-border bg-background px-3 py-2 text-sm font-medium outline-none focus:border-primary"
-          />
-          <button disabled={busy} onClick={handleAdd} className="rounded-full bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground disabled:opacity-50">
-            {busy ? "Adding…" : "Add"}
-          </button>
-          <button onClick={() => setAdding(false)} className="text-xs font-semibold text-muted-foreground hover:text-foreground">Cancel</button>
+        <div className="neu-raised mb-6 flex flex-col gap-3 p-5">
+          <div className="flex items-center gap-3">
+            <input
+              autoFocus
+              value={newDomain}
+              onChange={(e) => setNewDomain(e.target.value)}
+              onKeyDown={(e) => e.key === "Enter" && handleAdd()}
+              placeholder="yourdomain.com"
+              className="flex-1 rounded-lg border border-border bg-background px-3 py-2 text-sm font-medium outline-none focus:border-primary"
+            />
+            <button disabled={busy} onClick={handleAdd} className="rounded-full bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground disabled:opacity-50">
+              {busy ? "Adding…" : "Add"}
+            </button>
+            <button onClick={() => { setAdding(false); setNotice(null); }} className="text-xs font-semibold text-muted-foreground hover:text-foreground">Cancel</button>
+          </div>
+          {notice && (
+            <div className="flex items-center gap-2 rounded-xl bg-warning/10 p-3 text-xs text-warning">
+              <AlertTriangle className="size-4" />
+              {notice}
+            </div>
+          )}
         </div>
       )}
 
@@ -215,7 +228,9 @@ function DomainsPage() {
                               : "warning"
                         }
                       />
-                      <span className="num text-[10px] text-muted-foreground">{NAMESERVERS[0]}</span>
+                      <span className="num text-[10px] text-muted-foreground">
+                        {nameserverData.nameservers.map((n) => n.host).join(", ") || "—"}
+                      </span>
                     </div>
                   </td>
                   <td className="px-6 py-4">
@@ -277,7 +292,7 @@ function DomainsPage() {
           </div>
 
           <div className="p-6">
-            {activeTab === "overview" && <DomainOverview domain={selectedDomainData} />}
+            {activeTab === "overview" && <DomainOverview domain={selectedDomainData} nameservers={nameserverData.nameservers.map((n) => n.host)} />}
             {activeTab === "dns" && <DNSRecords domain={selectedDomainData} />}
             {activeTab === "subdomains" && <Subdomains domain={selectedDomainData} />}
             {activeTab === "api" && <DNSAPIKeys domain={selectedDomainData} />}
@@ -302,22 +317,27 @@ function DomainsPage() {
             records, SSL and edge routing for you.
           </p>
           <div className="mt-5 space-y-3">
-            {NAMESERVERS.map((ns) => (
+            {nameserverData.nameservers.length > 0 ? nameserverData.nameservers.map((ns) => (
               <div
-                key={ns}
+                key={ns.host}
                 className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 rounded-2xl bg-white/5 px-4 py-3 backdrop-blur"
               >
-                <code className="num truncate text-sm font-medium">{ns}</code>
+                <div className="min-w-0">
+                  <code className="num block truncate text-sm font-medium">{ns.host}</code>
+                  <span className="num block truncate text-[10px] text-white/50">{ns.ip} · {ns.label}</span>
+                </div>
                 <button
                   type="button"
-                  onClick={() => void navigator.clipboard?.writeText(ns)}
-                  aria-label={`Copy ${ns}`}
+                  onClick={() => void navigator.clipboard?.writeText(ns.host)}
+                  aria-label={`Copy ${ns.host}`}
                   className="grid size-8 shrink-0 place-items-center rounded-xl bg-white/10 hover:bg-white/20"
                 >
                   <Copy className="size-3.5" />
                 </button>
               </div>
-            ))}
+            )) : (
+              <div className="text-sm text-anchor-foreground/70">Loading nameservers…</div>
+            )}
           </div>
           <div className="mt-5 text-[11px] text-anchor-foreground/50">
             Keep both nameservers in place — removing one breaks resolution redundancy.
@@ -340,9 +360,11 @@ function DomainsPage() {
             ))}
           </ol>
           <div className="mt-5 grid gap-3 sm:grid-cols-2">
-            {NAMESERVERS.map((ns) => (
-              <CopyField key={ns} value={ns} />
-            ))}
+            {nameserverData.nameservers.length > 0 ? nameserverData.nameservers.map((ns) => (
+              <CopyField key={ns.host} value={ns.host} />
+            )) : (
+              <div className="text-sm text-muted-foreground">Loading nameservers…</div>
+            )}
           </div>
         </div>
       </div>
@@ -350,7 +372,7 @@ function DomainsPage() {
   );
 }
 
-function DomainOverview({ domain }: { domain: any }) {
+function DomainOverview({ domain, nameservers }: { domain: any; nameservers: string[] }) {
   return (
     <div className="space-y-6">
       <div className="flex items-center justify-between">
@@ -390,12 +412,14 @@ function DomainOverview({ domain }: { domain: any }) {
       <div className="neu-soft rounded-xl p-4">
         <h4 className="mb-3 text-sm font-semibold text-foreground">Nameservers</h4>
         <div className="space-y-2">
-          {NAMESERVERS.map((ns) => (
+          {nameservers.length > 0 ? nameservers.map((ns) => (
             <div key={ns} className="flex items-center justify-between rounded-lg bg-muted/50 px-3 py-2">
               <code className="text-sm font-medium text-foreground">{ns}</code>
               <CopyField value={ns} />
             </div>
-          ))}
+          )) : (
+            <div className="text-sm text-muted-foreground">Loading nameservers…</div>
+          )}
         </div>
       </div>
     </div>

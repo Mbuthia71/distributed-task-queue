@@ -230,12 +230,33 @@ type CustomDomain struct {
 // DNS HTTP handlers
 // ---------------------------------------------------------------------------
 
-// GET /dns/nameservers  — public, no auth required
+// GET /dns/nameservers  — authenticated; returns the org's per-account pair.
 func (s *Server) handleGetNameservers(w http.ResponseWriter, r *http.Request) {
+	claims, ok := ClaimsFromCtx(r.Context())
+	if !ok {
+		writeErr(w, http.StatusUnauthorized, "unauthorized")
+		return
+	}
+	pg, ok := s.tenants.(*PostgresStore)
+	if !ok {
+		writeJSON(w, http.StatusOK, map[string]interface{}{
+			"nameservers": []map[string]string{
+				{"host": NS1Host, "ip": NS1IP, "label": "Primary"},
+				{"host": NS2Host, "ip": NS2IP, "label": "Secondary"},
+			},
+			"app_ip": NS1IP,
+		})
+		return
+	}
+	org, err := pg.GetOrgByID(claims.OrgID)
+	if err != nil {
+		writeErr(w, http.StatusNotFound, "org not found")
+		return
+	}
 	writeJSON(w, http.StatusOK, map[string]interface{}{
 		"nameservers": []map[string]string{
-			{"host": NS1Host, "ip": NS1IP, "label": "Primary"},
-			{"host": NS2Host, "ip": NS2IP, "label": "Secondary"},
+			{"host": org.NS1Host, "ip": NS1IP, "label": "Primary"},
+			{"host": org.NS2Host, "ip": NS2IP, "label": "Secondary"},
 		},
 		"app_ip": NS1IP,
 	})
