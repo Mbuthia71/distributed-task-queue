@@ -9,7 +9,7 @@ echo "🚀 Starting Savannah Cloud deployment..."
 
 # Git configuration
 REPO_URL="https://github.com/Mbuthia71/distributed-task-queue.git"
-BRANCH="main"
+BRANCH="master"
 COMMIT_MSG="Update frontend with Savannah Cloud features"
 
 # VPS configuration
