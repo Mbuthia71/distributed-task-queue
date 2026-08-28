@@ -148,7 +148,7 @@ func NewStackDeployHandler(pg *PostgresStore, hub ...*DeploymentLogHub) HandlerF
 				}
 				logf(fmt.Sprintf("Docker image ready for %s: %s", svc.Name, imageName))
 
-				containerName := svc.Name
+				containerName := st.Slug + "-" + svc.Name
 				runCapture("", "docker", "stop", containerName)
 				runCapture("", "docker", "rm", containerName)
 
