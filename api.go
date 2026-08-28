@@ -212,7 +212,6 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("GET /api/dns/nameservers", sm(s.handleGetNameservers))
 	s.mux.HandleFunc("GET /api/console/org", sm(s.handleConsoleOrg))
 
-	s.mux.HandleFunc("GET /infrastructure", sm(s.handleConsoleInfrastructure))
 	s.mux.HandleFunc("GET /dns/zones", sm(s.handleListDNSZones))
 	s.mux.HandleFunc("POST /dns/zones", sm(s.handleCreateDNSZone))
 	s.mux.HandleFunc("DELETE /dns/zones/{hostname}", sm(s.handleDeleteDNSZone))
