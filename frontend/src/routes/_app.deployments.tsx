@@ -5,8 +5,8 @@ import { SurfaceCard } from "@/components/Card";
 import { PageHeader } from "@/components/PageHeader";
 import { StatusPill } from "@/components/StatusPill";
 import { StacksSection } from "@/components/StacksSection";
-import { deployments as mockDeployments } from "@/lib/api";
-import { listDeployments, createDeployment, updateDeployment, getDeploymentLogs, retryDeployment, deleteDeployment } from "@/lib/services";
+import { deployments as mockDeployments, type Deployment } from "@/lib/api";
+import { listDeployments, createDeployment, updateDeployment, getDeploymentLogs, retryDeployment, deleteDeployment, getGitHubInstall, getGitHubRepos, getGitHubBranches } from "@/lib/services";
 import { useApiData } from "@/hooks/useApiData";
 import { duration } from "@/lib/format";
 import { TimeAgo } from "@/components/TimeAgo";
@@ -120,6 +120,47 @@ function DeploymentsPage() {
   const [showRawLogs, setShowRawLogs] = useState(false);
   const [envVars, setEnvVars] = useState<Record<string, string>>({});
   const [editingDeployment, setEditingDeployment] = useState<Deployment | null>(null);
+
+  // GitHub App integration
+  const [githubConnected, setGithubConnected] = useState(false);
+  const [githubAccount, setGithubAccount] = useState<string | null>(null);
+  const [githubRepos, setGithubRepos] = useState<{ full_name: string; name: string; html_url: string; default_branch: string }[]>([]);
+  const [githubBranches, setGithubBranches] = useState<{ name: string }[]>([]);
+  const [githubLoading, setGithubLoading] = useState(false);
+
+  useEffect(() => {
+    if (!showModal) return;
+    setGithubLoading(true);
+    getGitHubRepos().then((res) => {
+      setGithubConnected(res.connected);
+      setGithubAccount(res.account || null);
+      setGithubRepos(res.repos || []);
+    }).finally(() => setGithubLoading(false));
+  }, [showModal]);
+
+  async function handleGitHubInstall() {
+    const res = await getGitHubInstall();
+    if (res.url) {
+      window.open(res.url, "_blank", "width=1200,height=800");
+    }
+  }
+
+  async function handleRepoSelect(fullName: string) {
+    setRepo(fullName);
+    const parts = fullName.split("/");
+    setName(parts.length > 1 ? parts[1] : fullName);
+    setGithubLoading(true);
+    try {
+      const res = await getGitHubBranches(fullName);
+      setGithubBranches(res.branches || []);
+      if (res.branches?.length) {
+        const main = res.branches.find(b => b.name === "main") || res.branches.find(b => b.name === "master") || res.branches[0];
+        setBranch(main.name);
+      }
+    } finally {
+      setGithubLoading(false);
+    }
+  }
 
   // Auto-poll deployments in progress every 5 seconds
   useEffect(() => {
@@ -264,6 +305,31 @@ function DeploymentsPage() {
               </button>
             </div>
             <div className="space-y-4">
+              {!githubConnected && !editingDeployment && (
+                <div className="rounded-lg border border-border bg-muted/30 p-4 text-center">
+                  <p className="text-sm text-muted-foreground mb-2">Connect the Savannah Cloud GitHub App to deploy from your repositories.</p>
+                  <button onClick={handleGitHubInstall} className="inline-flex items-center gap-2 rounded-full bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:brightness-110">
+                    <Github className="size-4" /> Connect GitHub
+                  </button>
+                </div>
+              )}
+              {githubConnected && !editingDeployment && (
+                <div>
+                  <label className="mb-2 block text-sm text-muted-foreground">GitHub Account: <span className="text-foreground">{githubAccount}</span></label>
+                  <select
+                    value={githubRepos.find(r => r.full_name === repo) ? repo : ""}
+                    onChange={(e) => handleRepoSelect(e.target.value)}
+                    disabled={githubLoading}
+                    className="neu-inset h-12 w-full px-4 text-sm text-foreground focus:outline-none"
+                  >
+                    <option value="">Select a repository…</option>
+                    {githubRepos.map((r) => (
+                      <option key={r.full_name} value={r.full_name}>{r.full_name}</option>
+                    ))}
+                  </select>
+                  {githubLoading && <Loader2 className="mt-2 size-4 animate-spin text-muted-foreground" />}
+                </div>
+              )}
               <div>
                 <label className="mb-2 block text-sm text-muted-foreground">GitHub Repository</label>
                 <div className="relative">

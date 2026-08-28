@@ -196,6 +196,21 @@ export const initializePayment = (planId: string, email?: string): Promise<{ sta
     body: JSON.stringify({ plan_id: planId, email }),
   });
 
+export const getGitHubInstall = (): Promise<{ url: string; state: string }> =>
+  USE_REAL_API
+    ? apiFetch<{ url: string; state: string }>("/auth/github/install")
+    : mock({ url: "https://github.com/apps/savannah-cloud/installations/new", state: "" });
+
+export const getGitHubRepos = (): Promise<{ connected: boolean; account?: string; repos: { full_name: string; name: string; html_url: string; default_branch: string }[] }> =>
+  USE_REAL_API
+    ? apiFetch<{ connected: boolean; account?: string; repos: { full_name: string; name: string; html_url: string; default_branch: string }[] }>("/github/repos")
+    : mock({ connected: false, repos: [] });
+
+export const getGitHubBranches = (repo: string): Promise<{ branches: { name: string }[] }> =>
+  USE_REAL_API
+    ? apiFetch<{ branches: { name: string }[] }>("/github/branches?repo=" + encodeURIComponent(repo))
+    : mock({ branches: [{ name: "main" }, { name: "master" }] });
+
 export const chargeInvoice = (invoiceId: string): Promise<{ status: string; reference?: string }> =>
   apiFetch<{ status: string; reference?: string }>("/billing/charge", {
     method: "POST",

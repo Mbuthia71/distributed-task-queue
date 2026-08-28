@@ -25,6 +25,7 @@ type Server struct {
 	sessions         *SessionManager
 	pdns             *PowerDNSClient
 	paystack         *PaystackClient
+	githubApp        *GitHubApp
 	mux              *http.ServeMux
 	limiter          *rateLimiter
 	deploymentLogHub *DeploymentLogHub
@@ -44,6 +45,7 @@ func NewServer(queue Queue, store JobStore, tenants TenantStore, sessions *Sessi
 		sessions:         sessions,
 		pdns:             NewPowerDNSClient(),
 		paystack:         NewPaystackClient(),
+		githubApp:        NewGitHubApp(),
 		mux:              http.NewServeMux(),
 		limiter:          newRateLimiter(100, 1000, time.Minute), // 100 req/min per IP, 1000 req/min per deployment
 		deploymentLogHub: NewDeploymentLogHub(),
@@ -250,6 +252,12 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("GET /billing/wallet", sm(s.handleGetWallet))
 	s.mux.HandleFunc("POST /billing/topup", sm(s.handleTopUp))
 	s.mux.HandleFunc("POST /billing/auto-refill", sm(s.handleSetAutoRefill))
+
+	// GitHub App integration
+	s.mux.HandleFunc("GET /auth/github/install", sm(s.handleGitHubAppInstall))
+	s.mux.HandleFunc("GET /auth/github/callback", s.handleGitHubAppCallback)
+	s.mux.HandleFunc("GET /github/repos", sm(s.handleListGitHubRepos))
+	s.mux.HandleFunc("GET /github/branches", sm(s.handleListGitHubBranches))
 
 
 	// Console adapter (see console_api.go) — camelCase, display-ready payloads

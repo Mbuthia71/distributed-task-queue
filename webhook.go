@@ -18,6 +18,9 @@ type githubPushPayload struct {
 	Ref        string `json:"ref"`
 	Repository struct {
 		FullName string `json:"full_name"`
+		Owner    struct {
+			Login string `json:"login"`
+		} `json:"owner"`
 	} `json:"repository"`
 	HeadCommit struct {
 		ID string `json:"id"`
@@ -25,6 +28,46 @@ type githubPushPayload struct {
 	Pusher struct {
 		Name string `json:"name"`
 	} `json:"pusher"`
+	Installation struct {
+		ID int64 `json:"id"`
+	} `json:"installation"`
+}
+
+type githubPullRequestPayload struct {
+	Action string `json:"action"`
+	Number int    `json:"number"`
+	PullRequest struct {
+		Head struct {
+			Ref string `json:"ref"`
+			SHA string `json:"sha"`
+		} `json:"head"`
+		Base struct {
+			Ref string `json:"ref"`
+		} `json:"base"`
+	} `json:"pull_request"`
+	Repository struct {
+		FullName string `json:"full_name"`
+		Owner    struct {
+			Login string `json:"login"`
+		} `json:"owner"`
+	} `json:"repository"`
+	Installation struct {
+		ID int64 `json:"id"`
+	} `json:"installation"`
+}
+
+type githubInstallationPayload struct {
+	Action       string `json:"action"`
+	Installation struct {
+		ID      int64 `json:"id"`
+		Account struct {
+			Login string `json:"login"`
+			ID    int64  `json:"id"`
+		} `json:"account"`
+	} `json:"installation"`
+	Repositories []struct {
+		FullName string `json:"full_name"`
+	} `json:"repositories"`
 }
 
 // DeployPayload is the job payload for "git_deploy" jobs.
@@ -89,26 +132,55 @@ func (h *GitHubWebhookHandler) ServeHTTP(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
-	// 2. Ignore non-push events — return 200 so GitHub marks delivery as OK.
-	if r.Header.Get("X-GitHub-Event") != "push" {
+	// 2. Dispatch by event type.
+	event := r.Header.Get("X-GitHub-Event")
+	switch event {
+	case "push":
+		var push githubPushPayload
+		if err := json.Unmarshal(body, &push); err != nil {
+			writeErr(w, http.StatusBadRequest, "invalid push payload")
+			return
+		}
+		h.handlePush(w, push)
+		return
+	case "pull_request":
+		var pr githubPullRequestPayload
+		if err := json.Unmarshal(body, &pr); err != nil {
+			writeErr(w, http.StatusBadRequest, "invalid pull_request payload")
+			return
+		}
+		h.handlePullRequest(w, pr)
+		return
+	case "installation", "installation_repositories":
+		var inst githubInstallationPayload
+		if err := json.Unmarshal(body, &inst); err != nil {
+			writeErr(w, http.StatusBadRequest, "invalid installation payload")
+			return
+		}
+		h.handleInstallation(w, inst)
+		return
+	default:
 		w.WriteHeader(http.StatusOK)
 		return
 	}
+}
 
-	// 3. Parse push payload.
-	var push githubPushPayload
-	if err := json.Unmarshal(body, &push); err != nil {
-		writeErr(w, http.StatusBadRequest, "invalid push payload")
-		return
-	}
-
-	// 4. Resolve the pushed branch and commit.
+func (h *GitHubWebhookHandler) handlePush(w http.ResponseWriter, push githubPushPayload) {
+	// Resolve the pushed branch and commit.
 	branch := strings.TrimPrefix(push.Ref, "refs/heads/")
 	sha := push.HeadCommit.ID
 	repoFull := push.Repository.FullName
 
-	// 5. Look up every deployment registered for this repo+branch so we can
-	//    enqueue targeted jobs with the correct slug, org, and deployment ID.
+	// Resolve OrgID from the GitHub App installation when possible.
+	orgID := ""
+	if pg, ok := h.pg.(interface {
+		GetGitHubAppInstallationByAccount(login string) (*GitHubAppInstallation, error)
+	}); ok {
+		if inst, _ := pg.GetGitHubAppInstallationByAccount(push.Repository.Owner.Login); inst != nil {
+			orgID = inst.OrgID
+		}
+	}
+
 	var matchedIDs []string
 	if h.pg != nil {
 		if deps, err := h.pg.GetDeploymentsByRepoBranch(repoFull, branch); err == nil {
@@ -125,7 +197,6 @@ func (h *GitHubWebhookHandler) ServeHTTP(w http.ResponseWriter, r *http.Request)
 					continue
 				}
 
-				// Clear previous logs and mark deployment as queued.
 				_ = h.pg.UpdateDeploymentStatus(dep.ID, "queued", dep.URL, "")
 
 				payload, _ := json.Marshal(DeployPayload{
@@ -150,68 +221,10 @@ func (h *GitHubWebhookHandler) ServeHTTP(w http.ResponseWriter, r *http.Request)
 				matchedIDs = append(matchedIDs, jobID)
 			}
 		}
-
-		// 5b. Check if this is a PR branch and create preview deployment if enabled
-		if isPRBranch(branch) {
-			if mainDeps, err := h.pg.GetDeploymentsByRepoBranch(repoFull, "main"); err == nil && len(mainDeps) > 0 {
-				// Use the first main deployment as template for preview
-				mainDep := mainDeps[0]
-				previewSlug := fmt.Sprintf("%s-pr-%s", mainDep.Slug, branch)
-				
-				// Check if preview deployment already exists
-				if previewDeps, err := h.pg.GetDeploymentsByRepoBranch(repoFull, branch); err == nil && len(previewDeps) == 0 {
-					// Create new preview deployment
-					now := time.Now()
-					previewDep := Deployment{
-						ID:        GenerateID(),
-						OrgID:     mainDep.OrgID,
-						Name:      fmt.Sprintf("%s (PR: %s)", mainDep.Name, branch),
-						Repo:      repoFull,
-						Branch:    branch,
-						Slug:      previewSlug,
-						Status:    "queued",
-						Framework: mainDep.Framework,
-						CreatedAt: now,
-						UpdatedAt: now,
-					}
-					
-					if err := h.pg.CreateDeployment(previewDep); err == nil {
-						// Enqueue preview deployment job
-						shaPrefix := sha
-						if len(shaPrefix) > 8 {
-							shaPrefix = shaPrefix[:8]
-						}
-						jobID := fmt.Sprintf("preview-%s-%s", previewDep.ID, shaPrefix)
-						
-						payload, _ := json.Marshal(DeployPayload{
-							JobID:        jobID,
-							DeploymentID: previewDep.ID,
-							OrgID:        previewDep.OrgID,
-							Repo:         repoFull,
-							Branch:       branch,
-							CommitSHA:    sha,
-							Slug:         previewSlug,
-							Pusher:       push.Pusher.Name,
-							Framework:    mainDep.Framework,
-							IsPreview:    true,
-						})
-						
-						job := Job{
-							ID: jobID, OrgID: previewDep.OrgID, Type: "git_deploy",
-							Payload: payload, Status: StatusPending, MaxRetries: 3,
-							CreatedAt: now, UpdatedAt: now,
-						}
-						_ = h.store.Save(job)
-						_ = h.queue.Push(job)
-					}
-				}
-			}
-		}
 	}
 
-	// 6. Fallback: no Postgres or no registered deployments — enqueue a generic
-	//    job derived from the repo name so the pipeline still runs.
-	if len(matchedIDs) == 0 {
+	// Fallback: if no deployments matched, use the installation org to trigger a generic job.
+	if len(matchedIDs) == 0 && orgID != "" {
 		repoSlug := strings.ToLower(strings.ReplaceAll(repoFull, "/", "-"))
 		shaPrefix := sha
 		if len(shaPrefix) > 8 {
@@ -220,12 +233,12 @@ func (h *GitHubWebhookHandler) ServeHTTP(w http.ResponseWriter, r *http.Request)
 		jobID := fmt.Sprintf("deploy-%s-%s", repoSlug, shaPrefix)
 		if _, err := h.store.GetByID(jobID); err != nil {
 			payload, _ := json.Marshal(DeployPayload{
-				JobID: jobID, Repo: repoFull, Branch: branch,
+				JobID: jobID, OrgID: orgID, Repo: repoFull, Branch: branch,
 				CommitSHA: sha, Pusher: push.Pusher.Name,
 			})
 			now := time.Now()
 			job := Job{
-				ID: jobID, Type: "git_deploy", Payload: payload,
+				ID: jobID, OrgID: orgID, Type: "git_deploy", Payload: payload,
 				Status: StatusPending, MaxRetries: 3,
 				CreatedAt: now, UpdatedAt: now,
 			}
@@ -235,8 +248,115 @@ func (h *GitHubWebhookHandler) ServeHTTP(w http.ResponseWriter, r *http.Request)
 		}
 	}
 
-	// Return immediately — the deploy pipeline runs asynchronously.
 	writeJSON(w, http.StatusAccepted, map[string]any{"job_ids": matchedIDs})
+}
+
+func (h *GitHubWebhookHandler) handlePullRequest(w http.ResponseWriter, pr githubPullRequestPayload) {
+	if pr.Action != "opened" && pr.Action != "synchronize" && pr.Action != "reopened" {
+		w.WriteHeader(http.StatusOK)
+		return
+	}
+	if h.pg == nil {
+		w.WriteHeader(http.StatusOK)
+		return
+	}
+
+	repoFull := pr.Repository.FullName
+	branch := pr.PullRequest.Head.Ref
+	sha := pr.PullRequest.Head.SHA
+	baseBranch := pr.PullRequest.Base.Ref
+	prNumber := pr.Number
+
+	mainDeps, err := h.pg.GetDeploymentsByRepoBranch(repoFull, baseBranch)
+	if err != nil || len(mainDeps) == 0 {
+		mainDeps, _ = h.pg.GetDeploymentsByRepoBranch(repoFull, "main")
+	}
+	if err != nil || len(mainDeps) == 0 {
+		w.WriteHeader(http.StatusOK)
+		return
+	}
+	mainDep := mainDeps[0]
+	previewSlug := fmt.Sprintf("%s-pr-%d", mainDep.Slug, prNumber)
+
+	var previewDeps []Deployment
+	if ex, _ := h.pg.GetDeploymentsByRepoBranch(repoFull, branch); err == nil {
+		previewDeps = ex
+	}
+
+	now := time.Now()
+	var previewDep *Deployment
+	if len(previewDeps) == 0 {
+		dep := Deployment{
+			ID:        GenerateID(),
+			OrgID:     mainDep.OrgID,
+			Name:      fmt.Sprintf("%s (PR #%d)", mainDep.Name, prNumber),
+			Repo:      repoFull,
+			Branch:    branch,
+			Slug:      previewSlug,
+			Status:    "queued",
+			Framework: mainDep.Framework,
+			CreatedAt: now,
+			UpdatedAt: now,
+		}
+		if err := h.pg.CreateDeployment(dep); err != nil {
+			writeErr(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		previewDep = &dep
+	} else {
+		previewDep = &previewDeps[0]
+		_ = h.pg.UpdateDeploymentStatus(previewDep.ID, "queued", "", "")
+	}
+
+	shaPrefix := sha
+	if len(shaPrefix) > 8 {
+		shaPrefix = shaPrefix[:8]
+	}
+	jobID := fmt.Sprintf("preview-%s-%s", previewDep.ID, shaPrefix)
+	if _, err := h.store.GetByID(jobID); err == nil {
+		writeJSON(w, http.StatusAccepted, map[string]any{"job_ids": []string{jobID}})
+		return
+	}
+	payload, _ := json.Marshal(DeployPayload{
+		JobID:        jobID,
+		DeploymentID: previewDep.ID,
+		OrgID:        mainDep.OrgID,
+		Repo:         repoFull,
+		Branch:       branch,
+		CommitSHA:    sha,
+		Slug:         previewSlug,
+		Pusher:       "",
+		Framework:    mainDep.Framework,
+		IsPreview:    true,
+		PRNumber:     prNumber,
+	})
+	job := Job{
+		ID: jobID, OrgID: mainDep.OrgID, Type: "git_deploy",
+		Payload: payload, Status: StatusPending, MaxRetries: 3,
+		CreatedAt: now, UpdatedAt: now,
+	}
+	_ = h.store.Save(job)
+	_ = h.queue.Push(job)
+	writeJSON(w, http.StatusAccepted, map[string]any{"job_ids": []string{jobID}})
+}
+
+func (h *GitHubWebhookHandler) handleInstallation(w http.ResponseWriter, inst githubInstallationPayload) {
+	if inst.Action != "created" && inst.Action != "added" {
+		w.WriteHeader(http.StatusOK)
+		return
+	}
+	if pg, ok := h.pg.(interface {
+		GetGitHubAppInstallationByAccount(login string) (*GitHubAppInstallation, error)
+		CreateGitHubAppInstallation(inst *GitHubAppInstallation) error
+	}); ok {
+		existing, _ := pg.GetGitHubAppInstallationByAccount(inst.Installation.Account.Login)
+		if existing != nil {
+			existing.InstallationID = inst.Installation.ID
+			existing.UpdatedAt = time.Now()
+			_ = pg.CreateGitHubAppInstallation(existing)
+		}
+	}
+	w.WriteHeader(http.StatusOK)
 }
 
 // verifyGitHubSignature returns nil when sigHeader is a valid HMAC-SHA256 of

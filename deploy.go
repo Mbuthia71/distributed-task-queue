@@ -450,6 +450,29 @@ CMD ["python", "app.py"]
 // serveDir is the root where built Vite apps are written so nginx can pick them up.
 const serveDir = "/var/deployments"
 
+// resolveGitHubTokens returns the repo token (customer checkout) and dispatch token
+// (runner workflow trigger). It prefers the GitHub App installation for the org,
+// falling back to GITHUB_TOKEN for both.
+func resolveGitHubTokens(pg *PostgresStore, orgID string) (repoToken, dispatchToken string, err error) {
+	dispatchToken = os.Getenv("GITHUB_TOKEN")
+	repoToken = dispatchToken
+	if pg != nil && orgID != "" {
+		if inst, _ := pg.GetGitHubAppInstallation(orgID); inst != nil {
+			gh := NewGitHubApp()
+			if t, e := gh.GetInstallationToken(inst.InstallationID); e == nil && t != "" {
+				repoToken = t
+			}
+		}
+	}
+	if repoToken == "" {
+		return "", "", fmt.Errorf("no github token available: set GITHUB_TOKEN or configure the GitHub App")
+	}
+	if dispatchToken == "" {
+		dispatchToken = repoToken
+	}
+	return
+}
+
 // NewViteDeployHandler returns a HandlerFunc that clones a GitHub repo,
 // builds it with Node/Vite (npm ci + npm run build), injects any Supabase
 // integration env vars, and writes the dist/ output to
@@ -466,9 +489,9 @@ func NewViteDeployHandler(pg *PostgresStore, hub ...*DeploymentLogHub) HandlerFu
 			return fmt.Errorf("decode deploy payload: %w", err)
 		}
 
-		token := os.Getenv("GITHUB_TOKEN")
-		if token == "" {
-			return fmt.Errorf("GITHUB_TOKEN env variable not set")
+		repoToken, dispatchToken, err := resolveGitHubTokens(pg, dp.OrgID)
+		if err != nil {
+			return err
 		}
 
 		logf := func(msg string) {
@@ -517,7 +540,7 @@ func NewViteDeployHandler(pg *PostgresStore, hub ...*DeploymentLogHub) HandlerFu
 		if branch == "" {
 			branch = "main"
 		}
-		cloneURL := fmt.Sprintf("https://x-access-token:%s@github.com/%s.git", token, dp.Repo)
+		cloneURL := fmt.Sprintf("https://x-access-token:%s@github.com/%s.git", repoToken, dp.Repo)
 		logf(fmt.Sprintf("Cloning %s @ %s ...", dp.Repo, branch))
 		cloneOut, err := runCapture("", "git", "clone", "--depth", "1", "--branch", branch, cloneURL, dir)
 		if err != nil {
@@ -539,10 +562,10 @@ func NewViteDeployHandler(pg *PostgresStore, hub ...*DeploymentLogHub) HandlerFu
 			logf(fmt.Sprintf("Detected framework: %s", fw))
 		}
 
-		// 4 & 5. Build — GitHub Actions is the DEFAULT when GITHUB_TOKEN is set.
+		// 4 & 5. Build — GitHub Actions is the DEFAULT when a dispatch token is available.
 		// Set BUILD_MODE=local to force an on-VPS npm build (not recommended for heavy frameworks).
 		buildMode := os.Getenv("BUILD_MODE")
-		useGitHub := token != "" && buildMode != "local"
+		useGitHub := dispatchToken != "" && buildMode != "local"
 
 		// Python, Go, and SSR frameworks (TanStack Start, Nuxt, Next.js SSR) use
 		// container-based deployment. When GitHub Actions is available, route
@@ -611,7 +634,7 @@ func NewViteDeployHandler(pg *PostgresStore, hub ...*DeploymentLogHub) HandlerFu
 					}
 				}
 			}
-			builder, err := NewGitHubActionsBuilder(token, dp.Repo, branch, "", fw, plainVars, logf)
+			builder, err := NewGitHubActionsBuilder(dispatchToken, repoToken, dp.Repo, branch, "", fw, plainVars, logf)
 			if err != nil {
 				return fail(fmt.Errorf("github builder: %w", err))
 			}

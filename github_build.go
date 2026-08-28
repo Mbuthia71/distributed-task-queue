@@ -33,7 +33,8 @@ type GitHubBuildResult struct {
 // GitHubActionsBuilder offloads Node.js builds to GitHub Actions and downloads
 // the resulting artifact instead of building locally (keeps VPS RAM negligible).
 type GitHubActionsBuilder struct {
-	token            string
+	dispatchToken    string // token that dispatches the runner workflow
+	repoToken        string // token that checks out the customer repository
 	owner            string
 	repo             string
 	branch           string // source branch to build from
@@ -73,13 +74,16 @@ func retryWithBackoff(maxRetries int, initialDelay, maxDelay time.Duration, fn f
 }
 
 // NewGitHubActionsBuilder constructs a builder from a "owner/repo" string.
-func NewGitHubActionsBuilder(token, ownerRepo, branch, subdirectory string, fw FrameworkType, envVars map[string]string, logf func(string)) (*GitHubActionsBuilder, error) {
+// dispatchToken is used to trigger the Savannah runner workflow;
+// repoToken is used by the runner to check out the customer repository.
+func NewGitHubActionsBuilder(dispatchToken, repoToken, ownerRepo, branch, subdirectory string, fw FrameworkType, envVars map[string]string, logf func(string)) (*GitHubActionsBuilder, error) {
 	parts := strings.SplitN(ownerRepo, "/", 2)
 	if len(parts) != 2 {
 		return nil, fmt.Errorf("invalid repo format: %s", ownerRepo)
 	}
 	return &GitHubActionsBuilder{
-		token:          token,
+		dispatchToken:  dispatchToken,
+		repoToken:      repoToken,
 		owner:          parts[0],
 		repo:           parts[1],
 		branch:         branch,
@@ -229,6 +233,7 @@ func (b *GitHubActionsBuilder) dispatchWorkflow() error {
 			"target_branch": b.branch,
 			"build_mode":    buildMode,
 			"root_dir":      rootDir,
+			"repo_token":    b.repoToken,
 		}
 
 		// Pass stack environment variables as JSON so the runner can inject them
@@ -577,7 +582,7 @@ func (b *GitHubActionsBuilder) deleteR2Artifact(runID int64) {
 func (b *GitHubActionsBuilder) ghGet(url string, out interface{}) error {
 	return retryWithBackoff(3, 1*time.Second, 10*time.Second, func() error {
 		req, _ := http.NewRequest("GET", url, nil)
-		req.Header.Set("Authorization", "token "+b.token)
+		req.Header.Set("Authorization", "token "+b.dispatchToken)
 		req.Header.Set("Accept", "application/vnd.github+json")
 		req.Header.Set("Accept-Encoding", "identity")
 		req.Header.Set("User-Agent", "Savannah-Cloud/1.0")
@@ -603,7 +608,7 @@ func (b *GitHubActionsBuilder) ghPost(url string, body interface{}, out interfac
 			return err
 		}
 		req, _ := http.NewRequest("POST", url, bytes.NewReader(raw))
-		authHeader := "Bearer " + b.token
+		authHeader := "Bearer " + b.dispatchToken
 		req.Header.Set("Authorization", authHeader)
 		req.Header.Set("Accept", "application/vnd.github+json")
 		req.Header.Set("Content-Type", "application/json")

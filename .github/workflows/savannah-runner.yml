@@ -46,6 +46,10 @@ on:
         description: "JSON-encoded environment variables for the build"
         required: false
         default: "{}"
+      repo_token:
+        description: "GitHub App installation token to check out the customer repository"
+        required: false
+        default: ""
       start_command:
         description: "override the container start command for nixpacks builds"
         required: false
@@ -60,7 +64,7 @@ jobs:
         with:
           repository: ${{ inputs.target_repo }}
           ref: ${{ inputs.target_branch }}
-          token: ${{ secrets.BUILD_PAT }}
+          token: ${{ inputs.repo_token != '' && inputs.repo_token || secrets.BUILD_PAT }}
           path: repo
 
       - name: Checkout runner scripts

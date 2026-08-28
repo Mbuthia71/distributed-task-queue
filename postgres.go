@@ -315,6 +315,23 @@ INSERT INTO plans (id, name, price_cents, currency, quotas, features) VALUES
   ('scale','Scale',950000,'KES','{"build_minutes":5000,"bandwidth_gb":1024,"deployments":100,"seats":10,"custom_domains":20,"sms_count":0,"email_count":100000}','["No Savannah badge","100 deployments","5,000 build minutes","1 TB bandwidth","10 seats","20 custom domains","Priority support"]')
   ON CONFLICT (id) DO NOTHING;
 
+CREATE TABLE IF NOT EXISTS github_app_installations (
+    id                TEXT PRIMARY KEY,
+    org_id            TEXT NOT NULL REFERENCES orgs(id),
+    account_login     TEXT NOT NULL,
+    account_id        BIGINT,
+    installation_id   BIGINT NOT NULL,
+    created_at        TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at        TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    UNIQUE (org_id)
+);
+
+CREATE TABLE IF NOT EXISTS github_app_state (
+    state      TEXT PRIMARY KEY,
+    org_id     TEXT NOT NULL REFERENCES orgs(id),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
 CREATE TABLE IF NOT EXISTS billing_transactions (
     id                TEXT PRIMARY KEY,
     org_id            TEXT NOT NULL REFERENCES orgs(id),
@@ -1062,6 +1079,87 @@ func (s *PostgresStore) GetPlan(planID string) (*BillingPlan, error) {
 	_ = json.Unmarshal([]byte(quotas), &p.Quotas)
 	_ = json.Unmarshal([]byte(features), &p.Features)
 	return &p, nil
+}
+
+// ---------------------------------------------------------------------------
+// GitHub App
+// ---------------------------------------------------------------------------
+
+type GitHubAppInstallation struct {
+	ID             string    `json:"id"`
+	OrgID          string    `json:"org_id"`
+	AccountLogin   string    `json:"account_login"`
+	AccountID      int64     `json:"account_id"`
+	InstallationID int64     `json:"installation_id"`
+	CreatedAt      time.Time `json:"created_at"`
+	UpdatedAt      time.Time `json:"updated_at"`
+}
+
+type GitHubAppState struct {
+	State     string    `json:"state"`
+	OrgID     string    `json:"org_id"`
+	CreatedAt time.Time `json:"created_at"`
+}
+
+func (s *PostgresStore) CreateGitHubAppInstallation(inst *GitHubAppInstallation) error {
+	_, err := s.db.Exec(`
+		INSERT INTO github_app_installations (id, org_id, account_login, account_id, installation_id, created_at, updated_at)
+		VALUES ($1, $2, $3, $4, $5, $6, $7)
+		ON CONFLICT (org_id) DO UPDATE
+		  SET account_login=$3, account_id=$4, installation_id=$5, updated_at=$7`,
+		inst.ID, inst.OrgID, inst.AccountLogin, inst.AccountID, inst.InstallationID, inst.CreatedAt, inst.UpdatedAt)
+	return err
+}
+
+func (s *PostgresStore) GetGitHubAppInstallation(orgID string) (*GitHubAppInstallation, error) {
+	var inst GitHubAppInstallation
+	err := s.db.QueryRow(`
+		SELECT id, org_id, account_login, account_id, installation_id, created_at, updated_at
+		FROM github_app_installations WHERE org_id=$1`, orgID,
+	).Scan(&inst.ID, &inst.OrgID, &inst.AccountLogin, &inst.AccountID, &inst.InstallationID, &inst.CreatedAt, &inst.UpdatedAt)
+	if err == sql.ErrNoRows {
+		return nil, nil
+	}
+	return &inst, err
+}
+
+func (s *PostgresStore) GetGitHubAppInstallationByAccount(login string) (*GitHubAppInstallation, error) {
+	var inst GitHubAppInstallation
+	err := s.db.QueryRow(`
+		SELECT id, org_id, account_login, account_id, installation_id, created_at, updated_at
+		FROM github_app_installations WHERE account_login=$1`, login,
+	).Scan(&inst.ID, &inst.OrgID, &inst.AccountLogin, &inst.AccountID, &inst.InstallationID, &inst.CreatedAt, &inst.UpdatedAt)
+	if err == sql.ErrNoRows {
+		return nil, nil
+	}
+	return &inst, err
+}
+
+func (s *PostgresStore) CreateGitHubAppState(st *GitHubAppState) error {
+	_, err := s.db.Exec(`
+		INSERT INTO github_app_state (state, org_id, created_at)
+		VALUES ($1, $2, $3)
+		ON CONFLICT (state) DO UPDATE
+		  SET org_id=$2, created_at=$3`,
+		st.State, st.OrgID, st.CreatedAt)
+	return err
+}
+
+func (s *PostgresStore) GetGitHubAppState(state string) (*GitHubAppState, error) {
+	var st GitHubAppState
+	err := s.db.QueryRow(`
+		SELECT state, org_id, created_at
+		FROM github_app_state WHERE state=$1`, state,
+	).Scan(&st.State, &st.OrgID, &st.CreatedAt)
+	if err == sql.ErrNoRows {
+		return nil, nil
+	}
+	return &st, err
+}
+
+func (s *PostgresStore) DeleteGitHubAppState(state string) error {
+	_, err := s.db.Exec(`DELETE FROM github_app_state WHERE state=$1`, state)
+	return err
 }
 
 func (s *PostgresStore) AddToWallet(ctx context.Context, orgID string, cents int, ref string) error {

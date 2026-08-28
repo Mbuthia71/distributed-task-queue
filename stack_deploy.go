@@ -36,9 +36,9 @@ func NewStackDeployHandler(pg *PostgresStore, hub ...*DeploymentLogHub) HandlerF
 			return fmt.Errorf("decode stack deploy payload: %w", err)
 		}
 
-		token := os.Getenv("GITHUB_TOKEN")
-		if token == "" {
-			return fmt.Errorf("GITHUB_TOKEN env variable not set")
+		repoToken, dispatchToken, err := resolveGitHubTokens(pg, sp.OrgID)
+		if err != nil {
+			return err
 		}
 
 		logf := func(msg string) {
@@ -106,7 +106,7 @@ func NewStackDeployHandler(pg *PostgresStore, hub ...*DeploymentLogHub) HandlerF
 			branch = "main"
 		}
 
-		builder, err := NewGitHubActionsBuilder(token, svc.Repo, branch, svc.Subdirectory, svc.Framework, svc.EnvVars, logf)
+		builder, err := NewGitHubActionsBuilder(dispatchToken, repoToken, svc.Repo, branch, svc.Subdirectory, svc.Framework, svc.EnvVars, logf)
 		if err != nil {
 			logf(fmt.Sprintf("service %s: builder error: %v", svc.Name, err))
 			_ = pg.UpdateStackServiceStatus(svc.ID, "failed", "", 0)
