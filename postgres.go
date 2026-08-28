@@ -597,6 +597,7 @@ func scanJob(s scanner) (Job, error) {
 // --- TenantStore implementation -------------------------------------------
 
 func (s *PostgresStore) CreateOrg(org Org) error {
+	deriveOrgNameservers(&org)
 	_, err := s.db.Exec(
 		`INSERT INTO orgs (id, name, slug, remove_branding, ns1_host, ns2_host, created_at) VALUES ($1,$2,$3,$4,$5,$6,$7)`,
 		org.ID, org.Name, org.Slug, org.RemoveBranding, org.NS1Host, org.NS2Host, org.CreatedAt,
@@ -611,6 +612,7 @@ func (s *PostgresStore) GetOrgBySlug(slug string) (Org, error) {
 	if err == sql.ErrNoRows {
 		return o, ErrJobNotFound
 	}
+	deriveOrgNameservers(&o)
 	return o, err
 }
 
@@ -733,7 +735,20 @@ func (s *PostgresStore) GetOrgByID(id string) (Org, error) {
 	if err == sql.ErrNoRows {
 		return o, ErrJobNotFound
 	}
+	deriveOrgNameservers(&o)
 	return o, err
+}
+
+func deriveOrgNameservers(o *Org) {
+	if o.Slug == "" {
+		return
+	}
+	if o.NS1Host == "" || o.NS1Host == NS1Host || o.NS1Host == NS1IP {
+		o.NS1Host = "ns1-" + o.Slug + ".savannahcloud.com"
+	}
+	if o.NS2Host == "" || o.NS2Host == NS2Host || o.NS2Host == NS2IP {
+		o.NS2Host = "ns2-" + o.Slug + ".savannahcloud.com"
+	}
 }
 
 func (s *PostgresStore) UpdateOrgEmailDomain(orgID, domain string, verified bool) error {
@@ -766,6 +781,7 @@ func (s *PostgresStore) ListOrgs(ctx context.Context) ([]Org, error) {
 		if err := rows.Scan(&o.ID, &o.Name, &o.Slug, &o.RemoveBranding, &o.EmailDomain, &o.EmailDomainVerified, &o.NS1Host, &o.NS2Host, &o.CreatedAt); err != nil {
 			return nil, err
 		}
+		deriveOrgNameservers(&o)
 		orgs = append(orgs, o)
 	}
 	if orgs == nil {

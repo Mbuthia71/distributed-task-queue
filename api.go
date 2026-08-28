@@ -849,12 +849,12 @@ func (s *Server) handleInvite(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	appURL := os.Getenv("APP_URL")
-	if appURL == "" {
-		appURL = "http://localhost:5173"
+	consoleURL := os.Getenv("CONSOLE_URL")
+	if consoleURL == "" {
+		consoleURL = "https://console.savannahcloud.com"
 	}
 	writeJSON(w, http.StatusCreated, map[string]any{
-		"invite_url": appURL + "/join?token=" + invToken,
+		"invite_url": consoleURL + "/join?token=" + invToken,
 		"email":      body.Email,
 		"expires_at": inv.ExpiresAt,
 	})
