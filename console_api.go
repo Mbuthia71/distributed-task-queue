@@ -45,6 +45,7 @@ type consoleDomain struct {
 	SSLStatus     string `json:"sslStatus"`
 	LinkedProject string `json:"linkedProject"`
 	AddedAt       string `json:"addedAt"`
+	Warning       string `json:"warning,omitempty"`
 }
 
 type consoleAPIKey struct {
@@ -445,8 +446,13 @@ func (s *Server) handleConsoleAddDomain(w http.ResponseWriter, r *http.Request) 
 	}
 	if s.pdns.available() {
 		if err := s.pdns.CreateZone(d.Zone); err != nil {
-			_ = pg.DeleteCustomDomain(claims.OrgID, hostname)
-			writeErr(w, http.StatusInternalServerError, "failed to create DNS zone: "+err.Error())
+			// Keep the domain record but mark DNS as not delegated so the user
+			// can retry once PowerDNS is reachable; do not crash the console.
+			d.DNSDelegated = false
+			_ = pg.UpdateCustomDomain(claims.OrgID, hostname, false, false)
+			project := mapConsoleDomain(d)
+			project.Warning = "PowerDNS is currently unreachable; the domain was saved but DNS was not delegated. Retry later."
+			writeJSON(w, http.StatusCreated, project)
 			return
 		}
 	}
