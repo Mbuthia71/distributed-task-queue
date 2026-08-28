@@ -5,7 +5,8 @@
 export const API_BASE_URL: string = (() => {
   const raw = (import.meta.env["VITE_API_BASE_URL"] as string | undefined) ?? "";
   if (!raw) return "";
-  return raw.replace(/\/+$/, "") + "/api";
+  const base = raw.replace(/\/+$/, "");
+  return base.endsWith("/api") ? base : `${base}/api`;
 })();
 
 /** True once a real API base URL is configured — until then services return mock fixtures. */
