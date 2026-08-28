@@ -17,6 +17,7 @@ import {
 import { SurfaceCard } from "@/components/Card";
 import { StatusPill } from "@/components/StatusPill";
 import { useApiData } from "@/hooks/useApiData";
+import { type ApiKey } from "@/lib/api";
 import {
   getConsoleOrg,
   getNameservers,
@@ -28,7 +29,6 @@ import {
   inviteMember,
   removeMember,
   type ConsoleOrg,
-  type ApiKey,
   type OrgMember,
 } from "@/lib/services";
 

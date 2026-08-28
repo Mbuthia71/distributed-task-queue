@@ -190,7 +190,7 @@ function AuthPage() {
                 autoComplete="email"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
-                placeholder="admin@savannahcloud.com"
+                placeholder="you@example.com"
                 className="neu-inset h-12 w-full pl-11 pr-4 text-sm text-foreground placeholder:text-muted-foreground focus:outline-none"
               />
             </div>

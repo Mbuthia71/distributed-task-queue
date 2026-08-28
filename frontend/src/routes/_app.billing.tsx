@@ -265,9 +265,9 @@ function BillingPage() {
               <button
                 onClick={handleToggleBranding}
                 disabled={brandingLoading}
-                className={`neu-soft inline-flex min-w-[4.5rem] items-center justify-center rounded-full px-4 py-2 text-sm font-medium transition-colors ${org.remove_branding ? "bg-primary text-primary-foreground" : "text-foreground"}`}
+                className={`neu-soft inline-flex min-w-[4.5rem] items-center justify-center rounded-full px-4 py-2 text-sm font-medium transition-colors ${(org ?? emptyOrg).remove_branding ? "bg-primary text-primary-foreground" : "text-foreground"}`}
               >
-                {brandingLoading ? <Loader2 className="size-4 animate-spin" /> : org.remove_branding ? "On" : "Off"}
+                {brandingLoading ? <Loader2 className="size-4 animate-spin" /> : (org ?? emptyOrg).remove_branding ? "On" : "Off"}
               </button>
             </div>
           </div>
@@ -281,10 +281,10 @@ function BillingPage() {
               </button>
             </div>
             <div className="space-y-1">
-              {billing.transactions.length === 0 ? (
+              {billing.transactions?.length === 0 ? (
                 <p className="px-2 py-6 text-center text-sm text-muted-foreground">No charges yet.</p>
               ) : (
-                billing.transactions.map((t, i) => {
+                (billing.transactions ?? []).map((t, i) => {
                   const Icon = txIcons[i % txIcons.length];
                   return (
                     <div
@@ -469,14 +469,14 @@ function BillingPage() {
               </tr>
             </thead>
             <tbody>
-              {billing.invoices.length === 0 && (
+              {billing.invoices?.length === 0 && (
                 <tr>
                   <td colSpan={5} className="px-6 py-8 text-center text-sm text-muted-foreground">
                     No invoices yet.
                   </td>
                 </tr>
               )}
-              {billing.invoices.map((inv) => (
+              {(billing.invoices ?? []).map((inv) => (
                 <tr key={inv.id} className="border-b border-border/60 last:border-0">
                   <td className="px-6 py-4 font-medium text-foreground">{inv.period}</td>
                   <td className="px-6 py-4 text-xs text-muted-foreground">{formatDate(inv.issuedAt)}</td>

@@ -209,7 +209,10 @@ func (s *Server) routes() {
 
 	// DNS / Domains (public nameservers info + authenticated record mgmt)
 	s.mux.HandleFunc("GET /dns/nameservers", sm(s.handleGetNameservers))
-	s.mux.HandleFunc("GET /dns", sm(s.handleListAllDNSRecords))
+	s.mux.HandleFunc("GET /api/dns/nameservers", sm(s.handleGetNameservers))
+	s.mux.HandleFunc("GET /api/console/org", sm(s.handleConsoleOrg))
+
+	s.mux.HandleFunc("GET /infrastructure", sm(s.handleConsoleInfrastructure))
 	s.mux.HandleFunc("GET /dns/zones", sm(s.handleListDNSZones))
 	s.mux.HandleFunc("POST /dns/zones", sm(s.handleCreateDNSZone))
 	s.mux.HandleFunc("DELETE /dns/zones/{hostname}", sm(s.handleDeleteDNSZone))
