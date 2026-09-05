@@ -157,33 +157,21 @@ server {
 `, domain, certPath, keyPath, locationBlock, apiBlock)
 
 	configPath := fmt.Sprintf("/etc/nginx/sites-available/%s-ssl.conf", domain)
-	
-	// Write nginx config
-	cmd := exec.Command("sh", "-c", fmt.Sprintf("echo '%s' > %s", nginxConfig, configPath))
-	output, err := cmd.CombinedOutput()
-	if err != nil {
-		return fmt.Errorf("failed to write nginx config: %w, output: %s", err, string(output))
-	}
+	enabledPath := fmt.Sprintf("/etc/nginx/sites-enabled/%s-ssl.conf", domain)
 
-	// Enable the site
-	cmd = exec.Command("ln", "-sf", configPath, fmt.Sprintf("/etc/nginx/sites-enabled/%s-ssl.conf", domain))
-	_, err = cmd.CombinedOutput()
-	if err != nil {
+	// These must run against the host: nginx lives on the host, not in the app
+	// container. Running `nginx -t` locally always failed with
+	// "executable file not found in $PATH", leaving custom domains unrouted.
+	// writeHostNginxConfig also avoids the quoting corruption that
+	// `echo '<config>'` caused whenever the config contained a single quote.
+	if err := writeHostNginxConfig(configPath, nginxConfig); err != nil {
+		return fmt.Errorf("failed to write nginx config: %w", err)
+	}
+	if err := symlinkHostNginxConfig(configPath, enabledPath); err != nil {
 		return fmt.Errorf("failed to enable nginx site: %w", err)
 	}
-
-	// Test nginx config
-	cmd = exec.Command("nginx", "-t")
-	output, err = cmd.CombinedOutput()
-	if err != nil {
-		return fmt.Errorf("nginx config test failed: %w, output: %s", err, string(output))
-	}
-
-	// Reload nginx
-	cmd = exec.Command("nginx", "-s", "reload")
-	_, err = cmd.CombinedOutput()
-	if err != nil {
-		return fmt.Errorf("failed to reload nginx: %w", err)
+	if err := hostNginxReload(); err != nil {
+		return fmt.Errorf("failed to reload nginx for %s: %w", domain, err)
 	}
 
 	return nil
@@ -191,17 +179,15 @@ server {
 
 // RemoveSSL removes SSL configuration for a domain
 func (sm *SSLManager) RemoveSSL(domain string) error {
-	// Remove nginx SSL config
-	configPath := fmt.Sprintf("/etc/nginx/sites-enabled/%s-ssl.conf", domain)
-	cmd := exec.Command("rm", "-f", configPath)
-	_, _ = cmd.CombinedOutput()
+	// Remove the nginx SSL config from the host, not from this container.
+	_, _ = runCapture("", "docker", "run", "--rm", "-v", "/etc/nginx:/etc/nginx", "alpine", "sh", "-c",
+		fmt.Sprintf("rm -f /etc/nginx/sites-enabled/%s-ssl.conf /etc/nginx/sites-available/%s-ssl.conf", domain, domain))
 
-	// Reload nginx
-	cmd = exec.Command("nginx", "-s", "reload")
-	_, _ = cmd.CombinedOutput()
+	// Reload nginx on the host
+	_ = hostNginxReload()
 
 	// Revoke certificate (optional)
-	cmd = exec.Command("certbot", "delete", "--cert-name", domain, "--non-interactive")
+	cmd := exec.Command("certbot", "delete", "--cert-name", domain, "--non-interactive")
 	_, _ = cmd.CombinedOutput()
 
 	return nil

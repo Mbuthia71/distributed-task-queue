@@ -25,7 +25,7 @@ import (
 type GitHubBuildResult struct {
 	DistDir      string // For static builds: path to extracted dist directory.
 	ImageTarPath string // For docker builds: path to the docker image tar file (legacy).
-	ImageName    string // For docker builds: loaded image tag (e.g. riftcloud-build:latest).
+	ImageName    string // For docker builds: unique loaded image tag (savannah-<slug>:<runID>).
 	TempDir      string // Temp directory to clean up after docker load
 	BuildMode    string // "static" or "docker"
 }
@@ -44,6 +44,13 @@ type GitHubActionsBuilder struct {
 	logf             func(string)
 	buildMode        string // "static" or "docker", set during dispatchWorkflow
 	customBuildCmd   string // custom build command override
+	imageSlug        string // names the unique image tag; defaults to the repo name
+}
+
+// SetImageSlug overrides the slug used to build the unique Docker image tag.
+// Callers should pass the deployment/stack-service slug so the tag is traceable.
+func (b *GitHubActionsBuilder) SetImageSlug(slug string) {
+	b.imageSlug = slug
 }
 
 // retryWithBackoff executes a function with exponential backoff retry.
@@ -559,6 +566,32 @@ func (b *GitHubActionsBuilder) loadDockerImageFromR2(runID int64) (string, error
 	})
 	if err != nil {
 		return "", err
+	}
+
+	// The runner workflow tags every build "riftcloud-build:latest", which is a
+	// single shared tag on this host. Two projects building in sequence would
+	// overwrite each other and a deploy could start a completely unrelated app.
+	// Immediately retag to something unique and drop the shared tag.
+	slug := b.imageSlug
+	if slug == "" {
+		slug = b.repo
+	}
+	unique := uniqueImageTag(slug, runID)
+	if unique != imageName {
+		if tagOut, err := runCapture("", "docker", "tag", imageName, unique); err != nil {
+			return "", fmt.Errorf("retag %s -> %s: %w\noutput: %s", imageName, unique, err, tagOut)
+		}
+		// Untag the shared name so a later deploy cannot resolve a stale image
+		// through it. The image data survives via the unique tag.
+		if strings.HasPrefix(imageName, "riftcloud-build:") {
+			_, _ = runCapture("", "docker", "rmi", imageName)
+		}
+		b.logf(fmt.Sprintf("Retagged build image %s -> %s", imageName, unique))
+		imageName = unique
+	}
+
+	if !imageExistsLocally(imageName) {
+		return "", fmt.Errorf("image %s missing after docker load", imageName)
 	}
 	return imageName, nil
 }

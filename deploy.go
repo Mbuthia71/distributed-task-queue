@@ -638,16 +638,19 @@ func NewViteDeployHandler(pg *PostgresStore, hub ...*DeploymentLogHub) HandlerFu
 			if err != nil {
 				return fail(fmt.Errorf("github builder: %w", err))
 			}
-			buildResult, err := builder.Build()
-			if err != nil {
-				return fail(fmt.Errorf("github actions build: %w", err))
-			}
-
 			// Branch on build mode: static vs docker
 			slug := dp.Slug
 			if slug == "" {
 				parts := strings.Split(dp.Repo, "/")
 				slug = strings.ToLower(parts[len(parts)-1])
+			}
+			// Tag the built image per project so deploys of different projects
+			// cannot overwrite each other's image on this host.
+			builder.SetImageSlug(slug)
+
+			buildResult, err := builder.Build()
+			if err != nil {
+				return fail(fmt.Errorf("github actions build: %w", err))
 			}
 			destHost := slug + ".savannahcloud.com"
 			if customDomain != "" {
@@ -663,6 +666,12 @@ func NewViteDeployHandler(pg *PostgresStore, hub ...*DeploymentLogHub) HandlerFu
 				imageName := buildResult.ImageName
 				if imageName == "" {
 					return fail(fmt.Errorf("no image name returned from build"))
+				}
+				// Refuse to deploy against an image that is not actually present.
+				// Without this the deploy would fall through to whatever stale tag
+				// existed on the host and silently run the wrong application.
+				if !imageExistsLocally(imageName) {
+					return fail(fmt.Errorf("build image %s not present on host; aborting instead of running a stale image", imageName))
 				}
 				logf(fmt.Sprintf("Docker image ready: %s", imageName))
 
@@ -687,6 +696,7 @@ func NewViteDeployHandler(pg *PostgresStore, hub ...*DeploymentLogHub) HandlerFu
 
 				// Provision PostgreSQL database if needed
 				dbProvisioner := NewDatabaseProvisioner(pg, logf)
+				needsPostgresNetwork := false
 				if dbProvisioner.NeedsDatabase(fw, dp.EnvVars, false) {
 					logf("Deployment requires PostgreSQL database, provisioning...")
 					databaseURL, err := dbProvisioner.ProvisionDatabase(context.Background(), dp.DeploymentID, slug)
@@ -699,17 +709,21 @@ func NewViteDeployHandler(pg *PostgresStore, hub ...*DeploymentLogHub) HandlerFu
 						dp.EnvVars = make(map[string]string)
 					}
 					dp.EnvVars["DATABASE_URL"] = databaseURL
+					needsPostgresNetwork = true
 					logf("DATABASE_URL injected into container environment")
 				}
 
-				// Stop existing container if running
+				// Force-remove any container still holding this name so a retried
+				// deploy cannot fail with a name conflict.
 				containerName := "sc-" + slug
-				runCapture("", "docker", "stop", containerName)
-				runCapture("", "docker", "rm", containerName)
+				removeExistingContainer(containerName)
 
-				// Run container with environment variables
-				logf(fmt.Sprintf("Starting container %s on port %d...", containerName, allocatedPort))
-				dockerArgs := []string{"run", "-d", "--name", containerName, "-p", fmt.Sprintf("127.0.0.1:%d:8080", allocatedPort), "--restart", "unless-stopped"}
+				// Map the host port to the port this framework actually listens on.
+				// Hardcoding 8080 sent every Node/SSR container's traffic to a closed
+				// port, which surfaces as a 502 even though the container is healthy.
+				containerPort := frameworkContainerPort(fw)
+				logf(fmt.Sprintf("Starting container %s (host %d -> container %d)...", containerName, allocatedPort, containerPort))
+				dockerArgs := []string{"run", "-d", "--name", containerName, "-p", fmt.Sprintf("127.0.0.1:%d:%d", allocatedPort, containerPort), "--restart", "unless-stopped"}
 				// Add environment variables
 				for key, value := range dp.EnvVars {
 					dockerArgs = append(dockerArgs, "-e", fmt.Sprintf("%s=%s", key, value))
@@ -722,6 +736,15 @@ func NewViteDeployHandler(pg *PostgresStore, hub ...*DeploymentLogHub) HandlerFu
 					return fail(fmt.Errorf("docker run: %w", err))
 				}
 				logf(runOut)
+
+				// A provisioned database is only reachable from the network the
+				// Postgres container is on.
+				if needsPostgresNetwork {
+					if err := connectContainerToNetwork(containerName, postgresNetwork()); err != nil {
+						return fail(fmt.Errorf("attach %s to postgres network: %w", containerName, err))
+					}
+					logf(fmt.Sprintf("Attached %s to %s for database access", containerName, postgresNetwork()))
+				}
 
 				// Wait for container to start and health check
 				logf("Waiting for container to start...")
@@ -1360,10 +1383,18 @@ func ensureDefaultNginxServer() error {
 	return symlinkHostNginxConfig("/etc/nginx/sites-available/00-default.conf", "/etc/nginx/sites-enabled/00-default.conf")
 }
 
-// hostNginxReload runs "nginx -t && systemctl reload nginx" on the host using chroot.
+// hostNginxReload validates the host nginx config and reloads it via chroot.
+//
+// Two things matter here:
+//   - The host root must be mounted read-write. With "/:/host:ro", `nginx -t`
+//     fails with `open() "/run/nginx.pid" failed (30: Read-only file system)`
+//     even though the config itself is valid, and systemctl cannot reach its
+//     socket under /run either.
+//   - `nginx -t` is additionally pinned to a PID path under /tmp so the test
+//     never contends with the running master process's pid file.
 func hostNginxReload() error {
-	cmd := "chroot /host /bin/sh -c 'nginx -t && systemctl reload nginx'"
-	out, err := runCapture("", "docker", "run", "--rm", "--pid", "host", "--network=host", "--privileged", "-v", "/:/host:ro", "alpine", "sh", "-c", cmd)
+	cmd := `chroot /host /bin/sh -c 'nginx -t -g "pid /tmp/nginx-test.pid;" && (systemctl reload nginx || nginx -s reload)'`
+	out, err := runCapture("", "docker", "run", "--rm", "--pid", "host", "--network=host", "--privileged", "-v", "/:/host", "alpine", "sh", "-c", cmd)
 	if err != nil {
 		return fmt.Errorf("nginx test & reload failed: %w\noutput: %s", err, out)
 	}

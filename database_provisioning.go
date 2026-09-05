@@ -73,16 +73,20 @@ func (dp *DatabaseProvisioner) ProvisionDatabase(ctx context.Context, deployment
 
 	for _, cmd := range commands {
 		dp.logf(fmt.Sprintf("Executing: %s", cmd))
-		_, err := runCapture("", "docker", "exec", "riftcloud-postgres-1", "psql", "-U", "postgres", "-d", "postgres", "-c", cmd)
+		_, err := runCapture("", "docker", "exec", postgresContainer(), "psql", "-U", "postgres", "-d", "postgres", "-c", cmd)
 		if err != nil {
 			return "", fmt.Errorf("failed to execute SQL command: %s: %w", cmd, err)
 		}
 	}
 
-	// Construct DATABASE_URL
-	databaseURL := fmt.Sprintf("postgres://%s:%s@localhost:5432/%s?sslmode=disable", username, password, dbName)
+	// Construct DATABASE_URL against the Postgres container's DNS alias. Using
+	// "localhost" here breaks every consumer: inside a deployed container
+	// localhost is the container itself, so the app fails with
+	// "dial tcp [::1]:5432: connect: connection refused". The caller is
+	// responsible for attaching the container to postgresNetwork().
+	databaseURL := fmt.Sprintf("postgres://%s:%s@%s/%s?sslmode=disable", username, password, postgresHostPort(), dbName)
 
-	dp.logf(fmt.Sprintf("Database provisioned: %s", dbName))
+	dp.logf(fmt.Sprintf("Database provisioned: %s (host %s)", dbName, postgresHostPort()))
 	return databaseURL, nil
 }
 
@@ -103,7 +107,7 @@ func (dp *DatabaseProvisioner) DropDatabase(ctx context.Context, deploymentID, s
 
 	for _, cmd := range commands {
 		dp.logf(fmt.Sprintf("Executing: %s", cmd))
-		_, err := runCapture("", "docker", "exec", "riftcloud-postgres-1", "psql", "-U", "postgres", "-d", "postgres", "-c", cmd)
+		_, err := runCapture("", "docker", "exec", postgresContainer(), "psql", "-U", "postgres", "-d", "postgres", "-c", cmd)
 		if err != nil {
 			return fmt.Errorf("failed to execute SQL command: %s: %w", cmd, err)
 		}

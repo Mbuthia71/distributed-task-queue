@@ -118,6 +118,8 @@ func NewStackDeployHandler(pg *PostgresStore, hub ...*DeploymentLogHub) HandlerF
 		if svc.BuildCommand != "" {
 			builder.SetCustomBuildCommand(svc.BuildCommand)
 		}
+		// Give the built image a tag unique to this stack service.
+		builder.SetImageSlug(st.Slug + "-" + svc.Name)
 
 		buildResult, err := builder.Build()
 		if err != nil {
@@ -146,14 +148,22 @@ func NewStackDeployHandler(pg *PostgresStore, hub ...*DeploymentLogHub) HandlerF
 					anyFailed = true
 					return
 				}
+				// Never fall back to a stale image left on the host by another build.
+				if !imageExistsLocally(imageName) {
+					logf(fmt.Sprintf("service %s: build image %s not present on host; aborting instead of running a stale image", svc.Name, imageName))
+					_ = pg.UpdateStackServiceStatus(svc.ID, "failed", "", 0)
+					anyFailed = true
+					return
+				}
 				logf(fmt.Sprintf("Docker image ready for %s: %s", svc.Name, imageName))
 
+				// Force-remove so a retried deploy cannot hit a name conflict.
 				containerName := st.Slug + "-" + svc.Name
-				runCapture("", "docker", "stop", containerName)
-				runCapture("", "docker", "rm", containerName)
+				removeExistingContainer(containerName)
 
 				// Provision PostgreSQL database if this service needs one
 				dbProvisioner := NewDatabaseProvisioner(pg, logf)
+				needsPostgresNetwork := false
 				if dbProvisioner.NeedsDatabase(svc.Framework, svc.EnvVars, false) {
 					logf(fmt.Sprintf("Service %s requires PostgreSQL database, provisioning...", svc.Name))
 					databaseURL, err := dbProvisioner.ProvisionDatabase(context.Background(), svc.ID, st.Slug+"-"+svc.Name)
@@ -167,6 +177,7 @@ func NewStackDeployHandler(pg *PostgresStore, hub ...*DeploymentLogHub) HandlerF
 						svc.EnvVars = make(map[string]string)
 					}
 					svc.EnvVars["DATABASE_URL"] = databaseURL
+					needsPostgresNetwork = true
 					logf(fmt.Sprintf("DATABASE_URL injected for %s", svc.Name))
 				}
 
@@ -188,8 +199,15 @@ func NewStackDeployHandler(pg *PostgresStore, hub ...*DeploymentLogHub) HandlerF
 						return
 					}
 					hostPort = portMap[st.Slug+"-"+svc.Name]
-					dockerArgs = append(dockerArgs, "-p", fmt.Sprintf("127.0.0.1:%d:%d", hostPort, svc.ContainerPort))
-					logf(fmt.Sprintf("Allocated port %d -> %d for %s", hostPort, svc.ContainerPort, svc.Name))
+					// Fall back to the framework's conventional port when the
+					// service has no explicit container_port, otherwise we would
+					// publish to port 0 and every request would 502.
+					containerPort := svc.ContainerPort
+					if containerPort <= 0 {
+						containerPort = frameworkContainerPort(svc.Framework)
+					}
+					dockerArgs = append(dockerArgs, "-p", fmt.Sprintf("127.0.0.1:%d:%d", hostPort, containerPort))
+					logf(fmt.Sprintf("Allocated port %d -> %d for %s", hostPort, containerPort, svc.Name))
 					if svc.Name == "api" {
 						apiPort = hostPort
 					}
@@ -210,6 +228,18 @@ func NewStackDeployHandler(pg *PostgresStore, hub ...*DeploymentLogHub) HandlerF
 					return
 				}
 				logf(runOut)
+
+				// The stack network is isolated from the platform Postgres network,
+				// so a service with a provisioned database must join it explicitly.
+				if needsPostgresNetwork {
+					if err := connectContainerToNetwork(containerName, postgresNetwork()); err != nil {
+						logf(fmt.Sprintf("service %s: %v", svc.Name, err))
+						_ = pg.UpdateStackServiceStatus(svc.ID, "failed", "", 0)
+						anyFailed = true
+						return
+					}
+					logf(fmt.Sprintf("Attached %s to %s for database access", containerName, postgresNetwork()))
+				}
 
 				svcURL := ""
 				if svc.Expose {
