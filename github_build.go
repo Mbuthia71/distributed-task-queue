@@ -235,6 +235,9 @@ func (b *GitHubActionsBuilder) dispatchWorkflow() error {
 			"root_dir":      rootDir,
 			"repo_token":    b.repoToken,
 		}
+		if b.framework != "" {
+			inputs["framework"] = string(b.framework)
+		}
 
 		// Pass stack environment variables as JSON so the runner can inject them
 		// into the build (e.g. Next.js t3-env validation at build time).

@@ -7,13 +7,26 @@ from string import Template
 
 
 def build_info():
-    from build_info import find_wsgi_module, find_fastapi_module, find_python_entrypoint
     root = Path(".")
-    return {
-        "django_wsgi": find_wsgi_module(root),
-        "app_module": find_fastapi_module(root),
-        "python_entrypoint": find_python_entrypoint(root),
-    }
+    try:
+        from build_info import (
+            find_wsgi_module,
+            find_fastapi_module,
+            find_python_entrypoint,
+        )
+
+        return {
+            "DJANGO_WSGI": find_wsgi_module(root),
+            "APP_MODULE": find_fastapi_module(root),
+            "PYTHON_ENTRYPOINT": find_python_entrypoint(root),
+        }
+    except Exception as exc:  # noqa: BLE001
+        print(f"WARNING: build_info introspection failed ({exc}), using defaults", file=sys.stderr)
+        return {
+            "DJANGO_WSGI": "app.wsgi:application",
+            "APP_MODULE": "main:app",
+            "PYTHON_ENTRYPOINT": "main.py",
+        }
 
 
 TEMPLATES = {
@@ -208,21 +221,85 @@ COPY . .
 EXPOSE 9000
 CMD ["php-fpm"]
 """),
+    # Generic Node server: used when the framework is a Node project we don't have a
+    # dedicated recipe for. Runs `npm start` if defined, otherwise serves the build output.
+    "node": Template("""FROM node:$NODE_VERSION-alpine AS builder
+WORKDIR /app
+COPY package*.json ./
+RUN npm install --legacy-peer-deps
+COPY . .
+RUN npm run build --if-present
+
+FROM node:$NODE_VERSION-alpine
+WORKDIR /app
+COPY --from=builder /app /app
+RUN printf '%s\\n' \
+    '#!/bin/sh' \
+    'if grep -q "\\"start\\"" /app/package.json 2>/dev/null; then exec npm start; fi' \
+    'for d in dist build .output/public out public .; do' \
+    '  if [ -d "$$d" ]; then exec npx --yes serve -s "$$d" -l 3000; fi' \
+    'done' \
+    > /start.sh && chmod +x /start.sh
+EXPOSE 3000
+ENV PORT=3000
+ENV HOST=0.0.0.0
+CMD ["/start.sh"]
+"""),
+}
+
+# Frameworks that have no dedicated recipe but are safe to build with the generic
+# Node image.
+ALIASES = {
+    "vite": "node",
+    "next": "next-ssr",
+    "react": "node",
+    "vue": "node",
+    "angular": "node",
+    "svelte": "node",
+    "unknown": "node",
+    "": "node",
 }
 
 
 def main():
-    framework = os.environ.get("FRAMEWORK", "unknown").lower()
-    node_version = os.environ.get("NODE_VERSION", "20")
+    framework = os.environ.get("FRAMEWORK", "").strip().lower() or "unknown"
+    node_version = os.environ.get("NODE_VERSION", "").strip() or "20"
+    # Accept values like "node:20" or "20.11.1" and reduce to the major version.
+    node_version = node_version.split(":")[-1].split(".")[0]
+    if not node_version.isdigit():
+        node_version = "20"
 
     ctx = build_info()
-    ctx["node_version"] = node_version
+    ctx["NODE_VERSION"] = node_version
 
-    template = TEMPLATES.get(framework, TEMPLATES["nestjs"])
-    dockerfile = template.substitute(ctx)
+    resolved = framework
+    template = TEMPLATES.get(resolved)
+    if template is None:
+        resolved = ALIASES.get(framework, "")
+        template = TEMPLATES.get(resolved)
+    if template is None:
+        if Path("package.json").is_file():
+            resolved = "node"
+            template = TEMPLATES["node"]
+        else:
+            print(
+                f"ERROR: no Dockerfile template for framework '{framework}' and no "
+                "package.json to fall back on. "
+                f"Known frameworks: {', '.join(sorted(TEMPLATES))}. "
+                "Commit a Dockerfile to the repo or use the nixpacks builder.",
+                file=sys.stderr,
+            )
+            return 1
+    if resolved != framework:
+        print(f"No dedicated template for '{framework}', using '{resolved}'", file=sys.stderr)
+
+    # safe_substitute never raises on an unexpected placeholder, so a template
+    # typo degrades to a literal instead of failing the whole deployment.
+    dockerfile = template.safe_substitute(ctx)
     Path("Dockerfile").write_text(dockerfile, encoding="utf-8")
-    print(f"Generated Dockerfile for framework: {framework}")
+    print(f"Generated Dockerfile for framework: {resolved} (node {node_version})")
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

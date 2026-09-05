@@ -59,11 +59,83 @@ jobs:
   build:
     runs-on: ubuntu-latest
     steps:
+      - name: Resolve build inputs
+        id: inputs
+        env:
+          TARGET_REPO: ${{ inputs.target_repo }}
+          TARGET_BRANCH: ${{ inputs.target_branch }}
+          NODE_VERSION_IN: ${{ inputs.node_version }}
+          ROOT_DIR_IN: ${{ inputs.root_dir }}
+          REPO_TOKEN: ${{ inputs.repo_token != '' && inputs.repo_token || secrets.BUILD_PAT }}
+        run: |
+          set -euo pipefail
+
+          if [ -z "${TARGET_REPO:-}" ]; then
+            echo "::error::target_repo is required"
+            exit 1
+          fi
+
+          # Normalize root_dir: strip leading ./ and trailing /, default to .
+          ROOT_DIR="${ROOT_DIR_IN:-.}"
+          ROOT_DIR="${ROOT_DIR#./}"
+          ROOT_DIR="${ROOT_DIR%/}"
+          [ -z "$ROOT_DIR" ] && ROOT_DIR="."
+          echo "root_dir=$ROOT_DIR" >> "$GITHUB_OUTPUT"
+
+          # Normalize node version to a bare major version (setup-node rejects empty strings)
+          NODE_VERSION="${NODE_VERSION_IN:-20}"
+          NODE_VERSION="${NODE_VERSION##*:}"
+          NODE_VERSION="${NODE_VERSION%%.*}"
+          case "$NODE_VERSION" in
+            ''|*[!0-9]*) NODE_VERSION="20" ;;
+          esac
+          echo "node_version=$NODE_VERSION" >> "$GITHUB_OUTPUT"
+
+          # Resolve the branch. The requested ref may not exist (e.g. "main" on a
+          # master-based repo), which otherwise fails checkout with a bare exit 1.
+          if [ -n "${REPO_TOKEN:-}" ]; then
+            echo "::add-mask::${REPO_TOKEN}"
+          fi
+          REMOTE="https://x-access-token:${REPO_TOKEN}@github.com/${TARGET_REPO}.git"
+          if ! git ls-remote --exit-code "$REMOTE" >/dev/null 2>&1; then
+            echo "::error::Cannot access repository ${TARGET_REPO}. Check that the GitHub App installation or BUILD_PAT has read access."
+            exit 1
+          fi
+
+          REF=""
+          for CANDIDATE in "${TARGET_BRANCH:-}" main master develop trunk; do
+            [ -z "$CANDIDATE" ] && continue
+            if git ls-remote --exit-code --heads "$REMOTE" "$CANDIDATE" >/dev/null 2>&1; then
+              REF="$CANDIDATE"
+              break
+            fi
+            if git ls-remote --exit-code --tags "$REMOTE" "$CANDIDATE" >/dev/null 2>&1; then
+              REF="$CANDIDATE"
+              break
+            fi
+          done
+
+          if [ -z "$REF" ]; then
+            REF=$(git ls-remote --symref "$REMOTE" HEAD 2>/dev/null | awk '/^ref:/ {sub("refs/heads/", "", $2); print $2; exit}' || true)
+          fi
+
+          if [ -z "$REF" ]; then
+            echo "::error::No usable branch found on ${TARGET_REPO}. Requested '${TARGET_BRANCH:-}'. Available branches:"
+            git ls-remote --heads "$REMOTE" 2>/dev/null | sed 's#.*refs/heads/#  - #' || true
+            exit 1
+          fi
+
+          if [ "$REF" != "${TARGET_BRANCH:-}" ]; then
+            echo "::warning::Branch '${TARGET_BRANCH:-}' not found on ${TARGET_REPO}; falling back to '$REF'."
+          fi
+          echo "ref=$REF" >> "$GITHUB_OUTPUT"
+          echo "Building ${TARGET_REPO}@${REF} (root_dir=$ROOT_DIR, node=$NODE_VERSION)"
+
       - name: Checkout target repo
         uses: actions/checkout@v4
         with:
           repository: ${{ inputs.target_repo }}
-          ref: ${{ inputs.target_branch }}
+          ref: ${{ steps.inputs.outputs.ref }}
           token: ${{ inputs.repo_token != '' && inputs.repo_token || secrets.BUILD_PAT }}
           path: repo
 
@@ -80,12 +152,8 @@ jobs:
         id: detect
         working-directory: repo
         run: |
-          ROOT_DIR="${{ inputs.root_dir }}"
-          # Normalize: strip leading ./ and trailing /, default to .
-          ROOT_DIR="${ROOT_DIR#./}"
-          ROOT_DIR="${ROOT_DIR%/}"
-          [ -z "$ROOT_DIR" ] && ROOT_DIR="."
-          [ "$ROOT_DIR" = ".git" ] && { echo "ERROR: .git cannot be the build context" >&2; exit 1; }
+          ROOT_DIR="${{ steps.inputs.outputs.root_dir }}"
+          [ "$ROOT_DIR" = ".git" ] && { echo "::error::.git cannot be the build context"; exit 1; }
           APP_DIR="."
           [ "$ROOT_DIR" != "." ] && APP_DIR="$ROOT_DIR"
           if [ ! -d "$APP_DIR" ]; then
@@ -173,7 +241,7 @@ jobs:
 
       - name: Prepare environment variables
         id: env
-        working-directory: repo/${{ inputs.root_dir }}
+        working-directory: repo/${{ steps.inputs.outputs.root_dir }}
         env:
           ENV_VARS: ${{ inputs.env_vars }}
         run: |
@@ -183,7 +251,7 @@ jobs:
         id: monorepo
         working-directory: repo
         run: |
-          ROOT_DIR="${{ inputs.root_dir }}"
+          ROOT_DIR="${{ steps.inputs.outputs.root_dir }}"
 
           # Walk up from root_dir to the repo root looking for workspace config files
           WORKSPACE_ROOT=""
@@ -263,18 +331,18 @@ jobs:
         if: steps.detect.outputs.build_path == 'static/npm'
         uses: actions/setup-node@v4
         with:
-          node-version: '${{ inputs.node_version }}'
+          node-version: '${{ steps.inputs.outputs.node_version }}'
 
       - name: Install dependencies (static)
         if: steps.detect.outputs.build_path == 'static/npm'
-        working-directory: repo/${{ inputs.root_dir }}
+        working-directory: repo/${{ steps.inputs.outputs.root_dir }}
         run: npm install --legacy-peer-deps
         env:
           NODE_OPTIONS: "--max-old-space-size=6144"
 
       - name: Build static site
         if: steps.detect.outputs.build_path == 'static/npm'
-        working-directory: repo/${{ inputs.root_dir }}
+        working-directory: repo/${{ steps.inputs.outputs.root_dir }}
         run: |
           BUILD_CMD='${{ inputs.build_command }}'
           if [ -z "$BUILD_CMD" ]; then
@@ -292,7 +360,7 @@ jobs:
         id: static_artifact_path
         if: steps.detect.outputs.build_path == 'static/npm'
         run: |
-          ROOT_DIR="${{ inputs.root_dir }}"
+          ROOT_DIR="${{ steps.inputs.outputs.root_dir }}"
           if [ "$ROOT_DIR" = "." ] || [ -z "$ROOT_DIR" ]; then
             echo "path=repo/${{ inputs.output_dir }}" >> "$GITHUB_OUTPUT"
           else
@@ -358,15 +426,25 @@ jobs:
         working-directory: repo
         env:
           FRAMEWORK: ${{ steps.detect.outputs.framework }}
-          NODE_VERSION: ${{ inputs.node_version }}
+          NODE_VERSION: ${{ steps.inputs.outputs.node_version }}
         run: |
           cd "${{ steps.detect.outputs.build_context }}"
           if [ -f "Dockerfile" ]; then
             echo "Using existing Dockerfile"
             exit 0
           fi
-          python3 "${{ github.workspace }}/runner/scripts/gen_dockerfile.py"
-          echo "Generated Dockerfile for framework: $FRAMEWORK"
+          GEN="${{ github.workspace }}/runner/scripts/gen_dockerfile.py"
+          if [ ! -f "$GEN" ]; then
+            echo "::error::Runner script not found at $GEN (sparse-checkout of 'scripts' failed)"
+            exit 1
+          fi
+          if ! python3 "$GEN"; then
+            echo "::error::Dockerfile generation failed for framework '$FRAMEWORK'. Commit a Dockerfile to the repo, or use the nixpacks builder."
+            exit 1
+          fi
+          echo "--- Generated Dockerfile ---"
+          cat Dockerfile
+
       - name: Build Docker image (dockerfile mode)
         if: steps.detect.outputs.build_path == 'docker' && steps.detect.outputs.builder == 'dockerfile'
         uses: docker/build-push-action@v5
@@ -377,7 +455,7 @@ jobs:
           outputs: type=docker,dest=/tmp/image.tar
           push: false
           build-args: |
-            NODE_VERSION=${{ inputs.node_version }}
+            NODE_VERSION=${{ steps.inputs.outputs.node_version }}
 
       - name: Upload Docker artifact to R2
         if: steps.detect.outputs.build_path == 'docker'
