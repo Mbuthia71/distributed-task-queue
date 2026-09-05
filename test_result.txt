@@ -1,5 +1,0 @@
-﻿ok  	github.com/Mbuthia71/distributed-task-queue	21.903s
-?   	github.com/Mbuthia71/distributed-task-queue/cmd/admin	[no test files]
-?   	github.com/Mbuthia71/distributed-task-queue/cmd/cli	[no test files]
-?   	github.com/Mbuthia71/distributed-task-queue/cmd/server	[no test files]
-?   	github.com/Mbuthia71/distributed-task-queue/frontend/node_modules/flatted/golang/pkg/flatted	[no test files]

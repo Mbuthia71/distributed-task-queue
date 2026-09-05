@@ -494,14 +494,31 @@ GET  /mcp/sse  # SSE stream
 ├── registry.go              # Container registry operations
 ├── backup.go                # Database backup operations
 ├── database_provisioning.go # Database provisioning
-├── schema.sql               # Database schema
 ├── docker-compose.yml       # 6-service stack
-├── docker-compose.ns2.yml   # Secondary nameserver compose
 ├── Dockerfile               # Multi-stage Go + Node build
-├── Caddyfile                # Caddy reverse proxy config
-├── nginx-*.conf             # Nginx configurations
-└── pdns.conf                # PowerDNS configuration
+├── pg_hba.conf              # Postgres auth (mounted by docker-compose)
+├── pdns.conf                # PowerDNS config (mounted by docker-compose)
+│
+├── deploy/                  # Provisioning and server config
+│   ├── *.sh, *.ps1          # VPS/DNS/SSL/release setup scripts
+│   ├── nginx/               # Nginx vhosts, templates, Caddyfile
+│   ├── ns2/                 # Secondary nameserver (compose + pdns conf)
+│   └── sql/                 # schema.sql and ad-hoc queries
+│
+├── scripts/                 # Build-runner helpers
+│   ├── gen_dockerfile.py    # Framework Dockerfile generator
+│   ├── prepare_env.py       # Build env injection
+│   ├── build_info.py        # Python entrypoint detection
+│   └── ops/                 # Local deploy + one-off diagnostics
+│
+├── cmd/                     # Binaries (server, cli, migrate-domain)
+├── frontend/                # React console
+├── ml-service/              # Python threat-detection service
+└── docs/                    # Architecture and API docs
 ```
+
+> `pg_hba.conf` and `pdns.conf` must stay in the repo root — `docker-compose.yml`
+> bind-mounts them via relative paths.
 
 ---
 

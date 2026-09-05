@@ -21,3 +21,8 @@ frontend/node_modules/
 
 # Docker data
 docker-data/
+
+# Local scratch output (was previously committed by mistake)
+jobs.json
+test_result.txt
+diag_*.log

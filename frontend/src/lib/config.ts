@@ -1,6 +1,6 @@
 // Single place to point the frontend at the real backend once the monorepo API is wired.
 // Set VITE_API_BASE_URL in .env (e.g. http://localhost:4000 or https://api.savannahcloud.com).
-// The server is served under the /api/ prefix in production (see wildcard-ssl.conf), so the
+// The server is served under the /api/ prefix in production (see deploy/nginx/wildcard-ssl.conf), so the
 // base URL is normalized to end with /api.
 export const API_BASE_URL: string = (() => {
   const raw = (import.meta.env["VITE_API_BASE_URL"] as string | undefined) ?? "";
