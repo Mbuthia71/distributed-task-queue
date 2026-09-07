@@ -177,6 +177,38 @@ server {
 	return nil
 }
 
+// removeHostNginxVhost deletes every nginx config file associated with host
+// from the HOST filesystem (not this container's — /etc/nginx isn't mounted
+// into the app container, same reason the rest of this file uses a helper
+// container). Covers both naming conventions used by this codebase:
+// "{host}.conf" (configureNginxReverseProxy, for *.savannahcloud.com hosts)
+// and "{host}-ssl.conf" (ConfigureNginxSSL, for custom domains). Safe to call
+// even if some of these files never existed — this is exactly the cleanup
+// that was missing from deployment/stack deletion, leaving orphaned vhosts
+// that 502 forever once their container is gone.
+func removeHostNginxVhost(hosts ...string) {
+	if len(hosts) == 0 {
+		return
+	}
+	var rmArgs []string
+	for _, h := range hosts {
+		if h == "" {
+			continue
+		}
+		rmArgs = append(rmArgs,
+			fmt.Sprintf("/etc/nginx/sites-enabled/%s.conf", h),
+			fmt.Sprintf("/etc/nginx/sites-available/%s.conf", h),
+			fmt.Sprintf("/etc/nginx/sites-enabled/%s-ssl.conf", h),
+			fmt.Sprintf("/etc/nginx/sites-available/%s-ssl.conf", h),
+		)
+	}
+	if len(rmArgs) == 0 {
+		return
+	}
+	cmd := "rm -f " + strings.Join(rmArgs, " ")
+	_, _ = runCapture("", "docker", "run", "--rm", "-v", "/etc/nginx:/etc/nginx", "alpine", "sh", "-c", cmd)
+}
+
 // RemoveSSL removes SSL configuration for a domain
 func (sm *SSLManager) RemoveSSL(domain string) error {
 	// Remove the nginx SSL config from the host, not from this container.

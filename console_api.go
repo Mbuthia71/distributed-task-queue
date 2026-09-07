@@ -3,6 +3,7 @@ package taskqueue
 import (
 	"context"
 	"encoding/json"
+	"log/slog"
 	"net"
 	"net/http"
 	"strings"
@@ -264,6 +265,9 @@ func (s *Server) handleConsoleDeleteDeployment(w http.ResponseWriter, r *http.Re
 	if !ok {
 		writeErr(w, http.StatusNotImplemented, "not supported")
 		return
+	}
+	if d, err := pg.GetDeployment(id, claims.OrgID); err == nil {
+		cleanupDeploymentResources(pg, d, func(msg string) { slog.Info("delete_deployment_cleanup", "id", d.ID, "msg", msg) })
 	}
 	if err := pg.DeleteDeployment(context.Background(), id, claims.OrgID, claims.UserID); err != nil {
 		writeErr(w, http.StatusInternalServerError, err.Error())

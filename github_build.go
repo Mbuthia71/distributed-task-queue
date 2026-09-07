@@ -321,10 +321,21 @@ func (b *GitHubActionsBuilder) hasDockerfile() bool {
 			// SSR frameworks (TanStack Start, Nuxt, Next.js SSR) also need Docker since they're not static
 			// Also default to Docker mode for unknown frameworks (safety)
 			switch b.framework {
-			case FrameworkDjango, FrameworkFastAPI, FrameworkLaravel, FrameworkNestJS, FrameworkSpringBoot, FrameworkGo, FrameworkRust, FrameworkTanStackStart, FrameworkNuxt, FrameworkNextSSR, FrameworkUnknown, FrameworkType("auto"), FrameworkType(""):
+			// Backend frameworks — always need a server process, never static.
+			// SvelteKit, Remix, and Astro default to SSR output (server-rendered
+			// build with no dist/ artifact) unless the customer explicitly
+			// configured a static adapter; routing them through the static
+			// npm-build path produces a build with nothing at output_dir and a
+			// deployment that serves nothing. FrameworkPython (generic, e.g.
+			// Flask) was previously missing here too — it would attempt
+			// "npm run build" against a repo with no package.json and fail
+			// immediately.
+			case FrameworkDjango, FrameworkFastAPI, FrameworkPython, FrameworkLaravel, FrameworkNestJS, FrameworkSpringBoot, FrameworkGo, FrameworkRust,
+				FrameworkTanStackStart, FrameworkNuxt, FrameworkNextSSR, FrameworkSvelteKit, FrameworkRemix, FrameworkAstro,
+				FrameworkUnknown, FrameworkType("auto"), FrameworkType(""):
 				return true // Backend frameworks / SSR frameworks / unresolved "auto": default to docker mode
 			default:
-				return false // Frontend frameworks: use static mode
+				return false // Static frontend frameworks (Vite, CRA, Next static-export): use static mode
 			}
 		}
 		return true // Other error: default to docker mode for safety

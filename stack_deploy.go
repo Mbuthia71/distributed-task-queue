@@ -9,6 +9,48 @@ import (
 	"strings"
 )
 
+// cleanupStackResources tears down everything DeleteStack's plain SQL row
+// delete never touched: every service's container, its nginx vhost (if
+// exposed), its port allocation, any provisioned database, and the stack's
+// dedicated Docker network. Without this, deleting a broken stack leaves
+// every exposed service's nginx config proxying to a port nothing listens
+// on — a 502 that outlives the stack it belonged to. Best-effort throughout.
+func cleanupStackResources(pg *PostgresStore, st Stack, logf func(string)) {
+	var hosts []string
+	for _, svc := range st.Services {
+		containerName := st.Slug + "-" + svc.Name
+		removeExistingContainer(containerName)
+
+		if pg != nil {
+			if err := pg.ReleasePorts(context.Background(), st.ID+"-"+svc.Name); err != nil {
+				logf(fmt.Sprintf("cleanup: failed to release ports for %s: %v", containerName, err))
+			}
+			dbProvisioner := NewDatabaseProvisioner(pg, logf)
+			_ = dbProvisioner.DropDatabase(context.Background(), svc.ID, st.Slug+"-"+svc.Name)
+		}
+
+		if svc.Expose {
+			destHost := st.Slug + "-" + svc.Name + ".savannahcloud.com"
+			if svc.Name == "web" && st.CustomDomain.Valid && st.CustomDomain.String != "" {
+				destHost = st.CustomDomain.String
+			}
+			hosts = append(hosts, destHost)
+		}
+	}
+	if len(hosts) > 0 {
+		removeHostNginxVhost(hosts...)
+		if err := hostNginxReload(); err != nil {
+			logf(fmt.Sprintf("cleanup: nginx reload failed: %v", err))
+		}
+	}
+
+	networkName := st.NetworkName
+	if networkName == "" {
+		networkName = "sc-stack-" + st.Slug
+	}
+	_, _ = runCapture("", "docker", "network", "rm", networkName)
+}
+
 func isSSRFramework(fw FrameworkType) bool {
 	switch fw {
 	case FrameworkNextSSR, FrameworkNuxt, FrameworkSvelteKit, FrameworkRemix,

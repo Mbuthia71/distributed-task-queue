@@ -1164,6 +1164,9 @@ func (s *Server) handleDeleteDeployment(w http.ResponseWriter, r *http.Request) 
 		writeErr(w, http.StatusNotImplemented, "not supported")
 		return
 	}
+	if d, err := pg.GetDeployment(r.PathValue("id"), claims.OrgID); err == nil {
+		cleanupDeploymentResources(pg, d, func(msg string) { slog.Info("delete_deployment_cleanup", "id", d.ID, "msg", msg) })
+	}
 	if err := pg.DeleteDeployment(r.Context(), r.PathValue("id"), claims.OrgID, claims.UserID); err != nil {
 		writeErr(w, http.StatusNotFound, "deployment not found")
 		return
@@ -1988,6 +1991,9 @@ func (s *Server) handleDeleteStack(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		writeErr(w, http.StatusNotImplemented, "not supported")
 		return
+	}
+	if st, err := pg.GetStack(r.PathValue("id"), claims.OrgID); err == nil {
+		cleanupStackResources(pg, st, func(msg string) { slog.Info("delete_stack_cleanup", "stack_id", st.ID, "msg", msg) })
 	}
 	if err := pg.DeleteStack(r.PathValue("id"), claims.OrgID); err != nil {
 		writeErr(w, http.StatusInternalServerError, err.Error())

@@ -1486,6 +1486,47 @@ server {
 	return hostNginxReload()
 }
 
+// cleanupDeploymentResources tears down everything DeleteDeployment's plain
+// SQL row delete never touched: the running container (if docker mode), the
+// static file directory (if static mode), the nginx vhost, and the port
+// allocation row. Without this, a deleted deployment's nginx config keeps
+// proxying to a port nothing listens on forever — a 502 that outlives the
+// deployment it belonged to. Best-effort: logs and continues past any single
+// failure so a stuck resource never blocks the delete itself.
+func cleanupDeploymentResources(pg *PostgresStore, d Deployment, logf func(string)) {
+	slug := d.Slug
+	if slug == "" {
+		parts := strings.Split(d.Repo, "/")
+		if len(parts) > 0 {
+			slug = strings.ToLower(parts[len(parts)-1])
+		}
+	}
+	destHost := slug + ".savannahcloud.com"
+	if d.CustomDomain.Valid && d.CustomDomain.String != "" {
+		destHost = d.CustomDomain.String
+	}
+
+	removeExistingContainer("sc-" + slug)
+
+	staticDir := filepath.Join("/var/deployments", destHost)
+	if err := os.RemoveAll(staticDir); err != nil {
+		logf(fmt.Sprintf("cleanup: failed to remove static dir %s: %v", staticDir, err))
+	}
+
+	removeHostNginxVhost(destHost)
+	if err := hostNginxReload(); err != nil {
+		logf(fmt.Sprintf("cleanup: nginx reload failed: %v", err))
+	}
+
+	if pg != nil {
+		if err := pg.ReleasePorts(context.Background(), d.ID); err != nil {
+			logf(fmt.Sprintf("cleanup: failed to release ports for %s: %v", d.ID, err))
+		}
+		dbProvisioner := NewDatabaseProvisioner(pg, logf)
+		_ = dbProvisioner.DropDatabase(context.Background(), d.ID, slug)
+	}
+}
+
 func isSavannahCloudHost(host string) bool {
 	return host == "savannahcloud.com" || strings.HasSuffix(host, ".savannahcloud.com")
 }
