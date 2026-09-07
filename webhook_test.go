@@ -14,6 +14,29 @@ import (
 
 const testWebhookSecret = "test-secret-key"
 
+// mockDeploymentLookup satisfies deploymentLookup (and the optional
+// GetGitHubAppInstallationByAccount lookup handlePush type-asserts for) with
+// no configured deployments, so every push exercises the org-level fallback
+// path — exactly what a repo with a GitHub App installed but no explicit
+// deployment configured yet looks like in production.
+type mockDeploymentLookup struct {
+	orgID string
+}
+
+func (m *mockDeploymentLookup) GetDeploymentsByRepoBranch(repo, branch string) ([]Deployment, error) {
+	return nil, nil
+}
+func (m *mockDeploymentLookup) UpdateDeploymentStatus(id, status, url, commitSHA string) error {
+	return nil
+}
+func (m *mockDeploymentLookup) GetDeploymentsByRepo(repo string) ([]Deployment, error) {
+	return nil, nil
+}
+func (m *mockDeploymentLookup) CreateDeployment(d Deployment) error { return nil }
+func (m *mockDeploymentLookup) GetGitHubAppInstallationByAccount(login string) (*GitHubAppInstallation, error) {
+	return &GitHubAppInstallation{ID: "inst-1", OrgID: m.orgID, AccountLogin: login}, nil
+}
+
 // sign produces the X-Hub-Signature-256 header value for body signed with secret.
 func sign(secret, body string) string {
 	mac := hmac.New(sha256.New, []byte(secret))
@@ -34,7 +57,7 @@ func newWebhookHandler(t *testing.T) (*GitHubWebhookHandler, *MemoryQueue, *mock
 	t.Helper()
 	q := NewMemoryQueue()
 	s := newMockStore()
-	h := NewGitHubWebhookHandler(testWebhookSecret, q, s, nil)
+	h := NewGitHubWebhookHandler(testWebhookSecret, q, s, &mockDeploymentLookup{orgID: "test-org"})
 	return h, q, s
 }
 
