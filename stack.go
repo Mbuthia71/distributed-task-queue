@@ -224,6 +224,16 @@ func (s *PostgresStore) SetStackNetworkName(id, networkName string) error {
 	return err
 }
 
+// UpdateStackServiceFramework persists an auto-detected framework onto a
+// stack service. Stacks are created without a framework picker in the
+// dashboard, so this is filled in at deploy time from the repo contents
+// instead of staying blank forever.
+func (s *PostgresStore) UpdateStackServiceFramework(id string, fw FrameworkType) error {
+	_, err := s.db.Exec(`UPDATE stack_services SET framework=$1, updated_at=$2 WHERE id=$3`,
+		string(fw), time.Now(), id)
+	return err
+}
+
 func (s *PostgresStore) UpdateStackServiceStatus(id, status, url string, port int) error {
 	_, err := s.db.Exec(`
 		UPDATE stack_services SET status=$1, url=$2, port=$3, updated_at=$4 WHERE id=$5`,

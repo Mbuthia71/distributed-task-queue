@@ -106,6 +106,23 @@ func NewStackDeployHandler(pg *PostgresStore, hub ...*DeploymentLogHub) HandlerF
 			branch = "main"
 		}
 
+		// The stack creation dashboard has no framework picker, so svc.Framework
+		// is normally empty. Detect it from the repo the same way the
+		// single-app deploy path does — without this, NeedsDatabase() always
+		// returns false and Postgres-backed services (Go, Django, Laravel...)
+		// never get a DATABASE_URL, crash-looping on their own hardcoded
+		// localhost default instead.
+		if svc.Framework == "" || svc.Framework == FrameworkUnknown || svc.Framework == "auto" {
+			detected, derr := detectRepoFramework(repoToken, svc.Repo, branch, svc.Subdirectory)
+			if derr != nil {
+				logf(fmt.Sprintf("service %s: framework auto-detect failed, defaulting to unknown: %v", svc.Name, derr))
+			} else {
+				svc.Framework = detected
+				logf(fmt.Sprintf("Detected framework for %s: %s", svc.Name, detected))
+				_ = pg.UpdateStackServiceFramework(svc.ID, detected)
+			}
+		}
+
 		builder, err := NewGitHubActionsBuilder(dispatchToken, repoToken, svc.Repo, branch, svc.Subdirectory, svc.Framework, svc.EnvVars, logf)
 		if err != nil {
 			logf(fmt.Sprintf("service %s: builder error: %v", svc.Name, err))

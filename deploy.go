@@ -66,6 +66,30 @@ const (
 	FrameworkUnknown      FrameworkType = "unknown"
 )
 
+// detectRepoFramework shallow-clones ownerRepo@branch into a temp dir and runs
+// detectFramework against it (or against subdirectory, for monorepo services).
+// Used by callers — like stack deploys — that never clone locally themselves
+// and would otherwise have no way to know what a service actually is.
+func detectRepoFramework(repoToken, ownerRepo, branch, subdirectory string) (FrameworkType, error) {
+	dir, err := os.MkdirTemp("", "sc-detect-*")
+	if err != nil {
+		return FrameworkUnknown, fmt.Errorf("mktemp: %w", err)
+	}
+	defer os.RemoveAll(dir)
+
+	cloneURL := fmt.Sprintf("https://x-access-token:%s@github.com/%s.git", repoToken, ownerRepo)
+	out, err := runCapture("", "git", "clone", "--depth", "1", "--branch", branch, cloneURL, dir)
+	if err != nil {
+		return FrameworkUnknown, fmt.Errorf("git clone: %w\noutput: %s", err, out)
+	}
+
+	detectDir := dir
+	if subdirectory != "" {
+		detectDir = filepath.Join(dir, subdirectory)
+	}
+	return detectFramework(detectDir), nil
+}
+
 // detectFramework inspects the cloned directory and returns the most specific
 // framework type, used to choose build command and output directory.
 func detectFramework(dir string) FrameworkType {
