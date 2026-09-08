@@ -62,11 +62,26 @@ func (dp *DatabaseProvisioner) ProvisionDatabase(ctx context.Context, deployment
 
 	dp.logf(fmt.Sprintf("Provisioning PostgreSQL database: %s (user: %s)", dbName, username))
 
-	// Execute SQL commands via the shared PostgreSQL container
-	// We'll use docker exec to run psql commands
+	// The role name (unlike the database name) has no random suffix, so a
+	// prior attempt for the same slug — even a failed one — can leave it
+	// behind. CREATE USER would then abort every subsequent retry forever.
+	// Check first and ALTER instead of CREATE when it already exists.
+	roleExistsOut, err := runCapture("", "docker", "exec", postgresContainer(), "psql", "-U", "postgres", "-d", "postgres", "-tAc",
+		fmt.Sprintf("SELECT 1 FROM pg_roles WHERE rolname='%s';", username))
+	if err != nil {
+		return "", fmt.Errorf("failed to check for existing role: %w", err)
+	}
+	roleExists := strings.TrimSpace(roleExistsOut) == "1"
+
+	userCmd := fmt.Sprintf("CREATE USER %s WITH PASSWORD '%s';", username, password)
+	if roleExists {
+		dp.logf(fmt.Sprintf("Role %s already exists from a prior attempt — resetting password instead of creating", username))
+		userCmd = fmt.Sprintf("ALTER USER %s WITH PASSWORD '%s';", username, password)
+	}
+
 	commands := []string{
 		fmt.Sprintf("CREATE DATABASE %s;", dbName),
-		fmt.Sprintf("CREATE USER %s WITH PASSWORD '%s';", username, password),
+		userCmd,
 		fmt.Sprintf("GRANT ALL PRIVILEGES ON DATABASE %s TO %s;", dbName, username),
 		fmt.Sprintf("ALTER DATABASE %s OWNER TO %s;", dbName, username),
 	}
