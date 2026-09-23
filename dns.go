@@ -248,15 +248,18 @@ func (s *Server) handleGetNameservers(w http.ResponseWriter, r *http.Request) {
 		})
 		return
 	}
-	org, err := pg.GetOrgByID(claims.OrgID)
+	_, err := pg.GetOrgByID(claims.OrgID)
 	if err != nil {
 		writeErr(w, http.StatusNotFound, "org not found")
 		return
 	}
+	// PowerDNS.CreateZone always brings a zone up on the global NS1Host/NS2Host
+	// regardless of org (see CreateZone) -- there is no working per-org vanity
+	// nameserver, so advertise the ones that actually resolve and delegate.
 	writeJSON(w, http.StatusOK, map[string]interface{}{
 		"nameservers": []map[string]string{
-			{"host": org.NS1Host, "ip": NS1IP, "label": "Primary"},
-			{"host": org.NS2Host, "ip": NS2IP, "label": "Secondary"},
+			{"host": NS1Host, "ip": NS1IP, "label": "Primary"},
+			{"host": NS2Host, "ip": NS2IP, "label": "Secondary"},
 		},
 		"app_ip": NS1IP,
 	})
@@ -547,31 +550,17 @@ func (s *Server) runDomainVerification() {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 
-	// Cache orgs across domains in this pass to avoid a redundant lookup per
-	// domain when the same org has multiple pending domains.
-	orgCache := map[string]*Org{}
-	getOrg := func(orgID string) *Org {
-		if o, ok := orgCache[orgID]; ok {
-			return o
-		}
-		o, err := pg.GetOrgByID(orgID)
-		if err != nil {
-			orgCache[orgID] = nil
-			return nil
-		}
-		orgCache[orgID] = &o
-		return &o
-	}
-
 	for _, d := range domains {
-		// Domain isn't delegated yet: retry the NS-delegation check. A domain
-		// only becomes delegated when we've seen the org's Savannah Cloud
-		// nameservers on file for it — until then the user hasn't (or hasn't
-		// yet propagated) pointing their registrar at us. Retrying here means
-		// they don't have to remember to click "verify" again once they do.
+		// Domain isn't delegated yet: retry the NS-delegation check against
+		// the real global nameservers. PowerDNS.CreateZone always brings a
+		// zone up on NS1Host/NS2Host regardless of org (see CreateZone) --
+		// there is no working per-org vanity nameserver, so checking against
+		// an org-specific name here would never match reality and every
+		// pending domain would stay "pending" forever. Retrying here means
+		// customers don't have to remember to click "verify" again once
+		// their registrar change propagates.
 		if !d.DNSDelegated {
-			org := getOrg(d.OrgID)
-			if org != nil && domainNSMatches(d.Hostname, org.NS1Host, org.NS2Host) {
+			if domainNSMatches(d.Hostname, NS1Host, NS2Host) {
 				slog.Info("domain nameservers now match — auto-delegating", "hostname", d.Hostname)
 				if err := pg.UpdateCustomDomain(d.OrgID, d.Hostname, true, true); err != nil {
 					slog.Warn("failed to mark domain delegated", "hostname", d.Hostname, "err", err)

@@ -433,12 +433,6 @@ func (s *Server) handleConsoleAddDomain(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	org, err := pg.GetOrgByID(claims.OrgID)
-	if err != nil {
-		writeErr(w, http.StatusInternalServerError, "org not found")
-		return
-	}
-
 	d := CustomDomain{
 		ID:           GenerateID(),
 		OrgID:        claims.OrgID,
@@ -458,7 +452,10 @@ func (s *Server) handleConsoleAddDomain(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	if domainNSMatches(hostname, org.NS1Host, org.NS2Host) {
+	// PowerDNS.CreateZone always brings a zone up on the global NS1Host/NS2Host
+	// regardless of org (see CreateZone) -- there is no working per-org vanity
+	// nameserver, so check against the ones that actually resolve and delegate.
+	if domainNSMatches(hostname, NS1Host, NS2Host) {
 		d.DNSDelegated = true
 		d.Verified = true
 		_ = pg.UpdateCustomDomain(claims.OrgID, hostname, true, true)
@@ -475,8 +472,8 @@ func (s *Server) handleConsoleAddDomain(w http.ResponseWriter, r *http.Request) 
 	}
 
 	project := mapConsoleDomain(d)
-	project.Warning = "Domain saved as pending. Point the nameservers to " + org.NS1Host + " and " + org.NS2Host + ", then verify."
-	project.ExpectedNameservers = []string{org.NS1Host, org.NS2Host}
+	project.Warning = "Domain saved as pending. Point the nameservers to " + NS1Host + " and " + NS2Host + ", then verify."
+	project.ExpectedNameservers = []string{NS1Host, NS2Host}
 	writeJSON(w, http.StatusAccepted, project)
 }
 
@@ -491,12 +488,6 @@ func (s *Server) handleConsoleVerifyDomain(w http.ResponseWriter, r *http.Reques
 		return
 	}
 
-	org, err := pg.GetOrgByID(claims.OrgID)
-	if err != nil {
-		writeErr(w, http.StatusInternalServerError, "org not found")
-		return
-	}
-
 	id := r.PathValue("id")
 	list, err := pg.ListCustomDomains(claims.OrgID)
 	if err != nil {
@@ -508,7 +499,7 @@ func (s *Server) handleConsoleVerifyDomain(w http.ResponseWriter, r *http.Reques
 		if d.ID != id {
 			continue
 		}
-		if domainNSMatches(d.Hostname, org.NS1Host, org.NS2Host) {
+		if domainNSMatches(d.Hostname, NS1Host, NS2Host) {
 			if err := pg.UpdateCustomDomain(claims.OrgID, d.Hostname, true, true); err != nil {
 				writeErr(w, http.StatusInternalServerError, err.Error())
 				return
@@ -519,7 +510,7 @@ func (s *Server) handleConsoleVerifyDomain(w http.ResponseWriter, r *http.Reques
 			writeJSON(w, http.StatusOK, map[string]any{"ok": true, "verified": true})
 			return
 		}
-		writeJSON(w, http.StatusOK, map[string]any{"ok": false, "verified": false, "expectedNameservers": []string{org.NS1Host, org.NS2Host}})
+		writeJSON(w, http.StatusOK, map[string]any{"ok": false, "verified": false, "expectedNameservers": []string{NS1Host, NS2Host}})
 		return
 	}
 
