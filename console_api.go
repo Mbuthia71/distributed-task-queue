@@ -367,7 +367,7 @@ func (s *Server) handleConsoleDashboard(w http.ResponseWriter, r *http.Request) 
 // mapConsoleDomain projects a stored custom domain into the console's view model.
 func mapConsoleDomain(d CustomDomain) consoleDomain {
 	status := "Pending"
-	dnsStatus := "Misconfigured"
+	dnsStatus := "Pending"
 	sslStatus := "Renewing"
 
 	switch {

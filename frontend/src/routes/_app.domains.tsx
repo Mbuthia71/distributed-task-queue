@@ -112,6 +112,7 @@ function DomainsPage() {
   const [selectedDomain, setSelectedDomain] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<"overview" | "dns" | "subdomains" | "api">("overview");
   const [notice, setNotice] = useState<string | null>(null);
+  const [verifyingId, setVerifyingId] = useState<string | null>(null);
 
   useEffect(() => setDomains(fetchedDomains), [fetchedDomains]);
 
@@ -133,8 +134,21 @@ function DomainsPage() {
   }
 
   async function handleVerify(id: string) {
-    await verifyDomain(id).catch(() => undefined);
-    refetch();
+    setVerifyingId(id);
+    setNotice(null);
+    try {
+      const result = await verifyDomain(id).catch(() => undefined);
+      if (result && result.ok === false) {
+        setNotice(
+          result.expectedNameservers?.length
+            ? `Nameservers still don't match. Point this domain at ${result.expectedNameservers.join(", ")} and try again.`
+            : "Nameservers still don't match Savannah Cloud's. Double-check your registrar settings and try again."
+        );
+      }
+      await refetch();
+    } finally {
+      setVerifyingId(null);
+    }
   }
 
   const selectedDomainData = domains.find((d) => d.id === selectedDomain);
@@ -167,12 +181,13 @@ function DomainsPage() {
             </button>
             <button onClick={() => { setAdding(false); setNotice(null); }} className="text-xs font-semibold text-muted-foreground hover:text-foreground">Cancel</button>
           </div>
-          {notice && (
-            <div className="flex items-center gap-2 rounded-xl bg-warning/10 p-3 text-xs text-warning">
-              <AlertTriangle className="size-4" />
-              {notice}
-            </div>
-          )}
+        </div>
+      )}
+
+      {notice && (
+        <div className="neu-raised mb-6 flex items-center gap-2 rounded-xl bg-warning/10 p-3 text-xs text-warning">
+          <AlertTriangle className="size-4 shrink-0" />
+          {notice}
         </div>
       )}
 
@@ -250,9 +265,10 @@ function DomainsPage() {
                           e.stopPropagation();
                           handleVerify(d.id);
                         }}
-                        className="neu-soft neu-pressable rounded-xl px-3 py-1.5 text-xs font-semibold text-foreground"
+                        disabled={verifyingId === d.id}
+                        className="neu-soft neu-pressable rounded-xl px-3 py-1.5 text-xs font-semibold text-foreground disabled:opacity-50"
                       >
-                        Verify
+                        {verifyingId === d.id ? "Checking…" : "Verify"}
                       </button>
                     ) : (
                       <button
@@ -292,7 +308,14 @@ function DomainsPage() {
           </div>
 
           <div className="p-6">
-            {activeTab === "overview" && <DomainOverview domain={selectedDomainData} nameservers={nameserverData.nameservers.map((n) => n.host)} />}
+            {activeTab === "overview" && (
+              <DomainOverview
+                domain={selectedDomainData}
+                nameservers={nameserverData.nameservers.map((n) => n.host)}
+                onVerify={() => handleVerify(selectedDomainData.id)}
+                verifying={verifyingId === selectedDomainData.id}
+              />
+            )}
             {activeTab === "dns" && <DNSRecords domain={selectedDomainData} />}
             {activeTab === "subdomains" && <Subdomains domain={selectedDomainData} />}
             {activeTab === "api" && <DNSAPIKeys domain={selectedDomainData} />}
@@ -372,7 +395,17 @@ function DomainsPage() {
   );
 }
 
-function DomainOverview({ domain, nameservers }: { domain: any; nameservers: string[] }) {
+function DomainOverview({
+  domain,
+  nameservers,
+  onVerify,
+  verifying,
+}: {
+  domain: any;
+  nameservers: string[];
+  onVerify: () => void;
+  verifying: boolean;
+}) {
   return (
     <div className="space-y-6">
       <div className="flex items-center justify-between">
@@ -380,8 +413,12 @@ function DomainOverview({ domain, nameservers }: { domain: any; nameservers: str
           <h3 className="text-lg font-bold text-foreground">{domain.domain}</h3>
           <p className="text-sm text-muted-foreground">Domain overview and configuration</p>
         </div>
-        <button className="neu-soft neu-pressable inline-flex items-center gap-2 rounded-full bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground hover:brightness-110">
-          <RefreshCw className="size-4" /> Verify DNS
+        <button
+          onClick={onVerify}
+          disabled={verifying}
+          className="neu-soft neu-pressable inline-flex items-center gap-2 rounded-full bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground hover:brightness-110 disabled:opacity-50"
+        >
+          <RefreshCw className={`size-4 ${verifying ? "animate-spin" : ""}`} /> {verifying ? "Checking…" : "Verify DNS"}
         </button>
       </div>
 
