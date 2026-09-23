@@ -24,6 +24,31 @@ def toml_value(v: str) -> str:
     return json.dumps(v)
 
 
+def parse_dotenv(path: str) -> dict:
+    """Parse an existing .env file into a dict. Handles comments, blank lines,
+    optional 'export ' prefixes, and single/double-quoted values."""
+    out = {}
+    if not os.path.exists(path):
+        return out
+    with open(path) as f:
+        for line in f:
+            line = line.strip()
+            if not line or line.startswith("#"):
+                continue
+            if line.startswith("export "):
+                line = line[len("export "):].lstrip()
+            if "=" not in line:
+                continue
+            k, v = line.split("=", 1)
+            k = k.strip()
+            v = v.strip()
+            if len(v) >= 2 and v[0] == v[-1] and v[0] in ("'", '"'):
+                v = v[1:-1]
+            if k:
+                out[k] = v
+    return out
+
+
 def main():
     raw = os.environ.get("ENV_VARS", "{}").strip() or "{}"
     try:
@@ -35,6 +60,16 @@ def main():
     if not isinstance(env, dict):
         print("ERROR: env_vars must be a JSON object", file=sys.stderr)
         sys.exit(1)
+
+    # Merge the repo's committed .env (if any) underneath the platform-provided
+    # env vars. Writing .env unconditionally would clobber a committed file --
+    # e.g. a Vite app's VITE_SUPABASE_URL -- and produce a build that renders
+    # "supabase url needed" at runtime. Platform vars win on key conflicts.
+    repo_env = parse_dotenv(".env")
+    if repo_env:
+        print(f"Merging {len(repo_env)} variables from repo .env")
+    merged = {**repo_env, **env}
+    env = merged
 
     # Auto-issue placeholders for common build-time required variables so
     # builds do not crash. Third-party credentials must still be provided by
