@@ -546,7 +546,49 @@ func (s *Server) runDomainVerification() {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
+
+	// Cache orgs across domains in this pass to avoid a redundant lookup per
+	// domain when the same org has multiple pending domains.
+	orgCache := map[string]*Org{}
+	getOrg := func(orgID string) *Org {
+		if o, ok := orgCache[orgID]; ok {
+			return o
+		}
+		o, err := pg.GetOrgByID(orgID)
+		if err != nil {
+			orgCache[orgID] = nil
+			return nil
+		}
+		orgCache[orgID] = &o
+		return &o
+	}
+
 	for _, d := range domains {
+		// Domain isn't delegated yet: retry the NS-delegation check. A domain
+		// only becomes delegated when we've seen the org's Savannah Cloud
+		// nameservers on file for it — until then the user hasn't (or hasn't
+		// yet propagated) pointing their registrar at us. Retrying here means
+		// they don't have to remember to click "verify" again once they do.
+		if !d.DNSDelegated {
+			org := getOrg(d.OrgID)
+			if org != nil && domainNSMatches(d.Hostname, org.NS1Host, org.NS2Host) {
+				slog.Info("domain nameservers now match — auto-delegating", "hostname", d.Hostname)
+				if err := pg.UpdateCustomDomain(d.OrgID, d.Hostname, true, true); err != nil {
+					slog.Warn("failed to mark domain delegated", "hostname", d.Hostname, "err", err)
+					continue
+				}
+				if s.pdns.available() {
+					if err := s.pdns.CreateZone(d.Zone); err != nil {
+						slog.Warn("nameservers verified but zone creation failed, will retry next pass", "hostname", d.Hostname, "err", err)
+					}
+				}
+				continue
+			}
+			// Nameservers still don't match — nothing else to check for a
+			// delegated-style domain until they do.
+			continue
+		}
+
 		addrs, err := r.LookupHost(ctx, d.Hostname)
 		verified := false
 		if err == nil {
