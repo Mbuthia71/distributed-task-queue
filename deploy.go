@@ -917,7 +917,11 @@ func NewViteDeployHandler(pg *PostgresStore, hub ...*DeploymentLogHub) HandlerFu
 
 		// 6b. Inject Savannah Cloud branding badge into index.html
 		injectSavannahBadge(filepath.Join(destDir, "index.html"), removeBranding)
-		if !isSavannahCloudHost(destHost) {
+		if isSavannahCloudHost(destHost) {
+			if err := configureNginxStatic(destHost, destDir); err != nil {
+				logf(fmt.Sprintf("WARNING: failed to configure nginx for %s: %v", destHost, err))
+			}
+		} else {
 			configureCustomDomain(pg, dp.OrgID, destHost, 0, 0, destDir, logf)
 		}
 
@@ -1481,6 +1485,52 @@ server {
 	}
 
 	// Always (re)create the default fallback so any orphan 80/443 requests get a clean 503.
+	_ = ensureDefaultNginxServer()
+
+	return hostNginxReload()
+}
+
+// configureNginxStatic creates an nginx config that serves a static build directory
+// directly (no reverse proxy) for a *.savannahcloud.com host, using the same shared
+// wildcard cert as configureNginxReverseProxy. This is the static-site counterpart
+// to configureNginxReverseProxy -- without it, static deployments to a savannahcloud.com
+// subdomain have files on disk but no nginx vhost ever routes to them, so the request
+// falls through to the catch-all 503 server block forever.
+func configureNginxStatic(destHost, destDir string) error {
+	configPath := "/etc/nginx/sites-available/" + destHost + ".conf"
+	configContent := fmt.Sprintf(`server {
+	listen 80;
+	server_name %s;
+	return 301 https://$host$request_uri;
+}
+
+server {
+	listen 443 ssl;
+	http2 on;
+	server_name %s;
+
+	ssl_certificate /etc/letsencrypt/live/savannahcloud.com/fullchain.pem;
+	ssl_certificate_key /etc/letsencrypt/live/savannahcloud.com/privkey.pem;
+	ssl_protocols TLSv1.2 TLSv1.3;
+
+	root %s;
+	index index.html;
+
+	location / {
+		try_files $uri $uri/ /index.html;
+		add_header Cache-Control "public, max-age=0, must-revalidate";
+	}
+}`, destHost, destHost, destDir)
+
+	if err := writeHostNginxConfig(configPath, configContent); err != nil {
+		return err
+	}
+
+	enabledPath := "/etc/nginx/sites-enabled/" + destHost + ".conf"
+	if err := symlinkHostNginxConfig(configPath, enabledPath); err != nil {
+		return err
+	}
+
 	_ = ensureDefaultNginxServer()
 
 	return hostNginxReload()
